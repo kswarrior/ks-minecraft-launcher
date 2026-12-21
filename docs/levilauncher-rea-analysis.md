@@ -253,10 +253,15 @@ KS MPL loads the installed Minecraft runtime **inside its own process** instead 
 
 ### 6.5 Phase 3 — Verification (done; details in `docs/verification.md`)
 
-- Clean Gradle build: debug + unsigned release, 5/5 JUnit tests, Lint 0 errors/7 warnings.
-- `aapt2` checked package, version, min/target SDK, label, `isGame`, landscape flag, exported launcher activity, package query, and implied landscape feature.
-- Android 15 emulator: installed and launched in 2340×1080; inspected UI hierarchy; verified all required text and bottom-right button bounds; tested absent-game dialog; installed a temporary test stub package (`com.mojang.minecraftpe` with exported `.MainActivity`) outside the repo and verified status changed to READY and the button started that activity (`topResumedActivity=com.mojang.minecraftpe/.MainActivity`), then returned cleanly; installed a non-exported/no-launcher stub and verified `MINECRAFT UNAVAILABLE` + failure dialog with no crash.
-- Real Minecraft Bedrock was not available on the emulator; documentation states this limitation and does not claim in-game runtime was tested.
+- Clean Gradle build: debug + unsigned release, **10/10 JUnit tests**, Lint **0 errors / 9 warnings** (all accepted/documented).
+- `aapt2` checked package, version, min/target SDK, label, `isGame`, landscape flag, exported launcher activity, package query, and **0 declared permissions**.
+- Android 15 emulator, against a local test stub package `com.mojang.minecraftpe` (custom `Application`, theme, game resources, native `.so`, exported `.MainActivity`) built outside the repo:
+  - **In-process launch verified**: the stub's `GameApplication.onCreate`, `MainActivity.onCreate/onStart/onResume`, and `System.loadLibrary` all ran inside the **KS MPL process** (single PID) with the top activity remaining `com.ks.andriod.mcpe.launcher/.MainActivity`; the game UI rendered inside the KS MPL window.
+  - **Input passthrough**: tapping the hosted game's button fired its click handler.
+  - **Back + teardown**: Back forwarded `onPause/onStop/onDestroy` and restored the KS home.
+  - **Relaunch**: reused the cached class loader/`Application` with **zero `UnsatisfiedLinkError`**.
+  - **Not-installed**: correct status + dialog + Play Store action.
+- Real Minecraft Bedrock was not available on the emulator; documentation states this limitation and does not claim the Mojang runtime itself was tested — only the hosting mechanism.
 
 ### 6.6 Phase 4 — Future increments (planned, not yet implemented)
 
@@ -308,4 +313,4 @@ The target APK and extracted third-party content are **not committed** to this r
 
 LeviLauncher v1.7.8 is a large (8,137-class, 35 MiB, ARM64-only) full-featured launcher and runtime host, not merely a shortcut app. Its most important architectural trait is that it subclasses and prepares Minecraft's runtime with version-isolated APK directories, native library extraction, mod loading, auth managers, Google Play download flows, and a foreground service. Those areas carry substantial legal, platform-policy, and security constraints.
 
-KS MPL's delivered increment is deliberately smaller and fully real: an original KS-branded landscape fullscreen home with the exact requested package/app name/owner credit and a bottom-right **Launch Minecraft** button that detects `com.mojang.minecraftpe`, honestly reports missing/unavailable states, and launches the installed game through Android's package launcher APIs, with unit-tested decision logic and emulator verification. The phased plan above provides a concrete path to expand functionality without copying proprietary code or weakening user security.
+KS MPL's delivered increment is deliberately smaller and fully real: an original KS-branded landscape fullscreen home with the exact requested package/app name/owner credit and a bottom-right **Launch Minecraft** button that **loads the installed `com.mojang.minecraftpe` runtime inside KS MPL's own process** — `DexClassLoader`-loading the installed APK, creating the game's `Application`/`MainActivity` through the public `Instrumentation` API, and rendering them in the KS MPL window — rather than firing an external launch intent. It honestly reports missing/unreadable states, caches the runtime per process to avoid native-library double-loading, requests no permissions, bundles no Mojang code, and is covered by unit-tested decision logic plus Android 15 emulator verification of the hosting mechanism. The phased plan above provides a concrete path to expand functionality without copying proprietary code or weakening user security. Real-Minecraft runtime behavior remains unverified until tested against the actual game binary.
