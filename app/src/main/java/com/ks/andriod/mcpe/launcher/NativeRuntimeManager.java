@@ -183,11 +183,11 @@ final class NativeRuntimeManager {
             }
         }
 
-        builder.addLine("Primary ABI: " + safe(info.primaryCpuAbi));
+        builder.addLine("Native library ABI: " + safe(info.nativeLibraryAbi));
         builder.addLine("Device ABIs: " + join(info.deviceAbis));
-        builder.addLine("ABI compatible: " + (info.abiCompatible ? "yes" : "no"));
-        if (!info.abiCompatible) {
-            builder.addWarning("The game's native libraries may not match this device's ABIs.");
+        if (info.nativeLibraryAbi != null && !info.deviceAbis.contains(info.nativeLibraryAbi)) {
+            builder.addWarning("The game's native libraries target ABI '" + info.nativeLibraryAbi
+                    + "', which this device does not list as supported.");
         }
 
         builder.addLine("Data dir: " + safe(info.dataDir));
