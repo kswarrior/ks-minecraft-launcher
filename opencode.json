@@ -16,6 +16,14 @@
       "github": {
         "type": "remote",
         "url": "https://api.githubcopilot.com/mcp/"
+      },
+      "android-code": {
+        "type": "local",
+        "command": [
+          "npx",
+          "-y",
+          "cs-android-mcp@1.1.0"
+        ]
       }
     }
   }
