@@ -16,6 +16,20 @@ import android.view.View;
  */
 public final class BackdropView extends View {
 
+    private static final int[] BASE_COLORS = {0xFF0B241D, 0xFF06130F, 0xFF030A08};
+    private static final float[] BASE_STOPS = {0f, 0.56f, 1f};
+
+    private static final int[] MAIN_GLOW_COLORS = {0x5534D399, 0x2214B8A6, 0x00000000};
+    private static final float[] MAIN_GLOW_STOPS = {0f, 0.46f, 1f};
+    private static final int[] LEFT_GLOW_COLORS = {0x3322D3EE, 0x00000000};
+    private static final float[] LEFT_GLOW_STOPS = {0f, 1f};
+    private static final int[] TOP_GLOW_COLORS = {0x1A6EE7B7, 0x00000000};
+
+    private static final int[] LEFT_OVERLAY_COLORS = {0xD905110D, 0x8C05110D, 0x0005110D};
+    private static final float[] LEFT_OVERLAY_STOPS = {0f, 0.52f, 1f};
+    private static final int[] TOP_VIGNETTE_COLORS = {0x40000000, 0x00000000};
+    private static final int[] BOTTOM_VIGNETTE_COLORS = {0x00000000, 0x73000000};
+
     private static final int[] PARTICLE_COLORS = {
             0x3834D399, 0x2B22D3EE, 0x2A76E7B7, 0x2434D399
     };
@@ -34,6 +48,14 @@ public final class BackdropView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
     private final float density;
+
+    private Shader baseShader;
+    private Shader mainGlowShader;
+    private Shader leftGlowShader;
+    private Shader topGlowShader;
+    private Shader leftOverlayShader;
+    private Shader topVignetteShader;
+    private Shader bottomVignetteShader;
 
     public BackdropView(Context context) {
         super(context);
@@ -54,34 +76,63 @@ public final class BackdropView extends View {
     }
 
     @Override
+    protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight);
+        if (width <= 0 || height <= 0) {
+            return;
+        }
+        final float w = width;
+        final float h = height;
+
+        baseShader = new LinearGradient(
+                0f, 0f, w, h, BASE_COLORS, BASE_STOPS, Shader.TileMode.CLAMP);
+
+        mainGlowShader = new RadialGradient(
+                w * 0.82f, h * 0.30f, Math.max(w, h) * 0.62f,
+                MAIN_GLOW_COLORS, MAIN_GLOW_STOPS, Shader.TileMode.CLAMP);
+        leftGlowShader = makeRadialGlow(
+                w * 0.08f, h * 1.02f, w * 0.50f, LEFT_GLOW_COLORS, LEFT_GLOW_STOPS);
+        topGlowShader = makeRadialGlow(
+                w * 0.38f, h * 0.05f, w * 0.28f, TOP_GLOW_COLORS, LEFT_GLOW_STOPS);
+
+        leftOverlayShader = new LinearGradient(
+                0f, 0f, w * 0.78f, 0f,
+                LEFT_OVERLAY_COLORS, LEFT_OVERLAY_STOPS, Shader.TileMode.CLAMP);
+        topVignetteShader = new LinearGradient(
+                0f, 0f, 0f, h * 0.22f,
+                TOP_VIGNETTE_COLORS, null, Shader.TileMode.CLAMP);
+        bottomVignetteShader = new LinearGradient(
+                0f, h * 0.58f, 0f, h,
+                BOTTOM_VIGNETTE_COLORS, null, Shader.TileMode.CLAMP);
+    }
+
+    private static Shader makeRadialGlow(float cx, float cy, float radius,
+                                         int[] colors, float[] stops) {
+        if (radius <= 0f) {
+            return null;
+        }
+        return new RadialGradient(cx, cy, radius, colors, stops, Shader.TileMode.CLAMP);
+    }
+
+    @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         final float w = getWidth();
         final float h = getHeight();
-        if (w <= 0f || h <= 0f) {
+        if (w <= 0f || h <= 0f || baseShader == null) {
             return;
         }
 
         paint.setStyle(Paint.Style.FILL);
 
         // Deep green-black base gradient.
-        paint.setShader(new LinearGradient(
-                0f, 0f, w, h,
-                new int[]{0xFF0B241D, 0xFF06130F, 0xFF030A08},
-                new float[]{0f, 0.56f, 1f},
-                Shader.TileMode.CLAMP));
+        paint.setShader(baseShader);
         canvas.drawRect(0f, 0f, w, h, paint);
 
         // Atmospheric glows.
-        drawGlow(canvas, w * 0.82f, h * 0.30f, Math.max(w, h) * 0.62f,
-                new int[]{0x5534D399, 0x2214B8A6, 0x00000000},
-                new float[]{0f, 0.46f, 1f});
-        drawGlow(canvas, w * 0.08f, h * 1.02f, w * 0.50f,
-                new int[]{0x3322D3EE, 0x00000000},
-                new float[]{0f, 1f});
-        drawGlow(canvas, w * 0.38f, h * 0.05f, w * 0.28f,
-                new int[]{0x1A6EE7B7, 0x00000000},
-                new float[]{0f, 1f});
+        drawShaderRect(canvas, mainGlowShader, w, h);
+        drawShaderRect(canvas, leftGlowShader, w, h);
+        drawShaderRect(canvas, topGlowShader, w, h);
 
         // Subtle isometric grid.
         paint.setShader(null);
@@ -118,35 +169,20 @@ public final class BackdropView extends View {
             canvas.drawRect(left, top, left + size, top + size, paint);
         }
 
-        // Keep the left-hand copy readable.
-        paint.setShader(new LinearGradient(
-                0f, 0f, w * 0.78f, 0f,
-                new int[]{0xD905110D, 0x8C05110D, 0x0005110D},
-                new float[]{0f, 0.52f, 1f},
-                Shader.TileMode.CLAMP));
-        canvas.drawRect(0f, 0f, w, h, paint);
-
-        // Top and bottom vignettes.
-        paint.setShader(new LinearGradient(
-                0f, 0f, 0f, h * 0.22f,
-                new int[]{0x40000000, 0x00000000},
-                null, Shader.TileMode.CLAMP));
-        canvas.drawRect(0f, 0f, w, h * 0.22f, paint);
-        paint.setShader(new LinearGradient(
-                0f, h * 0.58f, 0f, h,
-                new int[]{0x00000000, 0x73000000},
-                null, Shader.TileMode.CLAMP));
-        canvas.drawRect(0f, h * 0.58f, w, h, paint);
+        // Keep the left-hand copy readable, then frame top and bottom with soft vignettes.
+        drawShaderRect(canvas, leftOverlayShader, w, h);
+        drawShaderRect(canvas, topVignetteShader, w, h);
+        drawShaderRect(canvas, bottomVignetteShader, w, h);
         paint.setShader(null);
     }
 
-    private void drawGlow(Canvas canvas, float cx, float cy, float radius, int[] colors, float[] stops) {
-        if (radius <= 0f) {
+    private void drawShaderRect(Canvas canvas, Shader shader, float w, float h) {
+        if (shader == null) {
             return;
         }
-        paint.setShader(new RadialGradient(cx, cy, radius, colors, stops, Shader.TileMode.CLAMP));
         paint.setStyle(Paint.Style.FILL);
-        canvas.drawCircle(cx, cy, radius, paint);
+        paint.setShader(shader);
+        canvas.drawRect(0f, 0f, w, h, paint);
     }
 
     private void drawCube(Canvas canvas, float cx, float cy, float halfWidth,
