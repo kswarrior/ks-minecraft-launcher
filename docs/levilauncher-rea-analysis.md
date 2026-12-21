@@ -231,25 +231,20 @@ This is the core behavior KS MPL's first increment targets. The table below comb
 - Layout: top-left brand, top-right real status pill (`MINECRAFT READY` / `NOT INSTALLED` / `UNAVAILABLE`), center-left hero copy, bottom-left **DEVELOPED BY / KS Warrior dev** + version, bottom-right **LAUNCH MINECRAFT** button with play vector, ripple/gradient background, 62dp height and 252dp minimum width.
 - Window: transparent system bars, edge-to-edge, cutout short-edges mode, immersive fullscreen using `WindowInsetsController` on API 30+ and legacy flags below; safe padding derived from system bars + cutout (`WindowInsets` on API 30+, legacy/cutout fallback on API 26–29). Note: `window.getDecorView()` is forced before `getInsetsController()` on API 30+ to avoid an Android 15 `PhoneWindow` NPE found during emulator verification.
 
-### 6.4 Phase 2 — In-process runtime host (done)
+### 6.4 Phase 2 — KS Native Runtime Manager + reliable launch (done)
 
-KS MPL loads the installed Minecraft runtime **inside its own process** instead of dispatching an external launch intent.
+An earlier increment tried to run Minecraft **inside KS MPL's process** via a `DexClassLoader` host. That was removed: reverse-engineering (§4) proved in-process execution only works if the launcher **bundles Mojang's classes and a proprietary native runtime** (LeviLauncher's `libgxcore.so`/preloader), which KS MPL will not do. Re-hosting the protected game in a foreign class loader is also what produced the real-device `RXI7JKRpFqNtBTS9 not found` failure (§docs/verification.md §1). The delivered design instead provides **LeviLauncher-style runtime _management_ plus a reliable launch**, with no code loading:
 
-- **Decision logic** — `LaunchStrategy.decide(minecraftInstalled, mainActivityDeclared, baseApkReadable)` returns `HOST_IN_PROCESS`, `NOT_INSTALLED`, `MAIN_ACTIVITY_MISSING`, or `RUNTIME_UNREADABLE` (unit-tested, §6.5). `MainActivity.resolveRuntimeAction()` reads the real `PackageManager` state via `MinecraftRuntimeHost.getApplicationInfo`/`getActivityInfo` (API 33+ flag variants in a nested `Api33Impl`) and checks that the base APK path is readable.
-- **Runtime preparation** (`MinecraftRuntimeHost.prepareRuntime`, off the main thread):
-  1. Resolves the installed `com.mojang.minecraftpe` `ApplicationInfo`/`ActivityInfo` and validates the APK path.
-  2. Collects base + split APK paths (`RuntimePaths.collectApkPaths`/`joinDexPaths`).
-  3. Resolves the native-library search path: the installed `nativeLibraryDir` when it contains `.so` files, otherwise an **app-private extraction** of `lib/<abi>/*.so` from the installed APKs into `codeCacheDir` (fingerprint-cached, ABI-validated, path-traversal-safe).
-  4. Builds a `DexClassLoader` over the installed APKs and resolves the game's `MainActivity` and `Application` classes.
-  5. Obtains the game's own `Resources` via `PackageManager.getResourcesForApplication(appInfo)`.
-- **Process-wide cache** — the `DexClassLoader`, game `Resources`, game-scoped `Context`, and game `Application` are cached for the lifetime of the KS MPL process, keyed by the installed APK identity (source + native dir + per-APK length/mtime). Relaunches reuse them, which avoids the `UnsatisfiedLinkError` that Android raises when a second `DexClassLoader` re-opens an already-loaded native library. The game `Application` is created and `onCreate()`-ed exactly once per process.
-- **Hosting** (`MinecraftRuntimeHost.attachRuntime`, main thread):
-  1. Creates the game `Application` with `Instrumentation.newApplication(...)` against a `HostedGameContext` (package identity/resources/assets/class loader are the game's; system services and app-private storage remain KS MPL's).
-  2. Instantiates the game `MainActivity` with the public 10-arg `Instrumentation.newActivity(...)`, passing the KS MPL decor **window token**, then applies the game's `ActivityInfo` theme.
-  3. Drives `callActivityOnCreate/Start/Resume` and attaches the game's decor view inside a KS MPL `FrameLayout` (`game_container`).
-- **Lifecycle forwarding** — KS MPL's `onStart/onResume/onPause/onStop/onWindowFocusChanged/onConfigurationChanged` are forwarded to the hosted activity; Back is forwarded via `onBackPressed()` with a finish-watcher that releases the runtime and restores the home UI when the game finishes.
-- **Honest failure handling** — not installed → dialog + optional Play Store; unreadable APK / missing `MainActivity` / any hosting exception → themed `AlertDialog` with the root-cause detail; no crashes, no fake splash.
-- **Public-API-only** — every platform method used is public SDK (`Instrumentation.newActivity`, `callActivityOn*`, `Instrumentation.newApplication`, `PackageManager.getResourcesForApplication`), confirmed present in `android.jar` and not hidden-API-blocked (§docs/verification.md). No Mojang code is bundled, copied, or subclassed at compile time; the APK is read from the user's installed package at runtime.
+- **KS Native Runtime Manager** (`NativeRuntimeManager`) — detects the installed runtime through supported `PackageManager` APIs only:
+  - package presence, label, `versionName`/`versionCode` (`getLongVersionCode` on API 28+, `PackageInfoFlags` on API 33+ via nested `Api33Impl`);
+  - base + split APK paths (`RuntimePaths.collectApkPaths` over `sourceDir`/`splitSourceDirs`/`splitPublicSourceDirs`);
+  - native-library directory + `.so` listing, and the ABI **derived from the ABI-specific `nativeLibraryDir` path** cross-checked against `Build.SUPPORTED_ABIS` (the package's `primaryCpuAbi` is a hidden field and is deliberately not read);
+  - data directory and base-APK readability;
+  - launcher activity via `getLaunchIntentForPackage`, with a `MAIN`/`LAUNCHER` `queryIntentActivities` fallback.
+- **Readiness decision** — `LaunchStrategy.decide(installed, hasLaunchActivity)` → `LAUNCH_READY` / `NOT_INSTALLED` / `NO_LAUNCH_ACTIVITY` (unit-tested).
+- **Diagnostics** — `NativeRuntimeManager.diagnose()` builds a `RuntimeDiagnostics` report (ordered status lines + warnings) surfaced in a scrollable dialog when the user taps the status pill; every detection and launch/failure is also logged under the `KSMplRuntime` tag.
+- **Reliable launch** — `NativeRuntimeManager.launch()` validates readiness, then hands the game to Android via `getLaunchIntentForPackage` → `startActivity` (`FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_RESET_TASK_IF_NEEDED`), with an explicit-component fallback. The game runs **in its own process with its full native runtime and Play licensing** — the standard, reliable path. `ActivityNotFoundException`/`SecurityException` are caught and shown honestly.
+- **No code loading** — KS MPL never `DexClassLoader`-loads, copies, subclasses, or re-hosts the game's code or native libraries. No Mojang binary is bundled; the package is only inspected through `PackageManager` and started through the launcher.
 
 ### 6.5 Phase 3 — Verification (done; details in `docs/verification.md`)
 
