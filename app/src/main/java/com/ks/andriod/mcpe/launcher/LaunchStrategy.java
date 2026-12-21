@@ -1,17 +1,16 @@
 package com.ks.andriod.mcpe.launcher;
 
 /**
- * Pure decision table for how KS MPL hosts the installed Minecraft Bedrock runtime.
- * KS MPL loads Minecraft's activity in its own process instead of starting the
- * installed app's activity through an external intent.
+ * Chooses whether KS MPL can host the installed Minecraft Bedrock runtime in its
+ * own process. Pure Java so the decision table is covered by JVM unit tests.
  */
 public final class LaunchStrategy {
 
     public enum Action {
-        HOST_IN_PROCESS,
+        IN_PROCESS_READY,
         NOT_INSTALLED,
         MAIN_ACTIVITY_MISSING,
-        RUNTIME_UNREADABLE
+        APK_UNREADABLE
     }
 
     private LaunchStrategy() {
@@ -24,11 +23,11 @@ public final class LaunchStrategy {
             return Action.NOT_INSTALLED;
         }
         if (!baseApkReadable) {
-            return Action.RUNTIME_UNREADABLE;
+            return Action.APK_UNREADABLE;
         }
         if (!mainActivityDeclared) {
             return Action.MAIN_ACTIVITY_MISSING;
         }
-        return Action.HOST_IN_PROCESS;
+        return Action.IN_PROCESS_READY;
     }
 }
