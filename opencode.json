@@ -8,9 +8,7 @@
       "android": {
         "type": "local",
         "command": [
-          "npx",
-          "-y",
-          "replicant-mcp@1.6.7"
+          ".opencode/scripts/run-replicant-mcp.sh"
         ]
       },
       "github": {
