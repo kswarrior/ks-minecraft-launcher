@@ -4,51 +4,49 @@ import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
-import android.content.ComponentName;
 import android.content.Intent;
-import android.content.pm.ActivityInfo;
-import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.Button;
-import android.widget.FrameLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
-import java.io.File;
 
 /**
- * KS MPL home screen: landscape, full-screen, single real action — load the installed
- * Minecraft Bedrock runtime inside KS MPL's own process and show it here.
+ * KS MPL home screen: landscape, full-screen, single real action — launch the installed
+ * Minecraft Bedrock runtime. KS MPL's {@link NativeRuntimeManager} detects and validates the
+ * runtime and hands launch control to Android; the game runs in its own process. Tapping the
+ * status pill opens detailed runtime diagnostics.
  */
 public final class MainActivity extends Activity {
 
-    static final String MINECRAFT_PACKAGE = MinecraftRuntimeHost.MINECRAFT_PACKAGE;
-    static final String MINECRAFT_MAIN_ACTIVITY = MinecraftRuntimeHost.MINECRAFT_MAIN_ACTIVITY;
+    static final String MINECRAFT_PACKAGE = NativeRuntimeManager.MINECRAFT_PACKAGE;
     static final String PLAY_STORE_WEB_URI =
             "https://play.google.com/store/apps/details?id=" + MINECRAFT_PACKAGE;
     static final String PLAY_STORE_MARKET_URI =
             "market://details?id=" + MINECRAFT_PACKAGE;
 
     private View content;
+    private View statusPill;
     private View statusDot;
     private TextView statusText;
     private TextView appVersion;
     private Button launchButton;
-    private FrameLayout gameContainer;
-    private View runtimeLoading;
-    private MinecraftRuntimeHost runtimeHost;
+    private NativeRuntimeManager runtimeManager;
     private PackageManager packageManager;
     private int basePaddingLeft;
     private int basePaddingTop;
@@ -63,12 +61,13 @@ public final class MainActivity extends Activity {
 
         packageManager = getPackageManager();
         content = findViewById(R.id.content);
+        statusPill = findViewById(R.id.status_pill);
         statusDot = findViewById(R.id.status_dot);
         statusText = findViewById(R.id.status_text);
         appVersion = findViewById(R.id.app_version);
         launchButton = findViewById(R.id.launch_button);
-        gameContainer = findViewById(R.id.game_container);
-        runtimeLoading = findViewById(R.id.runtime_loading);
+
+        runtimeManager = new NativeRuntimeManager(this);
 
         basePaddingLeft = content.getPaddingLeft();
         basePaddingTop = content.getPaddingTop();
@@ -76,72 +75,18 @@ public final class MainActivity extends Activity {
         basePaddingBottom = content.getPaddingBottom();
         appVersion.setText(getString(R.string.app_version, resolveVersionName()));
         applySafeAreaInsets();
+
         launchButton.setOnClickListener(view -> launchMinecraft());
+        statusPill.setOnClickListener(view -> showDiagnosticsDialog());
 
-        runtimeHost = new MinecraftRuntimeHost(this, gameContainer, new MinecraftRuntimeHost.Listener() {
-            @Override
-            public void onRuntimeAttached() {
-                showGame();
-            }
-
-            @Override
-            public void onRuntimeFailed(String message) {
-                showHome();
-                showLaunchFailureDialog(message);
-                refreshMinecraftStatus();
-            }
-
-            @Override
-            public void onRuntimeReturned() {
-                showHome();
-                refreshMinecraftStatus();
-            }
-        });
-
-        showHome();
         refreshMinecraftStatus();
-    }
-
-    @Override
-    protected void onStart() {
-        super.onStart();
-        if (runtimeHost != null) {
-            runtimeHost.onHostStart();
-        }
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         hideSystemBars();
-        if (runtimeHost != null) {
-            runtimeHost.onHostResume();
-        }
         refreshMinecraftStatus();
-    }
-
-    @Override
-    protected void onPause() {
-        if (runtimeHost != null) {
-            runtimeHost.onHostPause();
-        }
-        super.onPause();
-    }
-
-    @Override
-    protected void onStop() {
-        if (runtimeHost != null) {
-            runtimeHost.onHostStop();
-        }
-        super.onStop();
-    }
-
-    @Override
-    protected void onDestroy() {
-        if (runtimeHost != null) {
-            runtimeHost.destroy();
-        }
-        super.onDestroy();
     }
 
     @Override
@@ -150,33 +95,6 @@ public final class MainActivity extends Activity {
         if (hasFocus) {
             hideSystemBars();
         }
-        if (runtimeHost != null) {
-            runtimeHost.onHostWindowFocusChanged(hasFocus);
-        }
-    }
-
-    @Override
-    public void onConfigurationChanged(Configuration newConfig) {
-        super.onConfigurationChanged(newConfig);
-        if (runtimeHost != null) {
-            runtimeHost.onHostConfigurationChanged(newConfig);
-        }
-    }
-
-    @Override
-    public void onBackPressed() {
-        if (runtimeHost != null && runtimeHost.isActive()) {
-            runtimeHost.handleBackPressed();
-            return;
-        }
-        if (runtimeHost != null && runtimeHost.isPreparing()) {
-            // The user backed out while the runtime was still loading; cancel cleanly.
-            runtimeHost.destroy();
-            showHome();
-            refreshMinecraftStatus();
-            return;
-        }
-        super.onBackPressed();
     }
 
     @SuppressWarnings("deprecation")
@@ -251,45 +169,14 @@ public final class MainActivity extends Activity {
                         | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
     }
 
-    private void showHome() {
-        content.setVisibility(View.VISIBLE);
-        gameContainer.setVisibility(View.GONE);
-        runtimeLoading.setVisibility(View.GONE);
-        launchButton.setEnabled(true);
-    }
-
-    private void showLoading() {
-        content.setVisibility(View.VISIBLE);
-        gameContainer.setVisibility(View.GONE);
-        runtimeLoading.setVisibility(View.VISIBLE);
-        launchButton.setEnabled(false);
-    }
-
-    private void showGame() {
-        content.setVisibility(View.GONE);
-        runtimeLoading.setVisibility(View.GONE);
-        gameContainer.setVisibility(View.VISIBLE);
-        launchButton.setEnabled(false);
-    }
-
     private void refreshMinecraftStatus() {
-        if (runtimeHost != null && runtimeHost.isActive()) {
-            setStatus(R.string.status_running, R.color.ks_accent);
-            return;
-        }
-        if (runtimeHost != null && runtimeHost.isPreparing()) {
-            setStatus(R.string.status_loading, R.color.ks_amber);
-            return;
-        }
-        switch (resolveRuntimeAction()) {
-            case HOST_IN_PROCESS:
+        RuntimeInfo info = runtimeManager.detect();
+        switch (LaunchStrategy.decide(info.installed, info.hasLaunchActivity)) {
+            case LAUNCH_READY:
                 setStatus(R.string.status_ready, R.color.ks_accent);
                 break;
-            case MAIN_ACTIVITY_MISSING:
+            case NO_LAUNCH_ACTIVITY:
                 setStatus(R.string.status_no_launch, R.color.ks_amber);
-                break;
-            case RUNTIME_UNREADABLE:
-                setStatus(R.string.status_unreadable, R.color.ks_amber);
                 break;
             case NOT_INSTALLED:
             default:
@@ -305,54 +192,65 @@ public final class MainActivity extends Activity {
     }
 
     private void launchMinecraft() {
-        if (runtimeHost.isActive() || runtimeHost.isPreparing()) {
-            return;
-        }
-        switch (resolveRuntimeAction()) {
-            case HOST_IN_PROCESS:
-                showLoading();
-                setStatus(R.string.status_loading, R.color.ks_amber);
-                runtimeHost.start();
+        LaunchResult result = runtimeManager.launch();
+        switch (result.status) {
+            case LAUNCHED:
+                // The game is starting in its own process; KS MPL moves to the background.
                 break;
             case NOT_INSTALLED:
                 showNotInstalledDialog();
                 break;
-            case RUNTIME_UNREADABLE:
-                showLaunchFailureDialog(getString(R.string.dialog_message_runtime_unreadable));
-                break;
-            case MAIN_ACTIVITY_MISSING:
-            default:
+            case NO_LAUNCH_ACTIVITY:
                 showLaunchFailureDialog(getString(R.string.dialog_message_launch_failed));
+                break;
+            case START_FAILED:
+            default:
+                String detail = (result.detail == null || result.detail.trim().isEmpty())
+                        ? getString(R.string.dialog_message_launch_failed)
+                        : getString(R.string.dialog_message_launch_error, result.detail);
+                showLaunchFailureDialog(detail);
                 break;
         }
         refreshMinecraftStatus();
     }
 
-    private LaunchStrategy.Action resolveRuntimeAction() {
-        boolean installed = false;
-        boolean mainActivityDeclared = false;
-        boolean baseApkReadable = false;
-        try {
-            ApplicationInfo appInfo = MinecraftRuntimeHost.getApplicationInfo(
-                    packageManager, MINECRAFT_PACKAGE);
-            installed = true;
-            baseApkReadable = appInfo.sourceDir != null && !appInfo.sourceDir.isEmpty()
-                    && new File(appInfo.sourceDir).canRead();
-        } catch (PackageManager.NameNotFoundException exception) {
-            installed = false;
+    /**
+     * Shows the full runtime report collected by {@link NativeRuntimeManager#diagnose()}.
+     * Triggered by tapping the status pill so the home screen layout stays unchanged.
+     */
+    private void showDiagnosticsDialog() {
+        RuntimeDiagnostics diagnostics = runtimeManager.diagnose();
+        StringBuilder body = new StringBuilder();
+        for (String line : diagnostics.lines) {
+            body.append(line).append('\n');
         }
-        if (installed) {
-            try {
-                ActivityInfo activityInfo = MinecraftRuntimeHost.getActivityInfo(
-                        packageManager,
-                        new ComponentName(MINECRAFT_PACKAGE, MINECRAFT_MAIN_ACTIVITY));
-                mainActivityDeclared = activityInfo != null
-                        && MINECRAFT_PACKAGE.equals(activityInfo.packageName);
-            } catch (PackageManager.NameNotFoundException exception) {
-                mainActivityDeclared = false;
+        if (!diagnostics.warnings.isEmpty()) {
+            body.append('\n').append(getString(R.string.diagnostics_warnings)).append('\n');
+            for (String warning : diagnostics.warnings) {
+                body.append("• ").append(warning).append('\n');
             }
         }
-        return LaunchStrategy.decide(installed, mainActivityDeclared, baseApkReadable);
+        String text = body.toString().trim();
+
+        ScrollView scrollView = new ScrollView(this);
+        TextView textView = new TextView(this);
+        int padding = dp(20);
+        textView.setPadding(padding, padding, padding, padding);
+        textView.setText(text);
+        textView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        textView.setTypeface(Typeface.MONOSPACE);
+        textView.setGravity(Gravity.START);
+        scrollView.addView(textView);
+
+        new AlertDialog.Builder(this, R.style.Theme_KSMpl_Dialog)
+                .setTitle(R.string.dialog_title_diagnostics)
+                .setView(scrollView)
+                .setPositiveButton(R.string.action_ok, null)
+                .show();
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
     private void showNotInstalledDialog() {
