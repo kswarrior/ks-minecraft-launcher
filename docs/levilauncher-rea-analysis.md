@@ -248,15 +248,14 @@ An earlier increment tried to run Minecraft **inside KS MPL's process** via a `D
 
 ### 6.5 Phase 3 — Verification (done; details in `docs/verification.md`)
 
-- Clean Gradle build: debug + unsigned release, **10/10 JUnit tests**, Lint **0 errors / 9 warnings** (all accepted/documented).
+- Clean Gradle build: debug + unsigned release, **8/8 JUnit tests**, Lint **0 errors / 8 warnings** (all accepted/documented).
 - `aapt2` checked package, version, min/target SDK, label, `isGame`, landscape flag, exported launcher activity, package query, and **0 declared permissions**.
 - Android 15 emulator, against a local test stub package `com.mojang.minecraftpe` (custom `Application`, theme, game resources, native `.so`, exported `.MainActivity`) built outside the repo:
-  - **In-process launch verified**: the stub's `GameApplication.onCreate`, `MainActivity.onCreate/onStart/onResume`, and `System.loadLibrary` all ran inside the **KS MPL process** (single PID) with the top activity remaining `com.ks.andriod.mcpe.launcher/.MainActivity`; the game UI rendered inside the KS MPL window.
-  - **Input passthrough**: tapping the hosted game's button fired its click handler.
-  - **Back + teardown**: Back forwarded `onPause/onStop/onDestroy` and restored the KS home.
-  - **Relaunch**: reused the cached class loader/`Application` with **zero `UnsatisfiedLinkError`**.
+  - **Detection verified**: the manager resolved package, label, base APK + readability, splits, native-lib dir + `.so` list, path-derived ABI vs `Build.SUPPORTED_ABIS`, data dir, and launcher activity — all via supported APIs (`KSMplRuntime` log).
+  - **Diagnostics verified**: tapping the status pill shows the full runtime report.
+  - **Reliable launch verified**: the game started in **its own process** (distinct PID) with its normal `PathClassLoader` and native library loaded; top activity became `com.mojang.minecraftpe/.MainActivity`. No re-hosting, no `RXI7JKRpFqNtBTS9`-class error.
   - **Not-installed**: correct status + dialog + Play Store action.
-- Real Minecraft Bedrock was not available on the emulator; documentation states this limitation and does not claim the Mojang runtime itself was tested — only the hosting mechanism.
+- Real Minecraft Bedrock was not available on the emulator; documentation states this limitation. The launch path is the standard Android launch, so the real game runs with its full runtime/licensing — but the Mojang binary itself was not tested here.
 
 ### 6.6 Phase 4 — Future increments (planned, not yet implemented)
 
