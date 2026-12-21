@@ -106,10 +106,11 @@ final class NativeRuntimeManager {
         // Base APK readability (KS MPL can stat/open the installed APK).
         builder.apkReadable(isReadableFile(appInfo.sourceDir));
 
-        // Native libraries + ABI compatibility.
+        // Native libraries + ABI (derived from the ABI-specific native-library path).
+        List<String> deviceAbis = deviceAbis();
         List<String> nativeLibraries = listNativeLibraries(appInfo.nativeLibraryDir);
         builder.nativeLibraries(nativeLibraries);
-        builder.abiCompatible(isAbiCompatible(appInfo.primaryCpuAbi, deviceAbis()));
+        builder.nativeLibraryAbi(deriveNativeLibraryAbi(appInfo.nativeLibraryDir, deviceAbis));
 
         // Launcher activity.
         ComponentName launchComponent = resolveLaunchComponent();
@@ -125,7 +126,8 @@ final class NativeRuntimeManager {
                 + " version=" + info.versionName + "(" + info.versionCode + ")"
                 + " splits=" + info.splitApkPaths.size()
                 + " nativeLibs=" + info.nativeLibraries.size()
-                + " abi=" + info.primaryCpuAbi + " compatible=" + info.abiCompatible
+                + " nativeAbi=" + info.nativeLibraryAbi
+                + " deviceAbis=" + info.deviceAbis
                 + " launchActivity=" + info.launchActivityName);
         return info;
     }
