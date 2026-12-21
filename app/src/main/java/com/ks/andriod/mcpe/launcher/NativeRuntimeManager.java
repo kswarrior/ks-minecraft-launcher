@@ -289,40 +289,70 @@ final class NativeRuntimeManager {
     }
 
     /**
-     * Lists {@code *.so} files in the extracted native-library directory. Returns an empty
-     * list when the directory is missing or not listable by KS MPL (it is another app's
-     * directory, so this is informational only).
+     * Lists {@code *.so} files for the runtime. {@code nativeLibraryDir} is ABI-specific on
+     * modern Android ({@code .../lib/<abi>}); defensively, if it instead points at a directory
+     * of ABI subdirectories, one level is descended. Returns an empty list when the directory
+     * is missing or not listable by KS MPL (it is another app's directory, so this is
+     * informational only).
      */
     private static List<String> listNativeLibraries(String nativeLibraryDir) {
         if (nativeLibraryDir == null || nativeLibraryDir.isEmpty()) {
             return Collections.emptyList();
         }
         File dir = new File(nativeLibraryDir);
-        File[] files = dir.listFiles();
-        if (files == null) {
-            return Collections.emptyList();
-        }
         List<String> names = new ArrayList<>();
-        for (File file : files) {
-            if (file.isFile() && file.getName().endsWith(".so")) {
-                names.add(file.getName());
+        collectSoFiles(dir, names);
+        if (names.isEmpty()) {
+            File[] subs = dir.listFiles();
+            if (subs != null) {
+                for (File sub : subs) {
+                    if (sub.isDirectory()) {
+                        collectSoFiles(sub, names);
+                    }
+                }
             }
         }
         Collections.sort(names);
         return names;
     }
 
-    /**
-     * ABI compatibility is satisfied when the package's primary ABI is one this device
-     * supports. When the package does not report a primary ABI there is nothing to check,
-     * so it is not flagged. This is informational: Android resolves and extracts native
-     * libraries at install time, so a mismatch is surfaced as a warning, not a hard block.
-     */
-    private static boolean isAbiCompatible(String primaryCpuAbi, List<String> deviceAbis) {
-        if (primaryCpuAbi == null || primaryCpuAbi.isEmpty()) {
-            return true;
+    private static void collectSoFiles(File dir, List<String> out) {
+        File[] files = dir.listFiles();
+        if (files == null) {
+            return;
         }
-        return deviceAbis != null && deviceAbis.contains(primaryCpuAbi);
+        for (File file : files) {
+            if (file.isFile() && file.getName().endsWith(".so")) {
+                out.add(file.getName());
+            }
+        }
+    }
+
+    /**
+     * Derives the native-library ABI from the ABI-specific {@code nativeLibraryDir} path
+     * (e.g. {@code .../lib/arm64-v8a}), cross-checked against the device's supported ABIs.
+     * The package's declared {@code primaryCpuAbi} is a hidden field, so KS MPL does not read
+     * it; this path-derived value is the supported-API substitute. Returns {@code null} when
+     * the ABI cannot be determined.
+     */
+    private static String deriveNativeLibraryAbi(String nativeLibraryDir, List<String> deviceAbis) {
+        if (nativeLibraryDir == null || nativeLibraryDir.isEmpty() || deviceAbis == null) {
+            return null;
+        }
+        File dir = new File(nativeLibraryDir);
+        String name = dir.getName();
+        if (deviceAbis.contains(name)) {
+            return name;
+        }
+        File[] subs = dir.listFiles();
+        if (subs != null) {
+            for (File sub : subs) {
+                if (sub.isDirectory() && deviceAbis.contains(sub.getName())) {
+                    return sub.getName();
+                }
+            }
+        }
+        return null;
     }
 
     private ComponentName resolveLaunchComponent() {
