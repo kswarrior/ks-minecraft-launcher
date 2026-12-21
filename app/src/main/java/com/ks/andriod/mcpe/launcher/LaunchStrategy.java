@@ -7,10 +7,10 @@ package com.ks.andriod.mcpe.launcher;
 public final class LaunchStrategy {
 
     public enum Action {
-        IN_PROCESS_READY,
+        HOST_IN_PROCESS,
         NOT_INSTALLED,
         MAIN_ACTIVITY_MISSING,
-        APK_UNREADABLE
+        RUNTIME_UNREADABLE
     }
 
     private LaunchStrategy() {
@@ -23,11 +23,11 @@ public final class LaunchStrategy {
             return Action.NOT_INSTALLED;
         }
         if (!baseApkReadable) {
-            return Action.APK_UNREADABLE;
+            return Action.RUNTIME_UNREADABLE;
         }
         if (!mainActivityDeclared) {
             return Action.MAIN_ACTIVITY_MISSING;
         }
-        return Action.IN_PROCESS_READY;
+        return Action.HOST_IN_PROCESS;
     }
 }
