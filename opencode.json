@@ -1,0 +1,22 @@
+{
+  "mcp": {
+    "servers": {
+      "context7": {
+        "type": "remote",
+        "url": "https://mcp.context7.com/mcp"
+      },
+      "android": {
+        "type": "local",
+        "command": [
+          "npx",
+          "-y",
+          "replicant-mcp@1.6.7"
+        ]
+      },
+      "github": {
+        "type": "remote",
+        "url": "https://api.githubcopilot.com/mcp/"
+      }
+    }
+  }
+}
