@@ -1,5 +1,6 @@
 package com.ks.andriod.mcpe.launcher;
 
+import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
@@ -34,12 +35,16 @@ public final class MainActivity extends Activity {
     static final String PLAY_STORE_MARKET_URI =
             "market://details?id=" + MINECRAFT_PACKAGE;
 
-    private View safeArea;
+    private View content;
     private View statusDot;
     private TextView statusText;
     private TextView appVersion;
     private Button launchButton;
     private PackageManager packageManager;
+    private int basePaddingLeft;
+    private int basePaddingTop;
+    private int basePaddingRight;
+    private int basePaddingBottom;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -48,12 +53,16 @@ public final class MainActivity extends Activity {
         setContentView(R.layout.activity_main);
 
         packageManager = getPackageManager();
-        safeArea = findViewById(R.id.safe_area);
+        content = findViewById(R.id.content);
         statusDot = findViewById(R.id.status_dot);
         statusText = findViewById(R.id.status_text);
         appVersion = findViewById(R.id.app_version);
         launchButton = findViewById(R.id.launch_button);
 
+        basePaddingLeft = content.getPaddingLeft();
+        basePaddingTop = content.getPaddingTop();
+        basePaddingRight = content.getPaddingRight();
+        basePaddingBottom = content.getPaddingBottom();
         appVersion.setText(getString(R.string.app_version, resolveVersionName()));
         applySafeAreaInsets();
         launchButton.setOnClickListener(view -> launchMinecraft());
@@ -98,19 +107,22 @@ public final class MainActivity extends Activity {
     }
 
     private void applySafeAreaInsets() {
-        safeArea.setOnApplyWindowInsetsListener((view, insets) -> {
-            if (Build.VERSION.SDK_INT >= 30) {
-                Api30Impl.applyInsets(view, insets);
-            } else {
-                applyLegacyInsets(view, insets);
-            }
+        content.setOnApplyWindowInsetsListener((view, insets) -> {
+            int[] safe = Build.VERSION.SDK_INT >= 30
+                    ? Api30Impl.safeInsets(insets)
+                    : legacySafeInsets(insets);
+            view.setPadding(
+                    basePaddingLeft + safe[0],
+                    basePaddingTop + safe[1],
+                    basePaddingRight + safe[2],
+                    basePaddingBottom + safe[3]);
             return insets;
         });
-        safeArea.requestApplyInsets();
+        content.requestApplyInsets();
     }
 
     @SuppressWarnings("deprecation")
-    private void applyLegacyInsets(View view, WindowInsets insets) {
+    private int[] legacySafeInsets(WindowInsets insets) {
         int left = insets.getSystemWindowInsetLeft();
         int top = insets.getSystemWindowInsetTop();
         int right = insets.getSystemWindowInsetRight();
@@ -122,7 +134,7 @@ public final class MainActivity extends Activity {
             right = Math.max(right, cutout[2]);
             bottom = Math.max(bottom, cutout[3]);
         }
-        view.setPadding(left, top, right, bottom);
+        return new int[]{left, top, right, bottom};
     }
 
     private void hideSystemBars() {
@@ -293,6 +305,7 @@ public final class MainActivity extends Activity {
         }
     }
 
+    @TargetApi(28)
     private static final class Api28Impl {
         private Api28Impl() {
         }
@@ -311,6 +324,7 @@ public final class MainActivity extends Activity {
         }
     }
 
+    @TargetApi(30)
     private static final class Api30Impl {
         private Api30Impl() {
         }
@@ -330,13 +344,14 @@ public final class MainActivity extends Activity {
             controller.hide(WindowInsets.Type.systemBars());
         }
 
-        static void applyInsets(View view, WindowInsets insets) {
+        static int[] safeInsets(WindowInsets insets) {
             Insets safe = insets.getInsetsIgnoringVisibility(
                     WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+            return new int[]{safe.left, safe.top, safe.right, safe.bottom};
         }
     }
 
+    @TargetApi(33)
     private static final class Api33Impl {
         private Api33Impl() {
         }
