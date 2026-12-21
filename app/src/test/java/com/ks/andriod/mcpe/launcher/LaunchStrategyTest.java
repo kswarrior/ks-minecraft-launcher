@@ -7,44 +7,30 @@ import org.junit.Test;
 public final class LaunchStrategyTest {
 
     @Test
-    public void installedReadablePackageWithMainActivityIsHostedInProcess() {
+    public void installedPackageWithLaunchActivityIsReady() {
         assertEquals(
-                LaunchStrategy.Action.HOST_IN_PROCESS,
-                LaunchStrategy.decide(true, true, true));
+                LaunchStrategy.Action.LAUNCH_READY,
+                LaunchStrategy.decide(true, true));
     }
 
     @Test
     public void missingPackageIsReportedHonestly() {
         assertEquals(
                 LaunchStrategy.Action.NOT_INSTALLED,
-                LaunchStrategy.decide(false, false, false));
+                LaunchStrategy.decide(false, false));
     }
 
     @Test
-    public void missingPackageWinsOverStaleCapabilityFlags() {
+    public void missingPackageWinsOverStaleLaunchFlag() {
         assertEquals(
                 LaunchStrategy.Action.NOT_INSTALLED,
-                LaunchStrategy.decide(false, true, true));
+                LaunchStrategy.decide(false, true));
     }
 
     @Test
-    public void unreadableInstalledRuntimeIsReported() {
+    public void installedPackageWithoutLaunchActivityIsReported() {
         assertEquals(
-                LaunchStrategy.Action.RUNTIME_UNREADABLE,
-                LaunchStrategy.decide(true, true, false));
-    }
-
-    @Test
-    public void readablePackageWithoutMainActivityIsReported() {
-        assertEquals(
-                LaunchStrategy.Action.MAIN_ACTIVITY_MISSING,
-                LaunchStrategy.decide(true, false, true));
-    }
-
-    @Test
-    public void unreadableRuntimeWinsOverMissingActivity() {
-        assertEquals(
-                LaunchStrategy.Action.RUNTIME_UNREADABLE,
-                LaunchStrategy.decide(true, false, false));
+                LaunchStrategy.Action.NO_LAUNCH_ACTIVITY,
+                LaunchStrategy.decide(true, false));
     }
 }

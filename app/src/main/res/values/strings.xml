@@ -13,22 +13,19 @@
 
     <string name="status_checking">CHECKING MINECRAFT</string>
     <string name="status_ready">MINECRAFT READY</string>
-    <string name="status_loading">LOADING MINECRAFT</string>
-    <string name="status_running">MINECRAFT RUNNING</string>
     <string name="status_not_installed">MINECRAFT NOT INSTALLED</string>
     <string name="status_no_launch">MINECRAFT UNAVAILABLE</string>
-    <string name="status_unreadable">GAME FILES UNREADABLE</string>
 
     <string name="launch_button">LAUNCH MINECRAFT</string>
     <string name="launch_button_description">Launch Minecraft Bedrock</string>
-    <string name="loading_runtime">LOADING MINECRAFT IN-PROCESS</string>
 
     <string name="dialog_title_not_installed">Minecraft not installed</string>
     <string name="dialog_message_not_installed">Minecraft Bedrock Edition (com.mojang.minecraftpe) is not installed on this device. Install the official Minecraft app, then return and tap Launch.</string>
-    <string name="dialog_title_launch_failed">Could not load Minecraft</string>
-    <string name="dialog_message_launch_failed">Minecraft is installed, but KS MPL could not host its game activity in-process. Try opening Minecraft once from your home screen, then try again.</string>
-    <string name="dialog_message_runtime_unreadable">Minecraft is installed, but its game files could not be read. Try repairing or reinstalling Minecraft, then launch again.</string>
-    <string name="dialog_message_launch_error">Minecraft could not be loaded: %1$s</string>
+    <string name="dialog_title_launch_failed">Could not start Minecraft</string>
+    <string name="dialog_message_launch_failed">Minecraft is installed, but KS MPL could not start it. Try opening Minecraft once from your home screen, then try again.</string>
+    <string name="dialog_message_launch_error">Minecraft could not be started: %1$s</string>
+    <string name="dialog_title_diagnostics">Minecraft runtime</string>
+    <string name="diagnostics_warnings">Warnings</string>
     <string name="action_ok">OK</string>
     <string name="action_open_play_store">Open Google Play</string>
     <string name="toast_no_store">No app is available to open Google Play.</string>
