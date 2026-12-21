@@ -86,7 +86,6 @@ final class NativeRuntimeManager {
                 .publicSourceDir(appInfo.publicSourceDir)
                 .nativeLibraryDir(appInfo.nativeLibraryDir)
                 .dataDir(appInfo.dataDir)
-                .primaryCpuAbi(appInfo.primaryCpuAbi)
                 .deviceAbis(deviceAbis());
 
         // APK paths: base + every split reported by the package manager.

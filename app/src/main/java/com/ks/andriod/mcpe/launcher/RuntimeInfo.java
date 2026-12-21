@@ -101,9 +101,8 @@ final class RuntimeInfo {
         List<String> apkPaths;
         List<String> splitApkPaths;
         List<String> nativeLibraries;
-        String primaryCpuAbi;
+        String nativeLibraryAbi;
         List<String> deviceAbis;
-        boolean abiCompatible;
         boolean apkReadable;
         String launchActivityName;
         boolean hasLaunchActivity;
@@ -120,9 +119,8 @@ final class RuntimeInfo {
         Builder apkPaths(List<String> value) { apkPaths = value; return this; }
         Builder splitApkPaths(List<String> value) { splitApkPaths = value; return this; }
         Builder nativeLibraries(List<String> value) { nativeLibraries = value; return this; }
-        Builder primaryCpuAbi(String value) { primaryCpuAbi = value; return this; }
+        Builder nativeLibraryAbi(String value) { nativeLibraryAbi = value; return this; }
         Builder deviceAbis(List<String> value) { deviceAbis = value; return this; }
-        Builder abiCompatible(boolean value) { abiCompatible = value; return this; }
         Builder apkReadable(boolean value) { apkReadable = value; return this; }
         Builder launchActivityName(String value) { launchActivityName = value; return this; }
         Builder hasLaunchActivity(boolean value) { hasLaunchActivity = value; return this; }
