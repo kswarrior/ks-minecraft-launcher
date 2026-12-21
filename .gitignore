@@ -8,3 +8,5 @@ captures/
 .cxx/
 *.apk
 *.aab
+!release/
+!release/*.apk
