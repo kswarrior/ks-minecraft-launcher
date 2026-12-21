@@ -32,10 +32,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
+import java.util.Enumeration;
 import java.util.List;
-import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -50,6 +48,11 @@ import java.util.zip.ZipFile;
  * the game's {@link Application} against a game-scoped {@link Context}, instantiates
  * its {@code MainActivity} with the platform {@link Instrumentation}, and drives the
  * activity lifecycle while attaching its decor view inside the KS MPL window.
+ *
+ * <p>The class loader, game {@code Application}, and game resources are cached for
+ * the lifetime of the KS MPL process (keyed by the installed APK identity). Relaunching
+ * therefore reuses the already-loaded runtime instead of opening the game's native
+ * libraries a second time, which Android forbids within one process.
  */
 final class MinecraftRuntimeHost {
 
@@ -60,6 +63,10 @@ final class MinecraftRuntimeHost {
     private static final long FINISH_POLL_MS = 400L;
     private static final int COPY_BUFFER_SIZE = 64 * 1024;
     private static final String NATIVE_CACHE_VERSION = "ks-mpl-native-v1";
+
+    /** Process-wide cache so relaunches reuse one class loader and one Application. */
+    private static final Object RUNTIME_LOCK = new Object();
+    private static CachedGameRuntime cachedGameRuntime;
 
     interface Listener {
         /** Called on the main thread just before the hosted activity is shown and resumed. */
@@ -72,26 +79,38 @@ final class MinecraftRuntimeHost {
         void onRuntimeReturned();
     }
 
-    private static final class PreparedRuntime {
+    /**
+     * Everything that must survive between launches inside one process: the game's
+     * code, native libraries, resources, and Application instance.
+     */
+    private static final class CachedGameRuntime {
+        final String fingerprint;
         final ApplicationInfo appInfo;
         final ActivityInfo activityInfo;
         final DexClassLoader classLoader;
         final Class<?> activityClass;
         final Class<?> applicationClass;
         final Resources resources;
+        final HostedGameContext context;
+        Application application;
+        boolean applicationCreated;
 
-        PreparedRuntime(ApplicationInfo appInfo,
-                        ActivityInfo activityInfo,
-                        DexClassLoader classLoader,
-                        Class<?> activityClass,
-                        Class<?> applicationClass,
-                        Resources resources) {
+        CachedGameRuntime(String fingerprint,
+                          ApplicationInfo appInfo,
+                          ActivityInfo activityInfo,
+                          DexClassLoader classLoader,
+                          Class<?> activityClass,
+                          Class<?> applicationClass,
+                          Resources resources,
+                          HostedGameContext context) {
+            this.fingerprint = fingerprint;
             this.appInfo = appInfo;
             this.activityInfo = activityInfo;
             this.classLoader = classLoader;
             this.activityClass = activityClass;
             this.applicationClass = applicationClass;
             this.resources = resources;
+            this.context = context;
         }
     }
 
@@ -132,10 +151,8 @@ final class MinecraftRuntimeHost {
     private boolean gameResumed;
     private int generation;
 
-    private DexClassLoader gameClassLoader;
-    private Resources gameResources;
-    private HostedGameContext gameContext;
-    private Application gameApplication;
+    /** The cached runtime this session is driving; null when nothing is attached. */
+    private CachedGameRuntime runtime;
     private Activity gameActivity;
 
     MinecraftRuntimeHost(Activity host, FrameLayout container, Listener listener) {
@@ -175,7 +192,7 @@ final class MinecraftRuntimeHost {
         preparing = true;
         final int requestGeneration = ++generation;
         Thread preparer = new Thread(() -> {
-            PreparedRuntime prepared;
+            CachedGameRuntime prepared;
             try {
                 prepared = prepareRuntime();
             } catch (Throwable error) {
@@ -202,7 +219,12 @@ final class MinecraftRuntimeHost {
         preparer.start();
     }
 
-    private PreparedRuntime prepareRuntime() throws Exception {
+    /**
+     * Resolves the installed game and returns the process-cached runtime, building the
+     * class loader/resources/context once per installed APK identity. Runs off the main
+     * thread because dex and native-library preparation can be slow.
+     */
+    private CachedGameRuntime prepareRuntime() throws Exception {
         Context appContext = host.getApplicationContext();
         PackageManager packageManager = appContext.getPackageManager();
         ApplicationInfo appInfo = getApplicationInfo(packageManager, MINECRAFT_PACKAGE);
@@ -222,10 +244,24 @@ final class MinecraftRuntimeHost {
             throw new PackageManager.NameNotFoundException("Minecraft MainActivity is not declared");
         }
 
-        List<String> apkPaths = collectApkPaths(appInfo);
-        String dexPath = joinPaths(apkPaths);
-        File optimizedDir = ensureDirectory(
-                new File(appContext.getCodeCacheDir(), "minecraft-runtime-dex"));
+        List<String> apkPaths = RuntimePaths.collectApkPaths(
+                appInfo.sourceDir, appInfo.splitSourceDirs, appInfo.splitPublicSourceDirs);
+        if (apkPaths.isEmpty()) {
+            throw new IOException("Installed Minecraft APK paths are unavailable");
+        }
+        String fingerprint = runtimeFingerprint(appInfo, apkPaths);
+
+        synchronized (RUNTIME_LOCK) {
+            if (cachedGameRuntime != null && cachedGameRuntime.fingerprint.equals(fingerprint)) {
+                Log.i(TAG, "Reusing cached Minecraft runtime for relaunch");
+                return cachedGameRuntime;
+            }
+        }
+
+        String dexPath = RuntimePaths.joinDexPaths(
+                appInfo.sourceDir, appInfo.splitSourceDirs, appInfo.splitPublicSourceDirs);
+        File optimizedDir = ensureDirectory(new File(appContext.getCodeCacheDir(),
+                "minecraft-dex-" + Integer.toHexString(fingerprint.hashCode())));
         String libraryPath = resolveNativeLibraryPath(appContext, appInfo, apkPaths);
 
         DexClassLoader classLoader = new DexClassLoader(
@@ -248,11 +284,19 @@ final class MinecraftRuntimeHost {
         }
 
         Resources resources = packageManager.getResourcesForApplication(appInfo);
-        return new PreparedRuntime(
-                appInfo, activityInfo, classLoader, activityClass, applicationClass, resources);
+        HostedGameContext context = new HostedGameContext(appContext, appInfo, classLoader, resources);
+        CachedGameRuntime built = new CachedGameRuntime(
+                fingerprint, appInfo, activityInfo, classLoader,
+                activityClass, applicationClass, resources, context);
+
+        synchronized (RUNTIME_LOCK) {
+            cachedGameRuntime = built;
+        }
+        Log.i(TAG, "Prepared Minecraft runtime: " + sourceDir);
+        return built;
     }
 
-    private void attachRuntime(PreparedRuntime prepared) throws Exception {
+    private void attachRuntime(CachedGameRuntime prepared) throws Exception {
         if (host.isFinishing() || host.isDestroyed()) {
             preparing = false;
             return;
@@ -262,17 +306,18 @@ final class MinecraftRuntimeHost {
             throw new IllegalStateException("KS MPL window is not attached yet");
         }
 
-        gameClassLoader = prepared.classLoader;
-        gameResources = prepared.resources;
-        HostedGameContext context = new HostedGameContext(
-                host.getApplicationContext(), prepared);
-        gameContext = context;
+        runtime = prepared;
+        HostedGameContext context = prepared.context;
 
-        Application application = Instrumentation.newApplication(
-                prepared.applicationClass, context);
-        gameApplication = application;
-        context.setApplication(application);
-        application.onCreate();
+        if (!prepared.applicationCreated) {
+            Application application = Instrumentation.newApplication(
+                    prepared.applicationClass, context);
+            context.setApplication(application);
+            application.onCreate();
+            prepared.application = application;
+            prepared.applicationCreated = true;
+        }
+        Application application = prepared.application;
 
         Intent launchIntent = new Intent(Intent.ACTION_MAIN);
         launchIntent.addCategory(Intent.CATEGORY_LAUNCHER);
@@ -289,6 +334,10 @@ final class MinecraftRuntimeHost {
                 null,
                 null,
                 null);
+        int theme = prepared.activityInfo.getThemeResource();
+        if (theme != 0) {
+            activity.setTheme(theme);
+        }
         gameActivity = activity;
         active = true;
         preparing = false;
@@ -341,6 +390,10 @@ final class MinecraftRuntimeHost {
         }
     }
 
+    /**
+     * Tears down the hosted activity. The cached class loader, resources, and game
+     * Application intentionally survive so a relaunch reuses them.
+     */
     private void cleanupRuntime() {
         mainHandler.removeCallbacks(finishWatcher);
         final Activity activity = gameActivity;
@@ -359,10 +412,7 @@ final class MinecraftRuntimeHost {
                     "destroy hosted activity");
         }
         gameActivity = null;
-        gameApplication = null;
-        gameContext = null;
-        gameResources = null;
-        gameClassLoader = null;
+        runtime = null;
         gameStarted = false;
         gameResumed = false;
         active = false;
@@ -462,8 +512,9 @@ final class MinecraftRuntimeHost {
         if (!active || activity == null || newConfig == null) {
             return;
         }
-        if (gameResources != null) {
-            safeCall(() -> gameResources.updateConfiguration(
+        final Resources resources = runtime != null ? runtime.resources : null;
+        if (resources != null) {
+            safeCall(() -> resources.updateConfiguration(
                     newConfig, host.getResources().getDisplayMetrics()),
                     "update hosted resources");
         }
@@ -506,40 +557,17 @@ final class MinecraftRuntimeHost {
         cleanupRuntime();
     }
 
-    private static List<String> collectApkPaths(ApplicationInfo appInfo) {
-        Set<String> paths = new LinkedHashSet<>();
-        addReadableApk(paths, appInfo.sourceDir);
-        addSplitApks(paths, appInfo.splitSourceDirs);
-        addSplitApks(paths, appInfo.splitPublicSourceDirs);
-        return new ArrayList<>(paths);
-    }
-
-    private static void addSplitApks(Set<String> paths, String[] splits) {
-        if (splits == null) {
-            return;
+    private static String runtimeFingerprint(ApplicationInfo appInfo, List<String> apkPaths) {
+        StringBuilder builder = new StringBuilder(NATIVE_CACHE_VERSION);
+        builder.append('|').append(appInfo.sourceDir);
+        if (appInfo.nativeLibraryDir != null) {
+            builder.append('|').append(appInfo.nativeLibraryDir);
         }
-        for (String split : splits) {
-            addReadableApk(paths, split);
-        }
-    }
-
-    private static void addReadableApk(Set<String> paths, String path) {
-        if (path == null || path.isEmpty()) {
-            return;
-        }
-        File file = new File(path);
-        if (file.isFile() && file.canRead()) {
-            paths.add(path);
-        }
-    }
-
-    private static String joinPaths(List<String> paths) {
-        StringBuilder builder = new StringBuilder();
-        for (int index = 0; index < paths.size(); index++) {
-            if (index > 0) {
-                builder.append(File.pathSeparatorChar);
-            }
-            builder.append(paths.get(index));
+        for (String path : apkPaths) {
+            File file = new File(path);
+            builder.append('|').append(path)
+                    .append(':').append(file.length())
+                    .append(':').append(file.lastModified());
         }
         return builder.toString();
     }
@@ -548,19 +576,22 @@ final class MinecraftRuntimeHost {
                                                    ApplicationInfo appInfo,
                                                    List<String> apkPaths)
             throws IOException {
-        File installedDir = null;
+        String installedDir = null;
         if (appInfo.nativeLibraryDir != null && !appInfo.nativeLibraryDir.isEmpty()) {
-            installedDir = new File(appInfo.nativeLibraryDir);
+            File dir = new File(appInfo.nativeLibraryDir);
+            if (hasNativeLibraries(dir)) {
+                installedDir = dir.getAbsolutePath();
+            }
         }
-        if (installedDir != null && hasNativeLibraries(installedDir)) {
-            return installedDir.getAbsolutePath();
+        if (installedDir != null) {
+            return installedDir;
         }
         File extracted = extractNativeLibraries(appContext, apkPaths);
         if (extracted != null) {
             Log.i(TAG, "Using app-private extracted native libraries: " + extracted);
             return extracted.getAbsolutePath();
         }
-        return installedDir != null ? installedDir.getAbsolutePath() : null;
+        return appInfo.nativeLibraryDir;
     }
 
     private static File extractNativeLibraries(Context appContext, List<String> apkPaths)
@@ -599,7 +630,7 @@ final class MinecraftRuntimeHost {
         String prefix = "lib/" + abi + "/";
         for (String apkPath : apkPaths) {
             try (ZipFile zip = new ZipFile(apkPath)) {
-                java.util.Enumeration<? extends ZipEntry> entries = zip.entries();
+                Enumeration<? extends ZipEntry> entries = zip.entries();
                 while (entries.hasMoreElements()) {
                     ZipEntry entry = entries.nextElement();
                     String name = entry.getName();
@@ -716,13 +747,20 @@ final class MinecraftRuntimeHost {
      * Game-scoped Context: package identity, resources, assets and class loader are
      * Minecraft's while Android system services and app-private storage belong to KS MPL.
      */
-    private static final class HostedGameContext extends ContextWrapper {
-        private final PreparedRuntime prepared;
+    static final class HostedGameContext extends ContextWrapper {
+        private final ApplicationInfo appInfo;
+        private final ClassLoader classLoader;
+        private final Resources resources;
         private Application application;
 
-        HostedGameContext(Context base, PreparedRuntime prepared) {
+        HostedGameContext(Context base,
+                          ApplicationInfo appInfo,
+                          ClassLoader classLoader,
+                          Resources resources) {
             super(base);
-            this.prepared = prepared;
+            this.appInfo = appInfo;
+            this.classLoader = classLoader;
+            this.resources = resources;
         }
 
         void setApplication(Application application) {
@@ -731,17 +769,17 @@ final class MinecraftRuntimeHost {
 
         @Override
         public ClassLoader getClassLoader() {
-            return prepared.classLoader;
+            return classLoader;
         }
 
         @Override
         public Resources getResources() {
-            return prepared.resources;
+            return resources;
         }
 
         @Override
         public android.content.res.AssetManager getAssets() {
-            return prepared.resources.getAssets();
+            return resources.getAssets();
         }
 
         @Override
@@ -751,17 +789,17 @@ final class MinecraftRuntimeHost {
 
         @Override
         public ApplicationInfo getApplicationInfo() {
-            return prepared.appInfo;
+            return appInfo;
         }
 
         @Override
         public String getPackageResourcePath() {
-            return prepared.appInfo.sourceDir;
+            return appInfo.sourceDir;
         }
 
         @Override
         public String getPackageCodePath() {
-            return prepared.appInfo.sourceDir;
+            return appInfo.sourceDir;
         }
 
         @Override
