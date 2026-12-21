@@ -32,12 +32,15 @@ final class RuntimeInfo {
     final List<String> splitApkPaths;
     /** Native library file names found in {@link #nativeLibraryDir}, if listable. */
     final List<String> nativeLibraries;
-    /** ABI the package was installed for ({@code ApplicationInfo.primaryCpuAbi}). */
-    final String primaryCpuAbi;
+    /**
+     * ABI of the extracted native libraries, derived from the {@link #nativeLibraryDir}
+     * path (which is ABI-specific, e.g. {@code .../lib/arm64-v8a}). {@code null} when it
+     * cannot be determined from supported APIs. The package's declared
+     * {@code primaryCpuAbi} is a hidden field, so KS MPL does not read it.
+     */
+    final String nativeLibraryAbi;
     /** ABIs this device supports ({@code Build.SUPPORTED_ABIS}). */
     final List<String> deviceAbis;
-    /** True when a native library for a device-supported ABI is present. */
-    final boolean abiCompatible;
 
     /** Whether the base APK file exists and is readable by KS MPL. */
     final boolean apkReadable;
@@ -58,9 +61,8 @@ final class RuntimeInfo {
         apkPaths = immutable(b.apkPaths);
         splitApkPaths = immutable(b.splitApkPaths);
         nativeLibraries = immutable(b.nativeLibraries);
-        primaryCpuAbi = b.primaryCpuAbi;
+        nativeLibraryAbi = b.nativeLibraryAbi;
         deviceAbis = immutable(b.deviceAbis);
-        abiCompatible = b.abiCompatible;
         apkReadable = b.apkReadable;
         launchActivityName = b.launchActivityName;
         hasLaunchActivity = b.hasLaunchActivity;
