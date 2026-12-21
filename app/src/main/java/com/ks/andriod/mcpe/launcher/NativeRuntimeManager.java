@@ -76,6 +76,7 @@ final class NativeRuntimeManager {
             return RuntimeInfo.notInstalled(MINECRAFT_PACKAGE);
         }
 
+        List<String> deviceAbis = deviceAbis();
         RuntimeInfo.Builder builder = RuntimeInfo.builder()
                 .installed(true)
                 .packageName(MINECRAFT_PACKAGE)
@@ -86,7 +87,7 @@ final class NativeRuntimeManager {
                 .publicSourceDir(appInfo.publicSourceDir)
                 .nativeLibraryDir(appInfo.nativeLibraryDir)
                 .dataDir(appInfo.dataDir)
-                .deviceAbis(deviceAbis());
+                .deviceAbis(deviceAbis);
 
         // APK paths: base + every split reported by the package manager.
         List<String> apkPaths = RuntimePaths.collectApkPaths(
@@ -107,7 +108,6 @@ final class NativeRuntimeManager {
         builder.apkReadable(isReadableFile(appInfo.sourceDir));
 
         // Native libraries + ABI (derived from the ABI-specific native-library path).
-        List<String> deviceAbis = deviceAbis();
         List<String> nativeLibraries = listNativeLibraries(appInfo.nativeLibraryDir);
         builder.nativeLibraries(nativeLibraries);
         builder.nativeLibraryAbi(deriveNativeLibraryAbi(appInfo.nativeLibraryDir, deviceAbis));
