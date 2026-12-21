@@ -330,6 +330,9 @@ public final class MainActivity extends Activity {
         }
 
         static void configure(Window window) {
+            // Force decor installation before requesting the insets controller; before this
+            // Android 15's PhoneWindow.getInsetsController() dereferences a null DecorView.
+            window.getDecorView();
             window.setDecorFitsSystemWindows(false);
             hide(window);
         }
