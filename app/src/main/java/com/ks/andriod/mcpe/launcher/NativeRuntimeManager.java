@@ -313,20 +313,15 @@ final class NativeRuntimeManager {
 
     /**
      * ABI compatibility is satisfied when the package's primary ABI is one this device
-     * supports, or when at least one extracted native library belongs to a supported ABI
-     * directory. Informational: the system resolves native libs at install time.
+     * supports. When the package does not report a primary ABI there is nothing to check,
+     * so it is not flagged. This is informational: Android resolves and extracts native
+     * libraries at install time, so a mismatch is surfaced as a warning, not a hard block.
      */
-    private static boolean isAbiCompatible(String primaryCpuAbi,
-                                           List<String> deviceAbis,
-                                           List<String> nativeLibraries) {
-        if (primaryCpuAbi != null && !primaryCpuAbi.isEmpty() && deviceAbis.contains(primaryCpuAbi)) {
+    private static boolean isAbiCompatible(String primaryCpuAbi, List<String> deviceAbis) {
+        if (primaryCpuAbi == null || primaryCpuAbi.isEmpty()) {
             return true;
         }
-        // Fall back to the extracted-library ABI directory name when available.
-        if (nativeLibraries != null && !nativeLibraries.isEmpty() && deviceAbis != null) {
-            return deviceAbis.contains(primaryCpuAbi);
-        }
-        return primaryCpuAbi == null || primaryCpuAbi.isEmpty();
+        return deviceAbis != null && deviceAbis.contains(primaryCpuAbi);
     }
 
     private ComponentName resolveLaunchComponent() {
