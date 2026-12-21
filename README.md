@@ -59,15 +59,17 @@ adb shell am start -n com.ks.andriod.mcpe.launcher/.MainActivity
 app/src/main/
   AndroidManifest.xml                 # package query, game category, sensorLandscape
   java/com/ks/andriod/mcpe/launcher/
-    MainActivity.java                 # fullscreen/insets, package detection, launch flow
-    LaunchStrategy.java               # pure launch-decision table (unit-tested)
+    MainActivity.java                 # fullscreen/insets, status, lifecycle forwarding, dialogs
+    MinecraftRuntimeHost.java         # in-process runtime host (dex/native/resources/Application/Activity)
+    LaunchStrategy.java               # pure in-process launch-decision table (unit-tested)
+    RuntimePaths.java                 # pure APK/dex/native path normalization (unit-tested)
     BackdropView.java                 # original code-drawn voxel/grid backdrop
   res/
-    layout/activity_main.xml          # KS MPL home screen
+    layout/activity_main.xml          # KS MPL home screen + game_container + loading overlay
     values/                           # brand copy, KS colors, themes
     drawable/, mipmap-anydpi-v26/     # original badge, icons, adaptive icons
     xml/data_extraction_rules.xml     # backup/transfer exclusions
-app/src/test/java/.../LaunchStrategyTest.java
+app/src/test/java/.../LaunchStrategyTest.java, RuntimePathsTest.java
 docs/levilauncher-rea-analysis.md     # REA evidence report + phased implementation plan
 docs/verification.md                  # build, lint, test, APK and emulator results
 docs/evidence/                        # emulator screenshots from verification
@@ -76,8 +78,8 @@ docs/evidence/                        # emulator screenshots from verification
 ## Verification summary
 
 - `:app:assembleDebug`, `:app:assembleRelease`, `:app:testDebugUnitTest`, `:app:lintDebug`: **PASS**
-- Unit tests: **5/5 passed**
-- Android Lint: **0 errors, 7 warnings** (documented in [`docs/verification.md`](docs/verification.md))
-- Emulator (Android 15 / API 35, 2340×1080 landscape): verified absent-game dialog, ready-state launch against a clearly labelled **local test stub** using package `com.mojang.minecraftpe`, and unavailable-launcher handling.
+- Unit tests: **10/10 passed** (6 launch-strategy + 4 runtime-path)
+- Android Lint: **0 errors, 9 warnings** (documented in [`docs/verification.md`](docs/verification.md))
+- Emulator (Android 15 / API 35, 2340×1080 landscape), against a clearly labelled **local test stub** using package `com.mojang.minecraftpe`: verified the game's `Application`/`MainActivity`/native library load and render **inside the KS MPL process**, input passthrough, Back teardown, relaunch with runtime reuse (no native double-load), and the not-installed dialog.
 
-> **Honest limitation:** Real Minecraft Bedrock was not installed on the test emulator, so the delivered launch behavior was verified by dispatching to a test-only package stub. The app does not bundle, download, or bypass licensing for Minecraft. Minecraft is a trademark of Mojang Synergies AB / Microsoft; this project is unofficial and not affiliated with Mojang or Microsoft.
+> **Honest limitation:** Real Minecraft Bedrock was not installed on the test emulator, so the in-process host was verified against a test-only package stub, not the Mojang runtime. The app does not bundle, download, copy, or bypass licensing for Minecraft. Minecraft is a trademark of Mojang Synergies AB / Microsoft; this project is unofficial and not affiliated with Mojang or Microsoft.
