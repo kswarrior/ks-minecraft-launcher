@@ -5,7 +5,7 @@ description: Project-wide conventions for the KS MPL Android launcher (package i
 
 # KS MPL conventions
 
-KS MPL (`com.ks.andriod.mcpe.launcher`) is an original, clean-room Android launcher that **loads the installed Minecraft Bedrock runtime in-process**. Keep every change consistent with these rules.
+KS MPL (`com.ks.andriod.mcpe.launcher`) is an original, clean-room Android launcher that **manages the installed Minecraft Bedrock runtime (detection, version, splits, native libs, ABI, storage, diagnostics) and launches it reliably** through Android's launcher mechanism. Keep every change consistent with these rules.
 
 ## Identity (never change without an explicit request)
 - Application ID / namespace: `com.ks.andriod.mcpe.launcher` (the `andriod` spelling is intentional — it was requested verbatim).
