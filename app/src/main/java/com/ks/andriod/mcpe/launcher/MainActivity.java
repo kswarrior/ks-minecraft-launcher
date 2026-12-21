@@ -6,6 +6,7 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -212,13 +213,12 @@ public final class MainActivity extends Activity {
         boolean installed = isMinecraftInstalled();
 
         Intent packageIntent = packageManager.getLaunchIntentForPackage(MINECRAFT_PACKAGE);
-        boolean packageIntentResolves = packageIntent != null
-                && packageIntent.resolveActivity(packageManager) != null;
+        boolean packageIntentResolves = isExportedMinecraftActivity(packageIntent);
 
         Intent explicitIntent = new Intent(Intent.ACTION_MAIN);
         explicitIntent.addCategory(Intent.CATEGORY_LAUNCHER);
         explicitIntent.setComponent(new ComponentName(MINECRAFT_PACKAGE, MINECRAFT_MAIN_ACTIVITY));
-        boolean explicitIntentResolves = explicitIntent.resolveActivity(packageManager) != null;
+        boolean explicitIntentResolves = isExportedMinecraftActivity(explicitIntent);
 
         LaunchStrategy.Action action = LaunchStrategy.decide(
                 packageIntentResolves, installed, explicitIntentResolves);
@@ -237,6 +237,16 @@ public final class MainActivity extends Activity {
                 break;
         }
         return new ResolvedLaunch(action, resolvedIntent);
+    }
+
+    private boolean isExportedMinecraftActivity(Intent intent) {
+        if (intent == null) {
+            return false;
+        }
+        ActivityInfo activityInfo = intent.resolveActivityInfo(packageManager, 0);
+        return activityInfo != null
+                && activityInfo.exported
+                && MINECRAFT_PACKAGE.equals(activityInfo.packageName);
     }
 
     private boolean isMinecraftInstalled() {
