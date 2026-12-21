@@ -93,7 +93,9 @@ Artifact hashes (this build):
 | Artifact | SHA-256 |
 |---|---|
 | `release/KS-MPL-v1.0.0.apk` (debug-signed) | `3b1d7e968253dd35ba413397aba4649a43880ff89e08465e6c70dbd5f87a1716` |
-| `release/KS-MPL-v1.0.0-release-unsigned.apk` | `4291c73bf033eeda7615413b76b2a3a0835a82d2624a4d1997ac1d76a977123d` |
+| `release/KS-MPL-v1.0.0-release-unsigned.apk` | `f3ec8031d03574ed2cc1fc38c70ea95ed2769cba666274b67ef9480cc635367c` |
+
+The release build is reproducible: two consecutive `:app:assembleRelease` runs produce the identical `f3ec8031…` SHA-256.
 
 ---
 
