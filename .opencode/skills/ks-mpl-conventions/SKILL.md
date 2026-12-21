@@ -18,9 +18,9 @@ KS MPL (`com.ks.andriod.mcpe.launcher`) is an original, clean-room Android launc
 - **No Android permissions.** The packaged manifest must keep `uses-permission` count at 0. Do not add runtime permissions.
 - **No runtime library dependencies.** Pure Java + platform Android views only. No AndroidX/Material/Kotlin additions unless explicitly requested.
 - **No network, no analytics, no ads, no bundled telemetry.**
-- **Never bundle, copy, download, or redistribute Mojang/Minecraft code or assets.** The game APK is read from the user's installed package at runtime only.
+- **Never bundle, copy, download, load, re-host, or redistribute Mojang/Minecraft code or assets.** The game is inspected through `PackageManager` and started through Android's launcher; KS MPL must never `DexClassLoader`-load, subclass, or execute the game's code in its own process (that fails against the protected runtime and would require redistributing Mojang code). See `docs/verification.md` §1.
 - **Do not commit** LeviLauncher code/assets, Minecraft APKs, emulator test stubs, or `/tmp/opencode` artifacts. Temporary stubs live outside the repo.
-- Use only **public SDK** platform APIs for hosting (see `ks-mpl-android-verify`). No hidden/reflection APIs.
+- Use only **public SDK** platform APIs for runtime management and launching (see `ks-mpl-android-verify`). No hidden/reflection APIs (e.g. do not read hidden fields like `ApplicationInfo.primaryCpuAbi`).
 
 ## Code style
 - Java 17 source/target, 4-space indent, `final` classes/methods where practical.
