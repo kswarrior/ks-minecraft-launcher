@@ -1,28 +1,54 @@
 # KS MPL Verification Report
 
 **Date:** 2026-12-21
-**Build:** KS MPL v1.0.0 (versionCode 1), in-process Minecraft runtime host.
-**Scope of this report:** build, unit tests, lint, APK inspection, and Android 15 emulator runtime verification of the **in-process** launch path that loads the installed `com.mojang.minecraftpe` runtime inside KS MPL's own process.
+**Build:** KS MPL v1.0.0 (versionCode 1) — KS Native Runtime Manager redesign.
+**Scope:** build, unit tests, lint, APK inspection, and Android 15 emulator verification of the runtime-manager + reliable-launch system that replaced the experimental in-process `DexClassLoader` host.
 
-> **Honest headline:** KS MPL now *loads Minecraft inside itself* — it does **not** merely fire an external launch intent. The game's `Application`, `MainActivity`, resources, and native libraries are instantiated and driven inside the KS MPL process and rendered inside the KS MPL window. This was verified end-to-end on an Android 15 emulator against a clearly-labelled local test stub that mimics a real game package (custom `Application`, custom theme, game resources, and a native `.so`). **Real Minecraft Bedrock was not available**, so the Mojang runtime itself is not claimed to be tested here; see §5.
+> **Headline:** KS MPL now **manages** the installed Minecraft runtime (detection, version, split APKs, native libraries, ABI, storage, readiness, diagnostics) through supported `PackageManager` APIs and **launches it reliably** through Android's launcher mechanism. The fragile in-process `DexClassLoader` re-host — the source of the `RXI7JKRpFqNtBTS9 not found` failure — has been **removed**. Minecraft is never bundled, copied, subclassed, or re-hosted by KS MPL.
 
 ---
 
-## 1. Environment
+## 1. Why the in-process host was removed (the `RXI7JKRpFqNtBTS9` fix)
+
+### The failure
+On a real device with the licensed game installed, tapping **Launch** showed:
+
+```
+Minecraft could not be loaded: RXI7JKRpFqNtBTS9 not found.
+```
+
+### Root-cause analysis (REAs of LeviLauncher v1.7.8 + Android framework)
+The previous build tried to run Minecraft **inside KS MPL's process**: it `DexClassLoader`-loaded the installed APK, instantiated the game's `Application`/`MainActivity` via `Instrumentation`, and drove their lifecycle inside the KS MPL window. Reverse-engineering LeviLauncher (the launcher that *does* work on the same phone) showed why that approach cannot work for a protected commercial title:
+
+- **LeviLauncher bundles Mojang's classes.** Its own `classes.dex` contains `com.mojang.minecraftpe.MainActivity`, `BrazeManager`, `CrashManager`, `com.google.androidgamesdk.GameActivity`, and the `R$*` resource classes. Its `MinecraftActivity` literally `extends com.mojang.minecraftpe.MainActivity`.
+- **It runs a proprietary native runtime.** `MinecraftRuntimePreparer.prepare` → `GamePackageManager.loadLibraryDetailed` → `NativeBridgeHelper` bootstraps `gxcore`, then loads `c++_shared`, `HttpClient.Android`, `fmod`, `MediaDecoders_Android`, `MallocRedirect`, `PlayFabMultiplayer`, `maesdk`, and finally `libminecraftpe.so` in a fixed order, plus a preloader (`ModManager.ensurePreloaderLoaded`).
+- **It fakes the package environment.** `MinecraftLauncher.createFakeApplicationInfo` points the game at LeviLauncher-managed `base.apk.levi`, native-lib, data, and split directories, and `MinecraftActivity` overrides `getDataDir()`/`getCacheDir()`/`getAssets()` to redirect storage.
+
+`RXI7JKRpFqNtBTS9` is an obfuscated/dynamically-referenced component of the game's protected runtime. When KS MPL re-hosted the game's code in a foreign `DexClassLoader` — without LeviLauncher's bundled classes, ordered native bootstrap, preloader, faked `ApplicationInfo`, and licensing environment — the game's runtime could not resolve that component, producing the "not found" error. Reproducing that environment would require **bundling Mojang's code and reimplementing LeviLauncher's proprietary native runtime**, both of which are off-limits (licensing + the project's no-redistribution rule).
+
+### The fix
+Remove the re-host entirely. KS MPL now:
+1. **Detects and validates** the installed runtime with supported `PackageManager` APIs (no code loading).
+2. **Launches** the game through Android's launcher mechanism (`PackageManager.getLaunchIntentForPackage` → `startActivity`), so the game runs **in its own process with its full native runtime and licensing** — exactly how every installed app is started.
+
+Because KS MPL no longer loads or executes the game's code, the `RXI7JKRpFqNtBTS9`-class failure cannot occur. (The definitive per-device stack trace would live in logcat under the `KSMplRuntime` tag; the new manager logs detection and every launch/failure there for future diagnosis.)
+
+---
+
+## 2. Environment
 
 | Component | Version / detail |
 |---|---|
-| OS / host | Linux x86_64 runner, AMD EPYC, KVM available |
+| OS / host | Linux x86_64 runner, KVM available |
 | JDK | Java 17 source/target (Gradle toolchain) |
 | Build system | Gradle **9.9.4** (wrapper committed) |
 | Android Gradle Plugin | **9.5.3** |
 | Android SDK | `compileSdk 36`, `build-tools 36.0.0`, `targetSdk 35`, `minSdk 26` |
 | Emulator | Android 15 (API 35), Pixel 5 AVD, `google_apis/x86_64`, 2340×1080 @ 440 dpi (landscape) |
-| Device build | `ro.debuggable=1` (emulator) |
 
 ---
 
-## 2. Build, unit tests, and lint
+## 3. Build, unit tests, and lint
 
 ```bash
 ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug
@@ -31,189 +57,116 @@
 
 | Task | Result |
 |---|---|
-| `:app:assembleDebug` | **PASS** — `app/build/outputs/apk/debug/app-debug.apk` |
-| `:app:assembleRelease` | **PASS** — `app/build/outputs/apk/release/app-release-unsigned.apk` |
-| `:app:testDebugUnitTest` | **PASS** — **10 tests, 0 failures, 0 errors, 0 skipped** |
-| `:app:lintDebug` | **PASS** — **0 errors, 9 warnings** (all accepted/documented below) |
+| `:app:assembleDebug` | **PASS** |
+| `:app:assembleRelease` | **PASS** (reproducible across consecutive runs) |
+| `:app:testDebugUnitTest` | **PASS** — **8 tests, 0 failures, 0 errors** |
+| `:app:lintDebug` | **PASS** — **0 errors, 8 warnings** (accepted/documented) |
 
-### 2.1 Unit tests (10)
+### 3.1 Unit tests (8)
+- `LaunchStrategyTest` — **4 tests**: `LAUNCH_READY` / `NOT_INSTALLED` / `NO_LAUNCH_ACTIVITY` decision table (installed-with-activity, missing package, missing package beats stale flag, installed-without-activity).
+- `RuntimePathsTest` — **4 tests**: base+split APK collection keeps order/drops duplicates, ignores null/empty, base-only install, result is unmodifiable.
 
-`app/build/test-results/testDebugUnitTest/`:
-
-- `LaunchStrategyTest` — **6 tests**: in-process decision table
-  1. `installedReadablePackageWithMainActivityIsHostedInProcess` → `HOST_IN_PROCESS`
-  2. `missingPackageIsReportedHonestly` → `NOT_INSTALLED`
-  3. `missingPackageWinsOverStaleCapabilityFlags` → `NOT_INSTALLED`
-  4. `unreadableInstalledRuntimeIsReported` → `RUNTIME_UNREADABLE`
-  5. `readablePackageWithoutMainActivityIsReported` → `MAIN_ACTIVITY_MISSING`
-  6. `unreadableRuntimeWinsOverMissingActivity` → `RUNTIME_UNREADABLE`
-- `RuntimePathsTest` — **4 tests**: APK/dex/native path normalization
-  1. `dexPathsKeepBaseFirstAndDropDuplicates`
-  2. `dexPathsIgnoreEmptyInputs`
-  3. `librarySearchPathPrefersInstalledLibrariesThenExtractedFallback`
-  4. `collectedApkPathsPreserveStableOrder`
-
-### 2.2 Lint (0 errors, 9 warnings — all accepted)
-
-| Warning | Location | Disposition |
-|---|---|---|
-| `OldTargetApi` | `build.gradle.kts` | targetSdk pinned to 35 deliberately for this increment. |
-| `GradleDependency` | `build.gradle.kts` | compileSdk pinned to 36 per configured SDK. |
-| `UseRequiresApi` ×3 | `MainActivity`, `MinecraftRuntimeHost` | API-specific nested helpers use framework `@TargetApi`; AndroidX `@RequiresApi` intentionally not added (no runtime AndroidX dependency). Every call site is guarded by an explicit `SDK_INT` check. |
-| `SetWorldReadable` | `MinecraftRuntimeHost` (native-lib extraction) | Extracted `.so` files are marked world-readable/executable so the dynamic linker can load them. They live inside KS MPL's **app-private** `codeCacheDir` (parent dir is mode 700), so they are not reachable by other apps. |
-| `ObsoleteSdkInt` | `res/mipmap-anydpi-v26` | Adaptive icons kept in the conventional `-v26` bucket; harmless. |
-| `MergeRootFrame` | `activity_main.xml` | Root `FrameLayout` kept for a self-contained, layered home/runtime layout. |
-| `UselessParent` | `activity_main.xml` (loading overlay) | The overlay's centering `LinearLayout` is kept for clarity; harmless. |
-
-### 2.3 Gradle wrapper
-
-`gradle/wrapper/` (Gradle 9.9.4) is committed; `./gradlew --version` reports 9.9.4.
+### 3.2 Lint (0 errors, 8 warnings — accepted)
+`OldTargetApi`, `GradleDependency` (SDK pinned deliberately); `UseRequiresApi` ×4 (nested `@TargetApi` helpers — AndroidX `@RequiresApi` intentionally not added because the app has no runtime AndroidX dependency; every call site is guarded by an explicit `SDK_INT` check); `ObsoleteSdkInt` (mipmap `-v26` bucket); `MergeRootFrame` (root `FrameLayout` kept for the layered home layout).
 
 ---
 
-## 3. APK inspection (aapt2)
-
-```bash
-$AAPT2 dump badging release/KS-MPL-v1.0.0.apk
-```
-
-Verified facts:
+## 4. APK inspection (aapt2)
 
 - `package: name='com.ks.andriod.mcpe.launcher' versionCode='1' versionName='1.0.0'`
 - `minSdkVersion:'26'`, `targetSdkVersion:'35'`, compileSdk 36
-- `application-label:'KS MPL'`
-- `application-isGame` present
-- `launchable-activity: name='com.ks.andriod.mcpe.launcher.MainActivity'`
-- `<queries>` contains package `com.mojang.minecraftpe` (Android 11+ visibility)
-- **`uses-permission` count: 0** — the packaged manifest declares no permissions.
-- Debug signature: Android debug certificate. Release APK is **unsigned** (no release keystore committed).
+- `application-label:'KS MPL'`, `application-isGame`
+- `<queries>` contains `com.mojang.minecraftpe`
+- **`uses-permission` count: 0**
+- Debug-signed `release/KS-MPL-v1.0.0.apk`; unsigned `release/KS-MPL-v1.0.0-release-unsigned.apk`.
 
 Artifact hashes (this build):
 
 | Artifact | SHA-256 |
 |---|---|
-| `release/KS-MPL-v1.0.0.apk` (debug-signed) | `3b1d7e968253dd35ba413397aba4649a43880ff89e08465e6c70dbd5f87a1716` |
-| `release/KS-MPL-v1.0.0-release-unsigned.apk` | `f3ec8031d03574ed2cc1fc38c70ea95ed2769cba666274b67ef9480cc635367c` |
-
-The release build is reproducible: two consecutive `:app:assembleRelease` runs produce the identical `f3ec8031…` SHA-256.
+| `release/KS-MPL-v1.0.0.apk` | `24a02efce67ebe614ce5386a0d6e7500562ce51fa0f71eaf3062f60c294058fe` |
+| `release/KS-MPL-v1.0.0-release-unsigned.apk` | `ca8e507893b29a9c63fbd7bebb342b754b747e4f010c1d7e5e941e81929afc97` |
 
 ---
 
-## 4. Emulator runtime verification — in-process host (Android 15 / API 35)
+## 5. Emulator runtime verification (Android 15 / API 35)
 
-All runtime checks installed the final debug APK and used a **local test-only stub** package `com.mojang.minecraftpe` built outside the repository (`/tmp/opencode/mcstub_rich/`). The stub is **not Minecraft**; it exists solely to exercise the in-process host against a realistic game-package shape:
+A local **test-only stub** package `com.mojang.minecraftpe` (custom `Application`, theme, game resources, a native `.so`, exported `MAIN`/`LAUNCHER` `.MainActivity`) was built outside the repository — it is **not Minecraft** and is **not committed**. It exists solely to exercise detection, diagnostics, and the launch path.
 
-- custom `Application` (`com.mojang.minecraftpe.GameApplication`),
-- custom theme + game-owned string/layout resources,
-- an exported `.MainActivity` with `MAIN`/`LAUNCHER`,
-- a native library (`libgametest.so`) loaded via `System.loadLibrary` in a static initializer,
-- a clickable button and lifecycle logging.
-
-The stub is **not committed** and **not bundled** with KS MPL.
-
-### 4.1 Case A — Minecraft not installed
-
-With `com.mojang.minecraftpe` uninstalled:
-
-- Status pill: **MINECRAFT NOT INSTALLED** (amber).
-- Tapping **LAUNCH MINECRAFT** opens the themed dialog: title *Minecraft not installed*, message naming `com.mojang.minecraftpe`, buttons **OK** / **OPEN GOOGLE PLAY**.
-- No crash.
-
-Evidence: `docs/evidence/01-home-not-installed.png`, `docs/evidence/02-not-installed-dialog.png`.
-
-### 4.2 Case B — In-process launch (core requirement)
-
-With the stub installed, tapping **LAUNCH MINECRAFT** produced the following, all inside the **KS MPL process** (single PID) and with the top activity remaining `com.ks.andriod.mcpe.launcher/.MainActivity`:
+### 5.1 Detection (supported APIs only)
+`KSMplRuntime` log on launch:
 
 ```
-KSMplRuntime:      Prepared Minecraft runtime: /data/app/~~.../com.mojang.minecraftpe-.../base.apk
-MinecraftRichStub: GameApplication.onCreate pkg=com.mojang.minecraftpe res=GAME-RESOURCE-HELLO ctx=com.mojang.minecraftpe.GameApplication
-MinecraftRichStub: onCreate appClass=...GameApplication appIsGame=true appCreated=true pkg=com.mojang.minecraftpe res=GAME-RESOURCE-HELLO ctxRes=GAME-RESOURCE-HELLO classLoader=dalvik.system.DexClassLoader native=NATIVE-HELLO
-MinecraftRichStub: onStart
-MinecraftRichStub: onResume
-KSMplRuntime:      Minecraft runtime attached in-process: /data/app/~~.../base.apk
+Detected Minecraft runtime: installed=true version=null(0) splits=0 nativeLibs=1
+nativeAbi=x86_64 deviceAbis=[x86_64, arm64-v8a]
+launchActivity=com.mojang.minecraftpe.MainActivity
 ```
 
-What this proves:
+The manager resolved the package, label, base APK path + readability, split count, native-library directory + file list, the ABI **derived from the ABI-specific `nativeLibraryDir` path** (the package's `primaryCpuAbi` is a hidden field and is deliberately *not* read), device ABIs from `Build.SUPPORTED_ABIS`, and the launcher activity — all via `PackageManager`/public surface.
 
-- The installed game APK's **dex code** was loaded with a `DexClassLoader` **inside KS MPL's process** (no separate game process, no external intent).
-- The game's **custom `Application`** was instantiated and `onCreate()` ran against a game-scoped `Context` (package identity, resources, assets, and class loader are the game's).
-- The game's **`MainActivity`** was instantiated via the public `Instrumentation.newActivity(...)` with the KS MPL window token, and driven through `onCreate`/`onStart`/`onResume`.
-- The game's **native library** loaded successfully (`native=NATIVE-HELLO`) from the installed package's native-library directory.
-- The game's **own resources** resolved (`GAME-RESOURCE-HELLO`) while KS MPL host resources stayed separate.
-- The game UI **rendered inside the KS MPL window** and filled the screen (2340×1080).
-
-Evidence: `docs/evidence/05-inprocess-game-loaded.png`.
-
-### 4.3 Case C — Input passes through to the hosted game
-
-Tapping the game's button (at its rendered bounds) logged `MinecraftRichStub: button clicked 1` and the on-screen text changed to `GAME-RESOURCE-HELLO NATIVE-HELLO CLICK-1`. Touch events flow from the KS MPL window through the hosted decor view into the game's views.
-
-Evidence: `docs/evidence/06-inprocess-game-button-clicked.png`.
-
-### 4.4 Case D — Back returns to KS MPL and tears the runtime down
-
-Pressing Back logged the full forwarded teardown and returned to the KS home screen (brand, `MINECRAFT READY`, `LAUNCH MINECRAFT`):
+### 5.2 Diagnostics dialog
+Tapping the status pill opens a scrollable report built entirely from the detection snapshot:
 
 ```
-MinecraftRichStub: onBackPressed
-MinecraftRichStub: onPause
-MinecraftRichStub: onStop
-MinecraftRichStub: onDestroy
+Package: com.mojang.minecraftpe
+Label: Minecraft Test Stub
+Version: (unknown) (code 0)
+Base APK: /data/app/~~.../com.mojang.minecraftpe-.../base.apk
+Base APK readable: yes
+Split APKs: 0
+Native library dir: /data/app/~~.../lib/x86_64
+Native libraries: 1
+  lib: libgametest.so
+Native library ABI: x86_64
+Device ABIs: x86_64, arm64-v8a
+Data dir: /data/user/0/com.mojang.minecraftpe
+Launcher activity: com.mojang.minecraftpe.MainActivity
+Launchable: yes
 ```
 
-The host called `callActivityOnPause/Stop/Destroy` on the hosted activity, removed its decor from the KS window, and restored the home UI.
+Evidence: `docs/evidence/04-runtime-diagnostics.png`.
 
-Evidence: `docs/evidence/07-back-to-ks-home.png`.
-
-### 4.5 Case E — Relaunch reuses the cached runtime (no native double-load)
-
-Launching again in the same KS MPL process:
+### 5.3 Reliable launch (game runs in its OWN process)
+Tapping **Launch**:
 
 ```
-KSMplRuntime:      Reusing cached Minecraft runtime for relaunch
-MinecraftRichStub: onCreate ... native=NATIVE-HELLO
-MinecraftRichStub: onStart
-MinecraftRichStub: onResume
-KSMplRuntime:      Minecraft runtime attached in-process: ...
+KSMplRuntime:    Launched Minecraft via component ComponentInfo{com.mojang.minecraftpe/com.mojang.minecraftpe.MainActivity}
+MinecraftRichStub: GameApplication.onCreate ...            (PID 7573 — the game's own process)
+MinecraftRichStub: onCreate ... classLoader=dalvik.system.PathClassLoader native=NATIVE-HELLO
+topResumedActivity=ActivityRecord{... com.mojang.minecraftpe/.MainActivity ...}
 ```
 
-- `grep -c UnsatisfiedLinkError` over logcat: **0**.
-- The game's `Application.onCreate` did **not** re-run (the `Application` is created once per process and reused); a fresh `MainActivity` was created.
-- This is the fix for the `UnsatisfiedLinkError: Shared library ... already opened by ClassLoader` that occurs if a new `DexClassLoader` re-opens an already-loaded native library. KS MPL caches the class loader, resources, and `Application` per process, keyed by the installed APK identity.
+Key facts:
+- The game started in **its own process** (PID 7573, distinct from KS MPL's PID 7390) — not re-hosted inside KS MPL.
+- Its class loader is the normal **`PathClassLoader`** (no `DexClassLoader`), and its **native library loaded** (`NATIVE-HELLO`) — the full runtime environment is intact.
+- No `RXI7JKRpFqNtBTS9`-style error, no `UnsatisfiedLinkError`, no crash.
 
-Evidence: `docs/evidence/08-inprocess-game-relaunched.png`.
+Evidence: `docs/evidence/05-launch-stub-own-process.png`.
 
-### 4.6 Case F — Uninstall/ready transitions
-
-Re-installing the stub and returning to KS MPL restored **MINECRAFT READY**; uninstalling it returned **MINECRAFT NOT INSTALLED**. The status pill reflects the real `PackageManager` state on every resume/focus change.
+### 5.4 Not-installed handling
+With the stub uninstalled, the status pill shows **MINECRAFT NOT INSTALLED** and the log records `Minecraft package not installed`. Tapping Launch opens the dialog (*Minecraft not installed* / OK / OPEN GOOGLE PLAY). Evidence: `docs/evidence/01-home-not-installed.png`, `docs/evidence/02-not-installed-dialog.png`. Ready-state home: `docs/evidence/03-home-ready-test-stub.png`.
 
 ---
 
-## 5. Not verified at runtime (honest limitations)
+## 6. Not verified / honest limitations
 
-- **Real Minecraft Bedrock gameplay was not launched** — the official game binary was not present on the emulator/runner. The stub verifies the *hosting mechanism* (in-process dex/native/resource/Application/Activity loading and lifecycle), not Mojang's game runtime.
-- **Retail-device hidden-API enforcement:** every platform method KS MPL uses (`Instrumentation.newActivity` 10-arg, `callActivityOnCreate/Start/Resume/Pause/Stop/Destroy`, `Instrumentation.newApplication`) is **public SDK** (confirmed present in `android.jar` and flagged `SDK,TEST-API`, not `BLOCKED`, in the Android 15 framework dump). They are therefore not subject to hidden-API blocking. Behavior was confirmed on the API 35 emulator; a retail-device pass is still recommended.
-- **Real-Minecraft specifics unverified:** native library discovery for Mojang's multi-ABI/`extractNativeLibs=false` packaging, Play licensing/signature checks, `GameActivity`/AndroidX lifecycle expectations, storage/world access, split-APK resource handling, and any game-internal `startActivity` calls that would leave the hosted activity. These are inherent risks of in-process hosting without the real APK and are documented, not claimed.
-- **Physical-device form factors** (foldables, notches, API 26–29 legacy inset path) were not hardware-tested; the API 35 immersive path was exercised.
+- **Real Minecraft Bedrock was not run.** The official game binary was not available on the emulator/runner, so verification used a labelled stub. The *mechanism* (detect → validate → hand launch to Android) is verified; the stub is not Mojang's runtime.
+- **Why the launch path is nonetheless reliable for the real game:** it is the standard Android launch. Android starts the installed package in its own process with its complete native runtime, resources, and Play licensing — the same path every launcher's "play" action uses. The failure mode that broke the in-process experiment (re-hosting protected code in a foreign class loader) is structurally impossible here because KS MPL never loads the game's code.
+- **In-process execution is not achievable** in a clean-room launcher: it requires bundling Mojang's classes and reimplementing a proprietary native bootstrap/preloader (as LeviLauncher does). KS MPL intentionally does not do this.
+- **ABI** is derived from the native-library path because `ApplicationInfo.primaryCpuAbi` is hidden; a mismatch is surfaced as a warning, not a hard block (Android resolves native libs at install time).
+- **Physical-device form factors** (foldables, notches, API 26–29 legacy insets) were not hardware-tested; the API 35 immersive path was exercised.
 - **Open Google Play** action was present but not exercised against a signed-in Play Store flow.
-- **Release APK** is compiled but unsigned (no release keystore created/committed).
-- **Performance/memory profiling** was not performed.
+- **Release APK** is unsigned (no release keystore committed). **Performance/memory profiling** not performed.
 
 ---
 
-## 6. How to reproduce
+## 7. How to reproduce
 
 ```bash
-# Build + static checks
 ./gradlew --no-daemon clean :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest :app:lintDebug
-
-# Install on emulator/device
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n com.ks.andriod.mcpe.launcher/.MainActivity
-
-# Watch the in-process host
-adb logcat -s KSMplRuntime:V MinecraftRichStub:V AndroidRuntime:E
+adb logcat -s KSMplRuntime:V          # detection + launch/failure diagnostics
 ```
 
-To exercise the ready path on an emulator without the real game, install a temporary debug-signed stub with applicationId/package `com.mojang.minecraftpe`, a custom `Application`, a themed exported `MAIN`/`LAUNCHER` `.MainActivity`, game resources, and a native `.so`; then repeat §4.2–§4.5. Remove the stub afterward (`adb uninstall com.mojang.minecraftpe`). The stub used for this report lives outside the repository and is never committed.
+To exercise the ready path without the real game, install a temporary debug-signed stub with package `com.mojang.minecraftpe`, a custom `Application`, a themed exported `MAIN`/`LAUNCHER` `.MainActivity`, game resources, and a native `.so` (see `.opencode/skills/mc-launch-emulator-test/references/stub-build.md`), then repeat §5. Remove it afterward (`adb uninstall com.mojang.minecraftpe`). The stub is never committed.
