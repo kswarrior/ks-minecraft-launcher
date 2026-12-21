@@ -18,20 +18,19 @@ KS MPL is a landscape, game-style launcher with an original KS identity. Preserv
 Layered `FrameLayout` root, back-to-front:
 1. `BackdropView` (`@+id/backdrop`) — original code-drawn voxel/isometric grid backdrop (`BackdropView.java`). No bitmap assets.
 2. `content` (`@+id/content`, LinearLayout) — brand header (KS badge + `KS MPL` + tagline, status pill top-right), hero copy, footer (DEVELOPED BY / KS Warrior dev / version, bottom-right launch button).
-3. `game_container` (`@+id/game_container`, FrameLayout, elevation 24dp, `visibility=gone`) — `MinecraftRuntimeHost` attaches the hosted game's decor view here.
-4. `runtime_loading` (`@+id/runtime_loading`, FrameLayout, elevation 32dp, `visibility=gone`) — ProgressBar + "LOADING MINECRAFT IN-PROCESS" overlay shown while the runtime prepares.
 
-`MainActivity` toggles these: `showHome()` (content visible), `showLoading()` (content + overlay), `showGame()` (game_container only).
+There is no in-game container or loading overlay: the game is launched in its own process, so KS MPL only ever shows the home screen. Keep it that way — do not re-add a view that hosts or re-hosts the game's UI.
 
 ## Status pill (`status_pill` / `status_dot` / `status_text`)
 - Dot tinted via `statusDot.getBackground().mutate().setTint(...)`.
-- Emerald for ready/running, amber for loading/not-installed/unavailable/unreadable.
+- Emerald for ready, amber for not-installed/unavailable.
 - `accessibilityLiveRegion="polite"` on the status text.
+- **Tappable**: `MainActivity` sets a click listener that opens the runtime diagnostics dialog (`NativeRuntimeManager.diagnose()`), so the home layout stays unchanged while diagnostics remain reachable.
 
 ## Launch button (`launch_button`)
 - 62dp height, `minWidth` 252dp, bottom-right, `bg_launch_button` gradient + ripple, play vector `drawableStart`, elevation 8dp.
 - Text `LAUNCH MINECRAFT`, `textAllCaps=false`, content description set.
-- Disabled while loading/hosting.
+- Always enabled; tapping validates readiness and hands the launch to Android.
 
 ## Rules
 - Draw everything in code or vector XML; do not add bitmap/PNG assets or third-party fonts.
