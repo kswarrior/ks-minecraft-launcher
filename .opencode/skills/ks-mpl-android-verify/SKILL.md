@@ -1,11 +1,11 @@
 ---
 name: ks-mpl-android-verify
-description: Runtime-verify KS MPL's in-process Minecraft hosting on an Android emulator/device (install, launch, in-process load, input passthrough, back teardown, relaunch reuse, not-installed dialog). Use when validating runtime behavior, not just the build.
+description: Runtime-verify KS MPL's Minecraft runtime manager and launch path on an Android emulator/device (install, detection, diagnostics dialog, reliable own-process launch, not-installed dialog). Use when validating runtime behavior, not just the build.
 ---
 
 # KS MPL Android runtime verification
 
-Verifies the **in-process** launch path on a running Android device. The build-level checks live in `android-build-verify`; this skill covers on-device behavior.
+Verifies the **KS Native Runtime Manager + reliable launch** on a running Android device. The build-level checks live in `android-build-verify`; this skill covers on-device behavior.
 
 ## Prerequisites
 - `adb` on PATH (`$ANDROID_HOME/platform-tools`).
@@ -21,22 +21,22 @@ adb shell am start -W -n com.ks.andriod.mcpe.launcher/.MainActivity
 ```
 If the system immersive-mode notification ("Got it") covers the UI, tap it away before dumping the hierarchy.
 
-## Watch the in-process host
+## Watch the runtime manager
 ```bash
-adb logcat -s KSMplRuntime:V MinecraftRichStub:V AndroidRuntime:E
+adb logcat -s KSMplRuntime:V AndroidRuntime:E
 ```
 
-## Cases to verify (reference results in docs/verification.md §4)
+## Cases to verify (reference results in docs/verification.md §5)
 1. **Ready state** — status pill `MINECRAFT READY` (emerald).
-2. **In-process launch** — after tapping LAUNCH MINECRAFT:
-   - `KSMplRuntime: Prepared Minecraft runtime: <base.apk>` then `Minecraft runtime attached in-process`.
-   - Stub `GameApplication.onCreate` + `MainActivity.onCreate/onStart/onResume` run with `classLoader=dalvik.system.DexClassLoader` and `native=<...>` (native lib loaded).
-   - `topResumedActivity` stays `com.ks.andriod.mcpe.launcher/.MainActivity` (game is hosted, not a separate activity).
-   - Game UI renders inside the KS window (`uiautomator dump` shows the game's text/button).
-3. **Input passthrough** — tapping the hosted game's button fires its handler (log + UI change).
-4. **Back teardown** — Back logs `onBackPressed/onPause/onStop/onDestroy` and returns to KS home.
-5. **Relaunch reuse** — second launch logs `Reusing cached Minecraft runtime for relaunch` and `grep -c UnsatisfiedLinkError` is **0**.
-6. **Not installed** — uninstall the stub → status `MINECRAFT NOT INSTALLED` + dialog with OK / OPEN GOOGLE PLAY.
+2. **Detection** — `KSMplRuntime: Detected Minecraft runtime: installed=true ...` reports version, splits, native libs, path-derived ABI vs device ABIs, and the launcher activity (all via supported `PackageManager` APIs).
+3. **Diagnostics** — tap the status pill → scrollable dialog shows the full runtime report (package, label, version, base APK + readability, splits, native-lib dir + `.so` list, native ABI, device ABIs, data dir, launcher activity, warnings).
+4. **Reliable launch** — after tapping LAUNCH MINECRAFT:
+   - `KSMplRuntime: Launched Minecraft via component ComponentInfo{com.mojang.minecraftpe/...}`.
+   - The game runs in **its own process** (a PID different from KS MPL's): `adb shell pidof com.mojang.minecraftpe` returns a separate PID.
+   - `topResumedActivity` becomes `com.mojang.minecraftpe/.MainActivity`.
+   - Stub log shows `classLoader=dalvik.system.PathClassLoader` and `native=<...>` (its native runtime loads normally).
+   - No `RXI7JKRpFqNtBTS9`-style error, no `UnsatisfiedLinkError`, `grep -c FATAL` is **0**.
+5. **Not installed** — uninstall the stub → status `MINECRAFT NOT INSTALLED` + `KSMplRuntime: Minecraft package not installed`; tapping Launch shows the dialog with OK / OPEN GOOGLE PLAY.
 
 ## Screenshots
 ```bash

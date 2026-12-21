@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install KS MPL, launch it, and capture the in-process host log lines.
+# Install KS MPL, launch it, and capture the runtime-manager detection + launch log lines.
 # Usage: emulator-check.sh [path-to-debug-apk]
 set -euo pipefail
 
@@ -28,9 +28,14 @@ adb shell uiautomator dump /sdcard/ks_home.xml >/dev/null 2>&1 || true
 adb shell cat /sdcard/ks_home.xml 2>/dev/null | grep -o 'text="[^"]*"' | sort -u || true
 
 echo
-echo "== in-process host log (tap LAUNCH MINECRAFT, then re-run: adb logcat -s KSMplRuntime:V MinecraftRichStub:V AndroidRuntime:E) =="
-adb logcat -d -s KSMplRuntime:V MinecraftRichStub:V AndroidRuntime:E 2>/dev/null | tail -30 || true
+echo "== runtime-manager detection log (tap LAUNCH MINECRAFT, then re-run: adb logcat -s KSMplRuntime:V AndroidRuntime:E) =="
+adb logcat -d -s KSMplRuntime:V AndroidRuntime:E 2>/dev/null | tail -30 || true
 
 echo
-echo "== UnsatisfiedLinkError count (expect 0) =="
-adb logcat -d 2>/dev/null | grep -c 'UnsatisfiedLinkError' || true
+echo "== crashes (expect 0) =="
+adb logcat -d -s AndroidRuntime:E 2>/dev/null | grep -c 'FATAL' || true
+
+echo
+echo "== hint: after tapping Launch, confirm the game runs in its OWN process =="
+echo "   adb shell pidof com.mojang.minecraftpe   # PID must differ from KS MPL's PID"
+echo "   adb shell dumpsys activity activities | grep topResumedActivity"
