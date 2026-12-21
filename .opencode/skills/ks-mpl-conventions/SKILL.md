@@ -1,6 +1,6 @@
 ---
 name: ks-mpl-conventions
-description: Project-wide conventions for the KS MPL Android launcher (package id, branding, no-permission policy, code style, in-process hosting rules). Use when editing any file in this repo.
+description: Project-wide conventions for the KS MPL Android launcher (package id, branding, no-permission policy, code style, runtime-manager rules). Use when editing any file in this repo.
 ---
 
 # KS MPL conventions
