@@ -145,7 +145,7 @@ This is the core behavior KS MPL's first increment targets. The table below comb
 | 12 | `MinecraftActivity` overrides input/control dispatch (generic motion, touch, key events; Pojav control sends), add/remove mod services, mod menu request, normal-exit cleanup and process restart, and storage path methods (`getFilesDir`, `getDataDir`, etc.). | `MinecraftActivity` method bodies/fields |
 | 13 | `MinecraftForegroundService.onStartCommand` checks `FeatureSettings.isForegroundServiceEnabled()`, acquires background locks, builds its notification, and calls `startForeground(19779, ..., FOREGROUND_SERVICE_TYPE_SPECIAL_USE)` on API 34+. | `MinecraftForegroundService.onStartCommand`; manifest subtype property |
 
-**What this means for KS MPL.** LeviLauncher does not simply fire a package launch intent: it owns an elaborate runtime host that substitutes APK/version directories, extracts native libraries, injects mods, and subclasses the Mojang activity. Reproducing that layer would require redistributing or modifying Mojang/native components and is outside both this increment and clean-room legality. KS MPL therefore starts the **installed official Minecraft app** through the standard Android package launcher path and handles absence/failure honestly.
+**What this means for KS MPL.** LeviLauncher does not simply fire a package launch intent: it owns an elaborate runtime host that substitutes APK/version directories, extracts native libraries, injects mods, and subclasses the Mojang activity. Reproducing *that* layer would require redistributing or modifying Mojang/native components and is outside both this increment and clean-room legality. KS MPL therefore adopts the **architectural idea** — load the installed runtime in-process — but implements it as a clean-room host that never copies, subclasses-at-compile-time, or redistributes Mojang code: at launch it `DexClassLoader`-loads the *installed* `com.mojang.minecraftpe` APK, creates the game's own `Application`/`MainActivity` through the public `Instrumentation` API against a game-scoped `Context`, and drives their lifecycle inside the KS MPL window (§6.4). Native libraries come from the installed package's native-library directory (with an app-private extraction fallback); no Mojang binary is bundled. LeviLauncher's version-isolation, mod injection, preloader, and auth layers remain explicit non-goals.
 
 **Launch trace limitation.** `MinecraftRuntimePreparer.nativeSetupRuntime` has no available JADX body (`not_available`); the exact JNI symbol linking, security-provider patching, and preloader handoff remain inferred from neighboring Java code and native library names. Signature verification and runtime integrity checks inside Minecraft/LeviLauncher were not evaluated.
 
@@ -231,16 +231,25 @@ This is the core behavior KS MPL's first increment targets. The table below comb
 - Layout: top-left brand, top-right real status pill (`MINECRAFT READY` / `NOT INSTALLED` / `UNAVAILABLE`), center-left hero copy, bottom-left **DEVELOPED BY / KS Warrior dev** + version, bottom-right **LAUNCH MINECRAFT** button with play vector, ripple/gradient background, 62dp height and 252dp minimum width.
 - Window: transparent system bars, edge-to-edge, cutout short-edges mode, immersive fullscreen using `WindowInsetsController` on API 30+ and legacy flags below; safe padding derived from system bars + cutout (`WindowInsets` on API 30+, legacy/cutout fallback on API 26–29). Note: `window.getDecorView()` is forced before `getInsetsController()` on API 30+ to avoid an Android 15 `PhoneWindow` NPE found during emulator verification.
 
-### 6.4 Phase 2 — Genuine launch action (done)
+### 6.4 Phase 2 — In-process runtime host (done)
 
-- `LaunchStrategy.decide(packageLaunchIntentResolves, minecraftInstalled, explicitActivityResolves)` returns one of `LAUNCH_VIA_PACKAGE_INTENT`, `LAUNCH_VIA_COMPONENT`, `NOT_INSTALLED`, `NO_LAUNCH_ACTIVITY`.
-- `MainActivity.resolveMinecraftLaunch()`:
-  1. Checks installation via `PackageManager.getApplicationInfo` (API 33+ flag variant in nested `Api33Impl`).
-  2. Gets `getLaunchIntentForPackage("com.mojang.minecraftpe")`; verifies resolved `ActivityInfo` is **exported**, belongs to that package.
-  3. Builds explicit `ACTION_MAIN` + `CATEGORY_LAUNCHER` intent for `com.mojang.minecraftpe/.MainActivity` as fallback and applies the same exported/package validation.
-  4. Starts the chosen intent with `NEW_TASK | RESET_TASK_IF_NEEDED`; catches `ActivityNotFoundException` and `SecurityException`; shows themed `AlertDialog` with detail.
-- Status pill refresh occurs in `onCreate`, `onResume`, and on window focus restore; status dot is tinted emerald (ready) or amber (not installed/unavailable).
-- Missing-game dialog: title, explanatory message naming `com.mojang.minecraftpe`, `OK`, and `Open Google Play` (`market://details?id=...` with HTTPS fallback and toast if no handler). The official Play listing is a real URI; no bundled APK or license bypass.
+KS MPL loads the installed Minecraft runtime **inside its own process** instead of dispatching an external launch intent.
+
+- **Decision logic** — `LaunchStrategy.decide(minecraftInstalled, mainActivityDeclared, baseApkReadable)` returns `HOST_IN_PROCESS`, `NOT_INSTALLED`, `MAIN_ACTIVITY_MISSING`, or `RUNTIME_UNREADABLE` (unit-tested, §6.5). `MainActivity.resolveRuntimeAction()` reads the real `PackageManager` state via `MinecraftRuntimeHost.getApplicationInfo`/`getActivityInfo` (API 33+ flag variants in a nested `Api33Impl`) and checks that the base APK path is readable.
+- **Runtime preparation** (`MinecraftRuntimeHost.prepareRuntime`, off the main thread):
+  1. Resolves the installed `com.mojang.minecraftpe` `ApplicationInfo`/`ActivityInfo` and validates the APK path.
+  2. Collects base + split APK paths (`RuntimePaths.collectApkPaths`/`joinDexPaths`).
+  3. Resolves the native-library search path: the installed `nativeLibraryDir` when it contains `.so` files, otherwise an **app-private extraction** of `lib/<abi>/*.so` from the installed APKs into `codeCacheDir` (fingerprint-cached, ABI-validated, path-traversal-safe).
+  4. Builds a `DexClassLoader` over the installed APKs and resolves the game's `MainActivity` and `Application` classes.
+  5. Obtains the game's own `Resources` via `PackageManager.getResourcesForApplication(appInfo)`.
+- **Process-wide cache** — the `DexClassLoader`, game `Resources`, game-scoped `Context`, and game `Application` are cached for the lifetime of the KS MPL process, keyed by the installed APK identity (source + native dir + per-APK length/mtime). Relaunches reuse them, which avoids the `UnsatisfiedLinkError` that Android raises when a second `DexClassLoader` re-opens an already-loaded native library. The game `Application` is created and `onCreate()`-ed exactly once per process.
+- **Hosting** (`MinecraftRuntimeHost.attachRuntime`, main thread):
+  1. Creates the game `Application` with `Instrumentation.newApplication(...)` against a `HostedGameContext` (package identity/resources/assets/class loader are the game's; system services and app-private storage remain KS MPL's).
+  2. Instantiates the game `MainActivity` with the public 10-arg `Instrumentation.newActivity(...)`, passing the KS MPL decor **window token**, then applies the game's `ActivityInfo` theme.
+  3. Drives `callActivityOnCreate/Start/Resume` and attaches the game's decor view inside a KS MPL `FrameLayout` (`game_container`).
+- **Lifecycle forwarding** — KS MPL's `onStart/onResume/onPause/onStop/onWindowFocusChanged/onConfigurationChanged` are forwarded to the hosted activity; Back is forwarded via `onBackPressed()` with a finish-watcher that releases the runtime and restores the home UI when the game finishes.
+- **Honest failure handling** — not installed → dialog + optional Play Store; unreadable APK / missing `MainActivity` / any hosting exception → themed `AlertDialog` with the root-cause detail; no crashes, no fake splash.
+- **Public-API-only** — every platform method used is public SDK (`Instrumentation.newActivity`, `callActivityOn*`, `Instrumentation.newApplication`, `PackageManager.getResourcesForApplication`), confirmed present in `android.jar` and not hidden-API-blocked (§docs/verification.md). No Mojang code is bundled, copied, or subclassed at compile time; the APK is read from the user's installed package at runtime.
 
 ### 6.5 Phase 3 — Verification (done; details in `docs/verification.md`)
 
