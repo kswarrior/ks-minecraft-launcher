@@ -1,6 +1,6 @@
 # Local "Minecraft" test stub — build reference
 
-A minimal, clearly-labelled stub that mimics a real game package so KS MPL's in-process host can be exercised without the real Minecraft APK. **Test-only; never commit or bundle.** Keep it under `/tmp/opencode/mcstub_rich/`.
+A minimal, clearly-labelled stub that mimics a real game package so KS MPL's runtime detection, diagnostics, and reliable launch can be exercised without the real Minecraft APK. **Test-only; never commit or bundle.** Keep it under `/tmp/opencode/mcstub_rich/`.
 
 ## Layout
 ```
