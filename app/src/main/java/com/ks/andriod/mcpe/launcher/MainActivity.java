@@ -1,6 +1,6 @@
 package com.ks.andriod.mcpe.launcher;
 
-import android.annotation.RequiresApi;
+import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
@@ -315,7 +315,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    @RequiresApi(28)
+    @TargetApi(28)
     private static final class Api28Impl {
         private Api28Impl() {
         }
@@ -334,7 +334,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    @RequiresApi(30)
+    @TargetApi(30)
     private static final class Api30Impl {
         private Api30Impl() {
         }
@@ -364,7 +364,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    @RequiresApi(33)
+    @TargetApi(33)
     private static final class Api33Impl {
         private Api33Impl() {
         }
