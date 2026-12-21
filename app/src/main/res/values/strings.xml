@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">KS MPL</string>
+    <string name="app_tagline">MINECRAFT BEDROCK LAUNCHER</string>
+    <string name="brand_badge">KS</string>
+    <string name="developer_label">DEVELOPED BY</string>
+    <string name="developer_name">KS Warrior dev</string>
+    <string name="app_version">KS MPL v%1$s</string>
+
+    <string name="hero_kicker">READY WHEN YOU ARE</string>
+    <string name="hero_title">Bedrock awaits.</string>
+    <string name="hero_subtitle">Jump straight into Minecraft with one tap.</string>
+
+    <string name="status_checking">CHECKING MINECRAFT</string>
+    <string name="status_ready">MINECRAFT READY</string>
+    <string name="status_not_installed">MINECRAFT NOT INSTALLED</string>
+    <string name="status_no_launch">MINECRAFT UNAVAILABLE</string>
+
+    <string name="launch_button">LAUNCH MINECRAFT</string>
+    <string name="launch_button_description">Launch Minecraft Bedrock</string>
+
+    <string name="dialog_title_not_installed">Minecraft not installed</string>
+    <string name="dialog_message_not_installed">Minecraft Bedrock Edition (com.mojang.minecraftpe) is not installed on this device. Install the official Minecraft app, then return and tap Launch.</string>
+    <string name="dialog_title_launch_failed">Could not launch Minecraft</string>
+    <string name="dialog_message_launch_failed">Minecraft is installed, but its launcher screen could not be opened. Try opening Minecraft once from your home screen, then try again.</string>
+    <string name="dialog_message_launch_error">Minecraft could not be started: %1$s</string>
+    <string name="action_ok">OK</string>
+    <string name="action_open_play_store">Open Google Play</string>
+    <string name="toast_no_store">No app is available to open Google Play.</string>
+</resources>

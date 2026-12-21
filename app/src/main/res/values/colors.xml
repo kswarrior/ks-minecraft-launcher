@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ks_bg">#06110E</color>
+    <color name="ks_icon_background">#071A15</color>
+    <color name="ks_text_primary">#F2FBF7</color>
+    <color name="ks_text_secondary">#A6BDB5</color>
+    <color name="ks_text_tertiary">#789188</color>
+    <color name="ks_accent">#34D399</color>
+    <color name="ks_accent_alt">#22D3EE</color>
+    <color name="ks_amber">#FBBF24</color>
+    <color name="ks_badge_text">#041711</color>
+    <color name="ks_button_text">#FFFFFF</color>
+    <color name="ks_dialog_bg">#10231E</color>
+    <color name="ks_dialog_stroke">#2D4C43</color>
+</resources>
