@@ -1,0 +1,43 @@
+[package]
+name = "ks-mcl"
+version = "1.0.0"
+edition = "2024"
+build = "build.rs"
+publish = false
+description = "KS MCL — a focused two-screen Minecraft Bedrock launcher for Android, built with Rust and Slint."
+
+[lib]
+name = "ks_mcl"
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+slint = { version = "=1.19.1", default-features = false, features = [
+    "compat-1-18",
+    "std",
+    "backend-android-activity-06",
+] }
+jni = "=0.22.4"
+
+[build-dependencies]
+slint-build = "=1.19.1"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+incremental = false
+
+[package.metadata.android]
+package = "com.ks.android.minecraft.launcher"
+build_targets = ["aarch64-linux-android"]
+apk_name = "ks-mcl_1.0.0"
+resources = "android/res"
+manifest_override = "android/AndroidManifest.xml"
+strip = "strip"
+
+[package.metadata.android.sdk]
+min_sdk_version = 26
+target_sdk_version = 36
