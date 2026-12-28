@@ -4,7 +4,7 @@
 
 - **App name:** KS MCL
 - **Android package / application ID:** `com.ks.android.minecraft.launcher`
-- **Version:** `0.1.0` (version code `1`)
+- **Version:** `1.0.0` (version code `1`)
 - **Platform:** Android 8.0+ (API 26+), target/compile SDK 36
 - **Screens:** Home and Launching — nothing else
 
@@ -51,8 +51,9 @@ Outputs:
 
 - `build/app/outputs/flutter-apk/app-debug.apk`
 - `build/app/outputs/flutter-apk/app-release.apk`
+- `release/ks-mcl_1.0.0.apk` — release-signed build for distribution
 
-Release builds currently use the debug signing key so the project builds out of the box; configure a dedicated release keystore before distributing.
+Release builds are signed with the dedicated key stored in the repository's `release/` folder (`ks-mcl-release.jks`, configured through `release/key.properties`). If that file is absent, Gradle falls back to the debug key so clean checkouts still build. Keep the keystore and its passwords safe and backed up; anyone with them can sign updates for this app ID.
 
 Optional: regenerate the launcher icon, adaptive icon, monochrome icon, and splash art (requires Python + Pillow):
 
@@ -65,7 +66,7 @@ python3 tool/generate_brand_assets.py
 - `flutter analyze`: **No issues found**
 - `flutter test`: **30/30 passed** — gateway channel mapping, controller preflight/outcome/retry/disposal behavior, full widget flows, and responsive overflow checks at 320×568, 360×640, 411×914, 891×411, 1280×800, and 720×400.
 - `flutter build apk --debug` and `flutter build apk --release`: **PASS**
-- APK inspection (`aapt2` / `apksigner`): package `com.ks.android.minecraft.launcher`, label `KS MCL`, version `0.1.0` (`1`), min SDK 26, target SDK 36, launchable activity `com.ks.android.minecraft.launcher.MainActivity`, valid signature, bundled Sora/Inter fonts and adaptive icons.
+- APK inspection (`aapt2` / `apksigner`): package `com.ks.android.minecraft.launcher`, label `KS MCL`, version `1.0.0` (`1`), min SDK 26, target SDK 36, launchable activity `com.ks.android.minecraft.launcher.MainActivity`, valid v2 signature from the `CN=KS MCL` release certificate, bundled Sora/Inter fonts and adaptive icons.
 - No emulator was available in the verification environment, so runtime checks were done with Flutter widget tests and APK inspection rather than on-device execution.
 
 ## Project layout
@@ -92,6 +93,10 @@ assets/fonts/                        # Sora + Inter TTFs with OFL licenses
 test/                                # Gateway, controller, flow, responsive tests
 tool/generate_brand_assets.py        # Icon + splash asset generator
 docs/branding/app_icon_512.png       # Rendered brand mark
+release/
+  ks-mcl_1.0.0.apk                   # Release-signed APK
+  ks-mcl-release.jks                 # Release signing keystore
+  key.properties                     # Keystore configuration (keep private)
 ```
 
 ## Dependencies, fonts, and licensing
