@@ -9,7 +9,7 @@ description = "KS MCL — a focused two-screen Minecraft Bedrock launcher for An
 [lib]
 name = "ks_mcl"
 path = "src/lib.rs"
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 
 [target.'cfg(target_os = "android")'.dependencies]
 slint = { version = "=1.19.1", default-features = false, features = [
