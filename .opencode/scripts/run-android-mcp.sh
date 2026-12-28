@@ -16,4 +16,6 @@ if [[ -n "$SDK" && -d "$SDK" ]]; then
   export PATH
 fi
 
+# dotenv v17 prints a decorative banner to stdout, which corrupts MCP stdio.
+export DOTENV_CONFIG_QUIET=true
 exec npx --yes @us-all/android-mcp@1.14.4 "$@"

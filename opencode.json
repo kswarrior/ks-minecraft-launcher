@@ -17,7 +17,8 @@
           ".opencode/scripts/run-android-mcp.sh"
         ],
         "environment": {
-          "ANDROID_MCP_ALLOW_WRITE": "true"
+          "ANDROID_MCP_ALLOW_WRITE": "true",
+          "DOTENV_CONFIG_QUIET": "true"
         }
       },
       "android": {
