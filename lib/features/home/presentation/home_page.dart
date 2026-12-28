@@ -174,7 +174,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                     child: Align(
                       alignment: Alignment.center,
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 520),
+                        constraints: const BoxConstraints(maxHeight: 480),
                         child: LaunchCard(onLaunch: _openLaunchingPage),
                       ),
                     ),

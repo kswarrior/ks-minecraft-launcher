@@ -292,6 +292,7 @@ class VoxelCubeView extends StatelessWidget {
     super.key,
     required this.animation,
     this.turnsPerCycle = 1,
+    this.yawOscillation = 0,
     this.yawOffset = -0.62,
     this.pitch = 0.42,
     this.bobFraction = 0.025,
@@ -308,6 +309,9 @@ class VoxelCubeView extends StatelessWidget {
 
   /// Full yaw rotations per animation cycle.
   final double turnsPerCycle;
+
+  /// Sinusoidal yaw sway (radians) layered on top of the rotation.
+  final double yawOscillation;
   final double yawOffset;
   final double pitch;
   final double bobFraction;
@@ -324,6 +328,7 @@ class VoxelCubeView extends StatelessWidget {
       painter: _VoxelCubePainter(
         animation: animation,
         turnsPerCycle: turnsPerCycle,
+        yawOscillation: yawOscillation,
         yawOffset: yawOffset,
         pitch: pitch,
         bobFraction: bobFraction,
@@ -343,6 +348,7 @@ class _VoxelCubePainter extends CustomPainter {
   _VoxelCubePainter({
     required this.animation,
     required this.turnsPerCycle,
+    required this.yawOscillation,
     required this.yawOffset,
     required this.pitch,
     required this.bobFraction,
@@ -356,6 +362,7 @@ class _VoxelCubePainter extends CustomPainter {
 
   final Animation<double> animation;
   final double turnsPerCycle;
+  final double yawOscillation;
   final double yawOffset;
   final double pitch;
   final double bobFraction;
@@ -378,7 +385,10 @@ class _VoxelCubePainter extends CustomPainter {
       canvas,
       center: Offset(size.width / 2, size.height / 2 + bob),
       radius: radius,
-      yaw: yawOffset + phase * turnsPerCycle,
+      yaw:
+          yawOffset +
+          phase * turnsPerCycle +
+          yawOscillation * math.sin(phase),
       pitch: pitch + 0.03 * math.sin(phase),
       palette: palette,
       showDetails: showDetails,
@@ -392,6 +402,7 @@ class _VoxelCubePainter extends CustomPainter {
   bool shouldRepaint(_VoxelCubePainter oldDelegate) {
     return oldDelegate.animation != animation ||
         oldDelegate.turnsPerCycle != turnsPerCycle ||
+        oldDelegate.yawOscillation != yawOscillation ||
         oldDelegate.yawOffset != yawOffset ||
         oldDelegate.pitch != pitch ||
         oldDelegate.bobFraction != bobFraction ||

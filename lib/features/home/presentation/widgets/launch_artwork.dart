@@ -35,8 +35,10 @@ class _LaunchArtworkState extends State<LaunchArtwork>
           CustomPaint(painter: _ArtworkHaloPainter(_controller)),
           VoxelCubeView(
             animation: _controller,
-            turnsPerCycle: 1,
-            yawOffset: -0.62,
+            turnsPerCycle: 0,
+            yawOscillation: 0.24,
+            yawOffset: -0.74,
+            pitch: 0.44,
             scaleFraction: 0.64,
             bobFraction: 0.02,
             showGlow: true,

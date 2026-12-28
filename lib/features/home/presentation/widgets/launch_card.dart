@@ -43,7 +43,7 @@ class LaunchCard extends StatelessWidget {
                     );
                     final double dimension = (side * 0.96).clamp(
                       54.0,
-                      190.0,
+                      220.0,
                     );
                     return Center(
                       child: SizedBox.square(

@@ -146,8 +146,8 @@ class _LaunchingPageState extends State<LaunchingPage>
 
   Widget _buildNarrow(BoxConstraints body, bool compactHeight) {
     final double visualSize = math
-        .min(body.maxWidth * 0.62, body.maxHeight * 0.34)
-        .clamp(140.0, 260.0);
+        .min(body.maxWidth * 0.74, body.maxHeight * 0.34)
+        .clamp(140.0, 300.0);
     final bool dense = compactHeight || body.maxWidth < 355;
 
     return SingleChildScrollView(

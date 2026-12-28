@@ -63,7 +63,7 @@ class _FloatingCubeSpec {
     required this.speed,
     required this.opacity,
     required this.yawOffset,
-    required this.yawTurns,
+    required this.yawSway,
     required this.palette,
   });
 
@@ -74,53 +74,53 @@ class _FloatingCubeSpec {
   final double speed;
   final double opacity;
   final double yawOffset;
-  final double yawTurns;
+  final double yawSway;
   final VoxelCubePalette palette;
 }
 
 const List<_FloatingCubeSpec> _floatingCubes = <_FloatingCubeSpec>[
   _FloatingCubeSpec(
-    x: 0.085,
-    y: 0.25,
+    x: 0.055,
+    y: 0.86,
     radiusFactor: 0.075,
     phase: 0.4,
-    speed: 0.55,
-    opacity: 0.22,
-    yawOffset: -0.7,
-    yawTurns: 0.5,
+    speed: 0.5,
+    opacity: 0.12,
+    yawOffset: -0.72,
+    yawSway: 0.22,
     palette: VoxelCubePalette.emerald,
   ),
   _FloatingCubeSpec(
-    x: 0.87,
-    y: 0.73,
-    radiusFactor: 0.105,
+    x: 0.82,
+    y: 0.90,
+    radiusFactor: 0.085,
     phase: 2.2,
     speed: 0.42,
-    opacity: 0.16,
-    yawOffset: 0.8,
-    yawTurns: -0.35,
+    opacity: 0.09,
+    yawOffset: -0.64,
+    yawSway: 0.26,
     palette: VoxelCubePalette.emerald,
   ),
   _FloatingCubeSpec(
-    x: 0.93,
-    y: 0.24,
-    radiusFactor: 0.048,
+    x: 0.945,
+    y: 0.17,
+    radiusFactor: 0.042,
     phase: 4.1,
-    speed: 0.68,
-    opacity: 0.24,
-    yawOffset: -1.2,
-    yawTurns: 0.7,
+    speed: 0.64,
+    opacity: 0.14,
+    yawOffset: -0.78,
+    yawSway: 0.24,
     palette: VoxelCubePalette.mist,
   ),
   _FloatingCubeSpec(
-    x: 0.40,
-    y: 0.91,
-    radiusFactor: 0.058,
+    x: 0.56,
+    y: 0.055,
+    radiusFactor: 0.036,
     phase: 5.2,
-    speed: 0.5,
-    opacity: 0.12,
-    yawOffset: 0.2,
-    yawTurns: -0.5,
+    speed: 0.58,
+    opacity: 0.10,
+    yawOffset: -0.68,
+    yawSway: 0.2,
     palette: VoxelCubePalette.mist,
   ),
 ];
@@ -269,10 +269,10 @@ class _VoxelBackdropPainter extends CustomPainter {
   ) {
     for (final _FloatingCubeSpec spec in _floatingCubes) {
       final double cx =
-          spec.x * size.width + math.sin(t * spec.speed + spec.phase) * 16;
+          spec.x * size.width + math.sin(t * spec.speed + spec.phase) * 12;
       final double cy =
           spec.y * size.height +
-          math.cos(t * spec.speed * 0.8 + spec.phase) * 14;
+          math.cos(t * spec.speed * 0.8 + spec.phase) * 10;
       final double radius =
           shortest * spec.radiusFactor *
           (1 + 0.04 * math.sin(t * 0.7 + spec.phase));
@@ -280,8 +280,10 @@ class _VoxelBackdropPainter extends CustomPainter {
         canvas,
         center: Offset(cx, cy),
         radius: radius,
-        yaw: spec.yawOffset + t * spec.yawTurns,
-        pitch: 0.44 + 0.06 * math.sin(t * 0.4 + spec.phase),
+        yaw:
+            spec.yawOffset +
+            math.sin(t * spec.speed + spec.phase) * spec.yawSway,
+        pitch: 0.44 + 0.04 * math.sin(t * 0.4 + spec.phase),
         palette: spec.palette,
         opacity: spec.opacity * intensity.clamp(0.0, 1.2),
         showDetails: false,
