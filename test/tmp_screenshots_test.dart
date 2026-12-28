@@ -43,13 +43,16 @@ Future<void> _capture(
   String name,
   double pixelRatio,
 ) async {
-  final boundary =
-      boundaryKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-  final image = await boundary.toImage(pixelRatio: pixelRatio);
-  final data = await image.toByteData(format: ui.ImageByteFormat.png);
-  await File('/tmp/opencode/$name.png').writeAsBytes(
-    data!.buffer.asUint8List(),
-  );
+  await tester.runAsync(() async {
+    final boundary =
+        boundaryKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    final image = await boundary.toImage(pixelRatio: pixelRatio);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    await File('/tmp/opencode/$name.png').writeAsBytes(
+      data!.buffer.asUint8List(),
+    );
+    image.dispose();
+  });
 }
 
 void main() {
