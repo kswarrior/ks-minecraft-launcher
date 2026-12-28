@@ -11,7 +11,6 @@ consistent without relying on third-party artwork.
 
 from __future__ import annotations
 
-import math
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
@@ -61,19 +60,6 @@ def _radial_alpha(size: tuple[int, int], strength: float) -> Image.Image:
     mask = ImageOps.invert(mask)
     mask = mask.point(lambda value: round(value * strength))
     return mask
-
-
-def _blend_mask(
-    image: Image.Image,
-    mask: Image.Image,
-    color: Color,
-) -> None:
-    layer = Image.new("RGBA", image.size, _rgba(color, 0.0))
-    layer.putalpha(mask)
-    # Tint the solid color while preserving the mask's alpha.
-    tint = Image.new("RGBA", image.size, _rgba(color))
-    tint.putalpha(mask)
-    image.alpha_composite(tint)
 
 
 def _draw_glow(
@@ -244,44 +230,18 @@ def _draw_cube(
             _blend_polygon(image, face, (255, 255, 255), 1.0)
 
         # Negative-space seams and pixel facets keep the mark legible when the
-        # system tints it for themed icons.
-        seam_width = max(1, round(s * 0.016))
-        for a, b in (
-            (middle, middle_bottom),
-            (left, middle),
-            (middle, right),
-            (left, left_bottom),
-            (middle, middle_bottom),
-            (right, right_bottom),
-        ):
-            _blend_line(image, [a, b], (255, 255, 255), 0.0, seam_width)
-
-        cut = (255, 255, 255)
-        # Clear pixels rather than painting white: cutouts show the system
-        # background through the tinted silhouette.
-        cutout = Image.new("RGBA", image.size, (0, 0, 0, 0))
-        cutout_draw = ImageDraw.Draw(cutout)
-        for poly in (
-            _facet(left, _offset_pair(left, middle), _offset_pair(left, left_bottom), 0.22),
-            _facet(left, _offset_pair(left, middle), _offset_pair(left, left_bottom), 0.58),
-            _facet(middle, _offset_pair(middle, right), _offset_pair(middle, middle_bottom), 0.34),
-            _facet(top, _offset_pair(top, right), _offset_pair(top, left), 0.36),
-        ):
-            cutout_draw.polygon(poly, fill=(0, 0, 0, 0))
-
-        # Redraw only the requested cutout holes by punching out their polygons.
-        for poly in (
-            _facet(left, _offset_pair(left, middle), _offset_pair(left, left_bottom), 0.22, 0.14),
-            _facet(left, _offset_pair(left, middle), _offset_pair(left, left_bottom), 0.60, 0.12),
-            _facet(middle, _offset_pair(middle, right), _offset_pair(middle, middle_bottom), 0.36, 0.14),
-            _facet(top, _offset_pair(top, right), _offset_pair(top, left), 0.36, 0.14),
-        ):
-            ImageDraw.Draw(image).polygon(poly, fill=(0, 0, 0, 0))
-
-        # Seams need to be punched after the faces are filled too.
+        # system tints it for themed icons. Drawing with a transparent fill
+        # punches holes through the silhouette.
         draw = ImageDraw.Draw(image)
+        seam_width = max(1, round(s * 0.016))
+        for poly in (
+            _facet(left, _offset_pair(left, middle), _offset_pair(left, left_bottom), 0.24, 0.13),
+            _facet(left, _offset_pair(left, middle), _offset_pair(left, left_bottom), 0.60, 0.11),
+            _facet(middle, _offset_pair(middle, right), _offset_pair(middle, middle_bottom), 0.36, 0.13),
+            _facet(top, _offset_pair(top, right), _offset_pair(top, left), 0.36, 0.13),
+        ):
+            draw.polygon(poly, fill=(0, 0, 0, 0))
         for a, b in (
-            (middle, middle_bottom),
             (left, middle),
             (middle, right),
             (left, left_bottom),
@@ -289,7 +249,6 @@ def _draw_cube(
             (middle, middle_bottom),
         ):
             draw.line([a, b], fill=(0, 0, 0, 0), width=seam_width)
-        _ = cut
     else:
         _gradient_polygon(image, left_face, (124, 243, 173), (47, 208, 141))
         _gradient_polygon(image, right_face, (35, 191, 146), (14, 126, 102))
@@ -384,8 +343,14 @@ def _draw_tile(
     glow_mask = _radial_alpha((diameter, diameter), 0.55)
     tint = Image.new("RGBA", (diameter, diameter), _rgba(TILE_HIGHLIGHT, 0.0))
     tint.putalpha(glow_mask)
-    sheen.alpha_composite(tint, (round(width * 0.08 - diameter / 2 + width * 0.28), round(height * 0.08 - diameter / 2 + height * 0.18)))
-    tile.alpha_composite(Image.composite(sheen, Image.new("RGBA", size, (0, 0, 0, 0)), mask))
+    sheen.alpha_composite(
+        tint,
+        (
+            round(width * 0.30 - diameter / 2),
+            round(height * 0.22 - diameter / 2),
+        ),
+    )
+    tile.alpha_composite(sheen)
 
     if glow:
         _draw_glow(tile, (width * 0.5, height * 0.54), width * 0.5, EMERALD, 0.10)
@@ -394,14 +359,15 @@ def _draw_tile(
     image.alpha_composite(tile, (x0, y0))
 
     # Crisp inner border.
+    ibox = (x0, y0, x1 - 1, y1 - 1)
     border = Image.new("RGBA", image.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(border)
     border_width = max(1, round(width * 0.018))
     if circle:
-        draw.ellipse(box, outline=_rgba((255, 255, 255), 0.16), width=border_width)
+        draw.ellipse(ibox, outline=_rgba((255, 255, 255), 0.16), width=border_width)
     else:
         draw.rounded_rectangle(
-            box, radius=radius, outline=_rgba((255, 255, 255), 0.16), width=border_width
+            ibox, radius=radius, outline=_rgba((255, 255, 255), 0.16), width=border_width
         )
     image.alpha_composite(border)
 
