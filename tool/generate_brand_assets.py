@@ -55,11 +55,17 @@ def _vertical_gradient(
 
 
 def _radial_alpha(size: tuple[int, int], strength: float) -> Image.Image:
-    """Returns an inverted radial gradient mask (opaque center, clear edge)."""
-    mask = Image.radial_gradient("L").resize(size, Image.Resampling.BICUBIC)
-    mask = ImageOps.invert(mask)
-    mask = mask.point(lambda value: round(value * strength))
-    return mask
+    """Returns a circular radial mask (peak center, zero at the circle edge)."""
+    resolution = 128
+    center = (resolution - 1) / 2
+    pixels = bytearray()
+    for y in range(resolution):
+        for x in range(resolution):
+            distance = ((x - center) ** 2 + (y - center) ** 2) ** 0.5
+            normalized = max(0.0, 1.0 - distance / center)
+            pixels.append(round(strength * normalized * normalized * 255))
+    mask = Image.frombytes("L", (resolution, resolution), bytes(pixels))
+    return mask.resize(size, Image.Resampling.BICUBIC)
 
 
 def _draw_glow(
