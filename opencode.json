@@ -5,6 +5,25 @@
         "type": "remote",
         "url": "https://mcp.context7.com/mcp"
       },
+      "mobile-mcp": {
+        "type": "local",
+        "command": [
+          "npx",
+          "-y",
+          "@mobilenext/mobile-mcp@latest"
+        ]
+      },
+      "android-mcp": {
+        "type": "local",
+        "command": [
+          "npx",
+          "-y",
+          "@us-all/android-mcp@latest"
+        ],
+        "environment": {
+          "ANDROID_MCP_ALLOW_WRITE": "true"
+        }
+      },
       "android": {
         "type": "local",
         "command": [
