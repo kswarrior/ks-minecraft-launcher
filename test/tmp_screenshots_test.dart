@@ -35,6 +35,12 @@ Future<void> _loadFonts() async {
     inter.addFont(load('assets/fonts/Inter-$weight.ttf'));
   }
   await inter.load();
+
+  final icons = FontLoader('MaterialIcons');
+  icons.addFont(
+    load('/opt/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf'),
+  );
+  await icons.load();
 }
 
 Future<void> _capture(
@@ -140,6 +146,7 @@ void main() {
     await tester.tap(find.byKey(const Key('launch_button')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 1400));
+    await tester.pump(const Duration(milliseconds: 800));
     await _capture(tester, boundaryKey, 'launching_landscape_pending', 2.0);
   });
 
@@ -158,6 +165,7 @@ void main() {
     await tester.tap(find.byKey(const Key('launch_button')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 1400));
+    await tester.pump(const Duration(milliseconds: 800));
     await _capture(tester, boundaryKey, 'launching_portrait_pending', 2.0);
   });
 }
