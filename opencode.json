@@ -8,17 +8,13 @@
       "mobile-mcp": {
         "type": "local",
         "command": [
-          "npx",
-          "-y",
-          "@mobilenext/mobile-mcp@latest"
+          ".opencode/scripts/run-mobile-mcp.sh"
         ]
       },
       "android-mcp": {
         "type": "local",
         "command": [
-          "npx",
-          "-y",
-          "@us-all/android-mcp@latest"
+          ".opencode/scripts/run-android-mcp.sh"
         ],
         "environment": {
           "ANDROID_MCP_ALLOW_WRITE": "true"
