@@ -71,39 +71,41 @@ class _GlassButtonState extends State<GlassButton> {
                       ]
                     : null,
               ),
-              child: Row(
-                mainAxisSize: widget.expand
-                    ? MainAxisSize.max
-                    : MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: <Widget>[
-                  if (widget.icon != null) ...<Widget>[
-                    Container(
-                      width: 26,
-                      height: 26,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: widget.accent.withValues(alpha: 0.16),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: <Widget>[
+                    if (widget.icon != null) ...<Widget>[
+                      Container(
+                        width: 26,
+                        height: 26,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: widget.accent.withValues(alpha: 0.16),
+                        ),
+                        child: Icon(
+                          widget.icon,
+                          size: 16,
+                          color: widget.accent,
+                        ),
                       ),
-                      child: Icon(
-                        widget.icon,
-                        size: 16,
-                        color: widget.accent,
+                      const SizedBox(width: 10),
+                    ],
+                    Text(
+                      widget.label,
+                      maxLines: 1,
+                      style: const TextStyle(
+                        fontFamily: AppFonts.display,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.1,
+                        color: AppColors.textPrimary,
                       ),
                     ),
-                    const SizedBox(width: 10),
                   ],
-                  Text(
-                    widget.label,
-                    style: const TextStyle(
-                      fontFamily: AppFonts.display,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.1,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
