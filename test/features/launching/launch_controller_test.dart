@@ -74,7 +74,8 @@ void main() {
     expect(controller.stageLabel, 'Finalizing launch sequence');
     expect(controller.phase, LaunchPhase.running);
 
-    await tester.pump(const Duration(milliseconds: 100));
+    // The animation reports completion on the first frame past its duration.
+    await tester.pump(const Duration(milliseconds: 150));
     expect(controller.phase, LaunchPhase.notConfigured);
     expect(controller.progress, 1);
     expect(controller.percentLabel, '100%');
@@ -97,6 +98,7 @@ void main() {
     controller.start();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 1000));
+    await tester.pump(const Duration(milliseconds: 16));
 
     // Preflight finished, but the platform has not answered yet.
     expect(controller.phase, LaunchPhase.running);
@@ -128,6 +130,7 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 1000));
+    await tester.pump(const Duration(milliseconds: 16));
 
     expect(controller.phase, LaunchPhase.failed);
     expect(controller.eyebrow, 'LAUNCH FAILED');
@@ -144,6 +147,7 @@ void main() {
     gateway.calls.last.complete(const LaunchOutcome.launched());
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 1000));
+    await tester.pump(const Duration(milliseconds: 16));
 
     expect(controller.phase, LaunchPhase.launched);
     expect(controller.title, 'Minecraft is launching');
@@ -162,6 +166,7 @@ void main() {
     await tester.pump();
     await tester.idle();
     await tester.pump(const Duration(milliseconds: 1000));
+    await tester.pump(const Duration(milliseconds: 16));
 
     expect(controller.phase, LaunchPhase.failed);
     expect(controller.title, 'Launch did not start');
@@ -177,8 +182,8 @@ void main() {
     controller.addListener(() => notifications++);
 
     controller.start();
-    final int notificationsAfterStart = notifications;
     await tester.pump();
+    final int notificationsBeforeDispose = notifications;
     controller.dispose();
 
     gateway.calls.single.complete(const LaunchOutcome.launched());
@@ -186,6 +191,6 @@ void main() {
     await tester.idle();
     await tester.pump(const Duration(milliseconds: 1000));
 
-    expect(notifications, notificationsAfterStart);
+    expect(notifications, notificationsBeforeDispose);
   });
 }

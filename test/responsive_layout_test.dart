@@ -44,9 +44,12 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 1200));
         expect(tester.takeException(), isNull);
-        expect(find.byKey(const Key('launch_button')), findsOneWidget);
+        final Finder launchButton = find.byKey(const Key('launch_button'));
+        expect(launchButton, findsOneWidget);
 
-        await tester.tap(find.byKey(const Key('launch_button')));
+        await tester.ensureVisible(launchButton);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.tap(launchButton);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 120));
         await tester.pump(const Duration(milliseconds: 800));
