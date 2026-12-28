@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/voxel_backdrop.dart';
@@ -104,9 +104,9 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
           SafeArea(
             child: LayoutBuilder(
               builder: (BuildContext context, BoxConstraints constraints) {
-                final double width = constraints.maxWidth;
-                final double height = constraints.maxHeight;
-                final bool isWide = width >= 720 && width > height * 1.15;
+                final bool isWide =
+                    constraints.maxWidth >= 720 &&
+                    constraints.maxWidth > constraints.maxHeight * 1.15;
                 return isWide
                     ? _buildWideLayout(constraints)
                     : _buildNarrowLayout(constraints);
