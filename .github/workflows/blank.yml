@@ -1,4 +1,4 @@
-name: KS MC Launcher
+name: KS Agent
 
 on:
   workflow_dispatch:
@@ -131,127 +131,371 @@ jobs:
           echo "Authentication enabled."
 
       # ==========================================
-      # TWO SEPARATE CLOUDFLARE QUICK TUNNELS
+      # CLOUDFLARE QUICK TUNNEL
+      # PORT 7070
+      # WITH PUBLIC URL VERIFICATION + AUTO RECOVERY
       # ==========================================
 
-      - name: Start Both Cloudflare Quick Tunnels
+      - name: Start and verify Cloudflare Tunnel
+        env:
+          OPENCODE_PASSWORD: ${{ secrets.OPENCODE_PASSWORD }}
         run: |
           set -euo pipefail
 
-          start_quick_tunnel() {
-            local name="$1"
-            local port="$2"
+          if [ -z "${OPENCODE_PASSWORD:-}" ]; then
+            echo "ERROR: OPENCODE_PASSWORD secret is missing."
+            exit 1
+          fi
 
-            local log="/tmp/cloudflared-${name}.log"
-            local pidfile="/tmp/cloudflared-${name}.pid"
+          export OPENCODE_PASSWORD
 
-            local TUNNEL_URL=""
-            local CLOUDFLARED_PID=""
+          # ==========================================
+          # TUNNEL CONFIGURATION
+          # ==========================================
 
-            for attempt in 1 2 3; do
+          CLOUDFLARE_LOG="/tmp/cloudflared-opencode.log"
+          CLOUDFLARE_PID_FILE="/tmp/cloudflared-opencode.pid"
+          CLOUDFLARE_URL_FILE="/tmp/cloudflared-opencode.url"
 
-              rm -f "$log" "$pidfile"
+          rm -f "$CLOUDFLARE_LOG"
+          rm -f "$CLOUDFLARE_PID_FILE"
+          rm -f "$CLOUDFLARE_URL_FILE"
 
-              echo "" >&2
-              echo "==========================================" >&2
-              echo "Starting ${name} tunnel: port ${port}" >&2
-              echo "Attempt ${attempt}/3" >&2
-              echo "==========================================" >&2
+          # ==========================================
+          # SHARED TUNNEL FUNCTIONS
+          # ==========================================
+
+          cat > /tmp/cloudflare-tunnel-common.sh <<'COMMON'
+          health_check() {
+            local url="$1"
+            local response
+
+            if [ -z "$url" ]; then
+              return 1
+            fi
+
+            # Check public DNS resolution.
+            local hostname="${url#https://}"
+            hostname="${hostname%%/*}"
+
+            if ! getent ahosts "$hostname" >/dev/null 2>&1; then
+              echo "DNS resolution failed: $hostname" >&2
+              return 1
+            fi
+
+            # Check the public HTTPS endpoint using OpenCode authentication.
+            response=$(
+              curl \
+                -sS \
+                -o /dev/null \
+                -w '%{http_code}' \
+                --connect-timeout 10 \
+                --max-time 20 \
+                -u "opencode:${OPENCODE_PASSWORD}" \
+                "${url}/" 2>/dev/null || true
+            )
+
+            case "$response" in
+              2??|3??)
+                return 0
+                ;;
+              *)
+                echo "Public URL health check failed. HTTP: ${response:-unknown}" >&2
+                return 1
+                ;;
+            esac
+          }
+
+          stop_tunnel() {
+            if [ -f "$CLOUDFLARE_PID_FILE" ]; then
+              local old_pid
+              old_pid="$(cat "$CLOUDFLARE_PID_FILE" 2>/dev/null || true)"
+
+              if [ -n "$old_pid" ]; then
+                echo "Stopping previous Cloudflare tunnel: $old_pid"
+
+                kill "$old_pid" 2>/dev/null || true
+
+                for i in $(seq 1 10); do
+                  if ! kill -0 "$old_pid" 2>/dev/null; then
+                    break
+                  fi
+                  sleep 1
+                done
+
+                if kill -0 "$old_pid" 2>/dev/null; then
+                  kill -9 "$old_pid" 2>/dev/null || true
+                fi
+              fi
+            fi
+
+            rm -f "$CLOUDFLARE_PID_FILE"
+          }
+
+          start_tunnel() {
+            local attempt
+            local tunnel_pid
+            local candidate_url
+            local ready
+
+            CLOUDFLARE_URL=""
+
+            for attempt in 1 2 3 4 5; do
+
+              stop_tunnel
+
+              rm -f "$CLOUDFLARE_LOG"
+              rm -f "$CLOUDFLARE_URL_FILE"
+
+              echo ""
+              echo "=========================================="
+              echo "Starting Cloudflare Quick Tunnel"
+              echo "Target: 127.0.0.1:7070"
+              echo "Attempt: ${attempt}/5"
+              echo "=========================================="
 
               nohup cloudflared tunnel \
-                --url "http://127.0.0.1:${port}" \
+                --url http://127.0.0.1:7070 \
                 --no-autoupdate \
-                > "$log" 2>&1 &
+                --protocol http2 \
+                > "$CLOUDFLARE_LOG" 2>&1 < /dev/null &
 
-              CLOUDFLARED_PID=$!
+              tunnel_pid=$!
 
-              echo "$CLOUDFLARED_PID" > "$pidfile"
+              echo "$tunnel_pid" > "$CLOUDFLARE_PID_FILE"
 
-              TUNNEL_URL=""
+              candidate_url=""
+              ready=0
 
+              # Wait for Cloudflare to generate a public URL.
               for i in $(seq 1 60); do
 
-                TUNNEL_URL=$(
+                candidate_url=$(
                   grep -Eo 'https://[A-Za-z0-9.-]+\.trycloudflare\.com' \
-                    "$log" |
+                    "$CLOUDFLARE_LOG" |
                   head -n 1 || true
                 )
 
-                if [ -n "$TUNNEL_URL" ]; then
+                if [ -n "$candidate_url" ]; then
+                  echo "Cloudflare URL detected:"
+                  echo "$candidate_url"
                   break
                 fi
 
-                if ! kill -0 "$CLOUDFLARED_PID" 2>/dev/null; then
+                if ! kill -0 "$tunnel_pid" 2>/dev/null; then
+                  echo "Cloudflare process stopped unexpectedly."
                   break
                 fi
 
                 sleep 2
               done
 
-              if [ -n "$TUNNEL_URL" ]; then
-                echo "Tunnel ${name} started successfully." >&2
-                echo "$TUNNEL_URL"
+              # Check DNS and public HTTPS before accepting the URL.
+              if [ -n "$candidate_url" ]; then
+
+                echo ""
+                echo "Verifying public Cloudflare URL..."
+
+                for check in $(seq 1 5); do
+
+                  if health_check "$candidate_url"; then
+                    ready=1
+                    break
+                  fi
+
+                  echo "Verification attempt ${check}/30 failed."
+                  sleep 2
+                done
+              fi
+
+              if [ "$ready" -eq 1 ]; then
+
+                CLOUDFLARE_URL="$candidate_url"
+
+                printf '%s\n' "$CLOUDFLARE_URL" > "$CLOUDFLARE_URL_FILE"
+
+                echo ""
+                echo "=========================================="
+                echo "CLOUDFLARE TUNNEL VERIFIED"
+                echo "=========================================="
+                echo "$CLOUDFLARE_URL"
+                echo "Target: 127.0.0.1:7070"
+                echo "DNS: OK"
+                echo "HTTPS: OK"
+                echo "OpenCode authentication: OK"
+                echo "=========================================="
+
                 return 0
               fi
 
-              echo "Tunnel ${name} startup failed." >&2
-              cat "$log" >&2 || true
+              echo ""
+              echo "Cloudflare tunnel verification failed."
+              echo "Stopping this tunnel and trying another."
 
-              kill "$CLOUDFLARED_PID" 2>/dev/null || true
-              wait "$CLOUDFLARED_PID" 2>/dev/null || true
+              cat "$CLOUDFLARE_LOG" || true
 
-              if grep -qE 'status 429|429' "$log"; then
+              stop_tunnel
 
-                if [ "$attempt" -lt 3 ]; then
-                  WAIT_TIME=$((attempt * 30))
-
-                  echo "Cloudflare rate limit detected." >&2
-                  echo "Retrying in ${WAIT_TIME} seconds..." >&2
-
-                  sleep "$WAIT_TIME"
-                  continue
-                fi
+              if [ "$attempt" -lt 5 ]; then
+                local wait_time=$((attempt * 15))
+                echo "Retrying in ${wait_time} seconds..."
+                sleep "$wait_time"
               fi
-
-              echo "Failed to start ${name} tunnel." >&2
-              return 1
-
             done
 
+            echo "ERROR: Could not start a verified Cloudflare tunnel."
             return 1
           }
+          COMMON
 
-          # Port 8080: KS Panel
-          PANEL_TUNNEL_URL="$(start_quick_tunnel panel 8080)"
+          source /tmp/cloudflare-tunnel-common.sh
 
-          # Port 7070: OpenCode
-          OPENCODE_TUNNEL_URL="$(start_quick_tunnel opencode 7070)"
+          # ==========================================
+          # INITIAL TUNNEL START
+          # ==========================================
 
-          echo "PANEL_TUNNEL_URL=${PANEL_TUNNEL_URL}" >> "$GITHUB_ENV"
-          echo "OPENCODE_TUNNEL_URL=${OPENCODE_TUNNEL_URL}" >> "$GITHUB_ENV"
+          if ! start_tunnel; then
+            exit 1
+          fi
 
-          echo ""
-          echo "=========================================="
-          echo "KS PANEL PUBLIC URL:"
-          echo "$PANEL_TUNNEL_URL"
-          echo ""
-          echo "OPENCODE PUBLIC URL:"
-          echo "$OPENCODE_TUNNEL_URL"
-          echo "=========================================="
+          echo "CLOUDFLARE_URL=${CLOUDFLARE_URL}" >> "$GITHUB_ENV"
+
+          # ==========================================
+          # INITIAL GITHUB SUMMARY
+          # ==========================================
 
           {
-            echo "## Cloudflare Quick Tunnels"
+            echo "## KS Agent - Cloudflare Tunnel"
             echo ""
-            echo "| Service | Local Port | Public URL |"
-            echo "|---|---|---|"
-            echo "| KS Panel | 8080 | ${PANEL_TUNNEL_URL} |"
-            echo "| OpenCode | 7070 | ${OPENCODE_TUNNEL_URL} |"
+            echo "| Provider | Local Port | Public URL | Status |"
+            echo "|---|---|---|---|"
+            echo "| Cloudflare Quick Tunnel | 7070 | ${CLOUDFLARE_URL} | Verified |"
             echo ""
-            echo "Both tunnels are running independently."
+            echo "**OpenCode:** Running"
             echo ""
-            echo "OpenCode authentication username: opencode"
-            echo "OpenCode password: configured through GitHub Secrets."
+            echo "**Authentication username:** opencode"
+            echo ""
+            echo "**Authentication password:** Configured through GitHub Secrets."
+            echo ""
+            echo "**DNS:** Verified"
+            echo ""
+            echo "**HTTPS:** Verified"
+            echo ""
+            echo "Automatic tunnel recovery is enabled."
           } >> "$GITHUB_STEP_SUMMARY"
+
+          # ==========================================
+          # CREATE BACKGROUND WATCHDOG
+          # ==========================================
+
+          cat > /tmp/cloudflare-watchdog.sh <<'WATCHDOG'
+          #!/usr/bin/env bash
+          set -euo pipefail
+
+          export OPENCODE_PASSWORD="${OPENCODE_PASSWORD:-}"
+
+          source /tmp/cloudflare-tunnel-common.sh
+
+          FAILURES=0
+
+          echo "Cloudflare watchdog started."
+
+          while true; do
+
+            sleep 20
+
+            CURRENT_URL="$(cat "$CLOUDFLARE_URL_FILE" 2>/dev/null || true)"
+            CURRENT_PID="$(cat "$CLOUDFLARE_PID_FILE" 2>/dev/null || true)"
+
+            # Check whether the tunnel process is still alive.
+            if [ -z "$CURRENT_PID" ] || ! kill -0 "$CURRENT_PID" 2>/dev/null; then
+
+              echo "Cloudflare tunnel process is not running."
+              FAILURES=3
+
+            # Check public DNS and HTTPS.
+            elif health_check "$CURRENT_URL"; then
+
+              if [ "$FAILURES" -gt 0 ]; then
+                echo "Cloudflare tunnel recovered."
+              fi
+
+              FAILURES=0
+              continue
+
+            else
+
+              FAILURES=$((FAILURES + 1))
+
+              echo "Cloudflare health check failed: ${FAILURES}/3"
+
+            fi
+
+            # ==========================================
+            # RESTART AFTER THREE CONSECUTIVE FAILURES
+            # ==========================================
+
+            if [ "$FAILURES" -ge 3 ]; then
+
+              echo ""
+              echo "=========================================="
+              echo "CLOUDFLARE TUNNEL UNHEALTHY"
+              echo "Restarting tunnel..."
+              echo "=========================================="
+
+              stop_tunnel
+
+              if start_tunnel; then
+
+                echo ""
+                echo "Cloudflare tunnel successfully recovered."
+                echo "New URL: $CLOUDFLARE_URL"
+
+                {
+                  echo ""
+                  echo "### Cloudflare Tunnel Recovered"
+                  echo ""
+                  echo "| Provider | Local Port | New Public URL | Status |"
+                  echo "|---|---|---|---|"
+                  echo "| Cloudflare Quick Tunnel | 7070 | ${CLOUDFLARE_URL} | Recovered |"
+                  echo ""
+                  echo "The previous URL was replaced automatically."
+                } >> "$GITHUB_STEP_SUMMARY"
+
+                FAILURES=0
+
+              else
+
+                echo "ERROR: Cloudflare recovery attempt failed."
+                echo "The watchdog will try again."
+
+                FAILURES=0
+                sleep 30
+
+              fi
+            fi
+
+          done
+          WATCHDOG
+
+          chmod +x /tmp/cloudflare-watchdog.sh
+
+          # Start watchdog in background.
+          nohup /tmp/cloudflare-watchdog.sh \
+            > /tmp/cloudflare-watchdog.log 2>&1 < /dev/null &
+
+          WATCHDOG_PID=$!
+          echo "$WATCHDOG_PID" > /tmp/cloudflare-watchdog.pid
+
+          echo ""
+          echo "=========================================="
+          echo "KS AGENT - CLOUDFLARE PUBLIC TUNNEL"
+          echo "=========================================="
+          echo "URL: ${CLOUDFLARE_URL}"
+          echo "Local target: http://127.0.0.1:7070"
+          echo "Watchdog PID: ${WATCHDOG_PID}"
+          echo "Automatic recovery: Enabled"
+          echo "=========================================="
 
       # ==========================================
       # REPOSITORY MONITOR & AUTO SYNC
@@ -560,17 +804,28 @@ jobs:
 
           pkill -f '[o]pencode serve' 2>/dev/null || true
 
-      - name: Stop Cloudflare Tunnels
+      - name: Stop Cloudflare Tunnel and Watchdog
         if: always()
         run: |
-          for pidfile in \
-            /tmp/cloudflared-panel.pid \
-            /tmp/cloudflared-opencode.pid
-          do
-            if [ -f "$pidfile" ]; then
-              kill "$(cat "$pidfile")" 2>/dev/null || true
-            fi
-          done
+          # Stop watchdog first.
+          if [ -f /tmp/cloudflare-watchdog.pid ]; then
+            WATCHDOG_PID="$(cat /tmp/cloudflare-watchdog.pid)"
+
+            kill "$WATCHDOG_PID" 2>/dev/null || true
+
+            echo "Cloudflare watchdog stopped."
+          fi
+
+          # Stop Cloudflare tunnel.
+          if [ -f /tmp/cloudflared-opencode.pid ]; then
+            CLOUDFLARE_PID="$(cat /tmp/cloudflared-opencode.pid)"
+
+            kill "$CLOUDFLARE_PID" 2>/dev/null || true
+
+            echo "Cloudflare tunnel stopped."
+          fi
+
+          pkill -f '[c]loudflared' 2>/dev/null || true
 
       - name: Show service logs on failure
         if: failure()
@@ -578,11 +833,11 @@ jobs:
           echo "===== OpenCode Log ====="
           cat /tmp/opencode.log 2>/dev/null || true
 
-          echo "===== Panel Tunnel Log ====="
-          cat /tmp/cloudflared-panel.log 2>/dev/null || true
-
-          echo "===== OpenCode Tunnel Log ====="
+          echo "===== Cloudflare Tunnel Log ====="
           cat /tmp/cloudflared-opencode.log 2>/dev/null || true
+
+          echo "===== Cloudflare Watchdog Log ====="
+          cat /tmp/cloudflare-watchdog.log 2>/dev/null || true
 
           echo "===== Panel Test Log ====="
           cat retest.log 2>/dev/null || true
