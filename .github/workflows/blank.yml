@@ -1,3 +1,4 @@
+
 name: KS Agent
 
 on:
@@ -16,6 +17,11 @@ jobs:
     timeout-minutes: 360
 
     steps:
+
+      # ==========================================
+      # CHECKOUT
+      # ==========================================
+
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
@@ -23,17 +29,29 @@ jobs:
           fetch-depth: 0
           persist-credentials: true
 
+      # ==========================================
+      # NODE.JS
+      # ==========================================
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           check-latest: true
 
+      # ==========================================
+      # GO
+      # ==========================================
+
       - name: Setup Go
         uses: actions/setup-go@v7
         with:
           go-version: '1.26.7'
           check-latest: true
+
+      # ==========================================
+      # VERIFY ENVIRONMENT
+      # ==========================================
 
       - name: Verify environment
         run: |
@@ -44,20 +62,34 @@ jobs:
           git --version
           gh --version
 
+      # ==========================================
+      # PREPARE GIT
+      # ==========================================
+
       - name: Prepare Git
         run: |
           set -e
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
           git fetch origin main >/dev/null 2>&1 || true
           git checkout -B main origin/main
+
           printf "node_modules/\n**/node_modules/\n" >> .git/info/exclude
+
           echo "Git workspace ready."
+
+      # ==========================================
+      # INSTALL OPENCODE
+      # ==========================================
 
       - name: Install OpenCode & start panel (test)
         run: |
           set -e
+
           curl -fsSL https://opencode.ai/install | bash
+
           export PATH="$HOME/.opencode/bin:$PATH"
 
           bash retest.sh > retest.log 2>&1 &
@@ -65,18 +97,40 @@ jobs:
           echo "OpenCode:"
           opencode --version
 
-      - name: Install cloudflared
+      # ==========================================
+      # INSTALL NGROK
+      # ==========================================
+
+      - name: Install and configure ngrok
+        env:
+          NGROK_AUTHTOKEN: ${{ secrets.NGROK_AUTHTOKEN }}
         run: |
           set -e
 
-          curl -fL \
-            https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 \
-            -o /tmp/cloudflared
+          if [ -z "${NGROK_AUTHTOKEN:-}" ]; then
+            echo "ERROR: NGROK_AUTHTOKEN secret is missing."
+            exit 1
+          fi
 
-          chmod +x /tmp/cloudflared
-          sudo install /tmp/cloudflared /usr/local/bin/cloudflared
+          curl -sSL https://ngrok-agent.s3.amazonaws.com/ngrok.asc \
+            | sudo tee /etc/apt/trusted.gpg.d/ngrok.asc >/dev/null
 
-          cloudflared --version
+          echo "deb https://ngrok-agent.s3.amazonaws.com bookworm main" \
+            | sudo tee /etc/apt/sources.list.d/ngrok.list
+
+          sudo apt update
+          sudo apt install -y ngrok
+
+          ngrok version
+
+          ngrok config add-authtoken "$NGROK_AUTHTOKEN"
+
+          echo "ngrok configured successfully."
+
+      # ==========================================
+      # START OPENCODE WEB UI
+      # PORT 7070
+      # ==========================================
 
       - name: Start OpenCode Web UI
         env:
@@ -105,9 +159,11 @@ jobs:
           READY=0
 
           for i in $(seq 1 60); do
+
             if curl -fsS \
               -u "opencode:${OPENCODE_PASSWORD}" \
               http://127.0.0.1:7070/ > /dev/null 2>&1; then
+
               READY=1
               break
             fi
@@ -127,16 +183,20 @@ jobs:
             exit 1
           fi
 
-          echo "OpenCode server is running on port 7070."
+          echo "OpenCode server running on port 7070."
           echo "Authentication enabled."
 
       # ==========================================
-      # CLOUDFLARE QUICK TUNNEL
-      # PORT 7070
-      # WITH PUBLIC URL VERIFICATION + AUTO RECOVERY
+      # NGROK PUBLIC TUNNEL
+      #
+      # FIXED URL
+      # TWO VERIFICATION ATTEMPTS
+      # FIVE SECOND STARTUP WAIT
+      # NEVER STOP PREVIOUS TUNNELS
+      # UNLIMITED RETRY LOOP
       # ==========================================
 
-      - name: Start and verify Cloudflare Tunnel
+      - name: Start and verify ngrok Tunnel
         env:
           OPENCODE_PASSWORD: ${{ secrets.OPENCODE_PASSWORD }}
         run: |
@@ -150,47 +210,51 @@ jobs:
           export OPENCODE_PASSWORD
 
           # ==========================================
-          # TUNNEL CONFIGURATION
+          # CONFIGURATION
           # ==========================================
 
-          CLOUDFLARE_LOG="/tmp/cloudflared-opencode.log"
-          CLOUDFLARE_PID_FILE="/tmp/cloudflared-opencode.pid"
-          CLOUDFLARE_URL_FILE="/tmp/cloudflared-opencode.url"
+          NGROK_URL="https://genuine-noticeably-crow.ngrok-free.app"
 
-          rm -f "$CLOUDFLARE_LOG"
-          rm -f "$CLOUDFLARE_PID_FILE"
-          rm -f "$CLOUDFLARE_URL_FILE"
+          TUNNEL_DIR="/tmp/ngrok-tunnels"
+          ACTIVE_URL_FILE="/tmp/ngrok-opencode.url"
+          ACTIVE_PID_FILE="/tmp/ngrok-opencode.pid"
+
+          mkdir -p "$TUNNEL_DIR"
+
+          touch "$TUNNEL_DIR/all-pids.txt"
+          touch "$TUNNEL_DIR/created-tunnels.log"
 
           # ==========================================
-          # SHARED TUNNEL FUNCTIONS
+          # SHARED FUNCTIONS
           # ==========================================
 
-          cat > /tmp/cloudflare-tunnel-common.sh <<'COMMON'
+          cat > /tmp/ngrok-common.sh <<'COMMON'
+
+          NGROK_URL="https://genuine-noticeably-crow.ngrok-free.app"
+
+          TUNNEL_DIR="/tmp/ngrok-tunnels"
+          ACTIVE_URL_FILE="/tmp/ngrok-opencode.url"
+          ACTIVE_PID_FILE="/tmp/ngrok-opencode.pid"
+
+          # ==========================================
+          # VERIFY PUBLIC ENDPOINT
+          # ==========================================
+
           health_check() {
+
             local url="$1"
             local response
 
-            if [ -z "$url" ]; then
-              return 1
-            fi
+            [ -n "$url" ] || return 1
 
-            # Check public DNS resolution.
-            local hostname="${url#https://}"
-            hostname="${hostname%%/*}"
-
-            if ! getent ahosts "$hostname" >/dev/null 2>&1; then
-              echo "DNS resolution failed: $hostname" >&2
-              return 1
-            fi
-
-            # Check the public HTTPS endpoint using OpenCode authentication.
             response=$(
               curl \
                 -sS \
                 -o /dev/null \
                 -w '%{http_code}' \
-                --connect-timeout 10 \
-                --max-time 20 \
+                --connect-timeout 2 \
+                --max-time 4 \
+                -H "ngrok-skip-browser-warning: 1" \
                 -u "opencode:${OPENCODE_PASSWORD}" \
                 "${url}/" 2>/dev/null || true
             )
@@ -199,225 +263,221 @@ jobs:
               2??|3??)
                 return 0
                 ;;
+
               *)
-                echo "Public URL health check failed. HTTP: ${response:-unknown}" >&2
+                echo "Public verification failed: ${response:-unknown}" >&2
                 return 1
                 ;;
             esac
           }
 
-          stop_tunnel() {
-            if [ -f "$CLOUDFLARE_PID_FILE" ]; then
-              local old_pid
-              old_pid="$(cat "$CLOUDFLARE_PID_FILE" 2>/dev/null || true)"
-
-              if [ -n "$old_pid" ]; then
-                echo "Stopping previous Cloudflare tunnel: $old_pid"
-
-                kill "$old_pid" 2>/dev/null || true
-
-                for i in $(seq 1 10); do
-                  if ! kill -0 "$old_pid" 2>/dev/null; then
-                    break
-                  fi
-                  sleep 1
-                done
-
-                if kill -0 "$old_pid" 2>/dev/null; then
-                  kill -9 "$old_pid" 2>/dev/null || true
-                fi
-              fi
-            fi
-
-            rm -f "$CLOUDFLARE_PID_FILE"
-          }
+          # ==========================================
+          # CREATE NEW NGROK TUNNEL
+          #
+          # PREVIOUS TUNNELS ARE NEVER STOPPED
+          # ==========================================
 
           start_tunnel() {
-            local attempt
+
+            local attempt=0
             local tunnel_pid
-            local candidate_url
+            local tunnel_log
+            local tunnel_id
             local ready
 
-            CLOUDFLARE_URL=""
+            while true; do
 
-            for attempt in 1 2 3 4 5; do
+              attempt=$((attempt + 1))
 
-              stop_tunnel
+              tunnel_id="$(date +%s%N)"
 
-              rm -f "$CLOUDFLARE_LOG"
-              rm -f "$CLOUDFLARE_URL_FILE"
+              tunnel_log="${TUNNEL_DIR}/ngrok-${tunnel_id}.log"
 
               echo ""
               echo "=========================================="
-              echo "Starting Cloudflare Quick Tunnel"
-              echo "Target: 127.0.0.1:7070"
-              echo "Attempt: ${attempt}/5"
+              echo "CREATING NEW NGROK TUNNEL"
+              echo "Attempt: ${attempt}"
+              echo "URL: ${NGROK_URL}"
+              echo "Target: localhost:7070"
               echo "=========================================="
 
-              nohup cloudflared tunnel \
-                --url http://127.0.0.1:7070 \
-                --no-autoupdate \
-                --protocol http2 \
-                > "$CLOUDFLARE_LOG" 2>&1 < /dev/null &
+              # Create another pooled endpoint.
+              # Do not terminate any previously created process.
+
+              nohup ngrok http 7070 \
+                --url "$NGROK_URL" \
+                --pooling-enabled \
+                --inspect=false \
+                > "$tunnel_log" 2>&1 < /dev/null &
 
               tunnel_pid=$!
 
-              echo "$tunnel_pid" > "$CLOUDFLARE_PID_FILE"
+              echo "$tunnel_pid" >> "$TUNNEL_DIR/all-pids.txt"
 
-              candidate_url=""
+              echo "${tunnel_pid} | ${NGROK_URL} | ${tunnel_log}" \
+                >> "$TUNNEL_DIR/created-tunnels.log"
+
+              # ======================================
+              # WAIT EXACTLY 5 SECONDS FOR STARTUP
+              # ======================================
+
+              echo "Waiting 5 seconds for ngrok..."
+
+              sleep 5
+
               ready=0
 
-              # Wait for Cloudflare to generate a public URL.
-              for i in $(seq 1 60); do
+              if kill -0 "$tunnel_pid" 2>/dev/null; then
 
-                candidate_url=$(
-                  grep -Eo 'https://[A-Za-z0-9.-]+\.trycloudflare\.com' \
-                    "$CLOUDFLARE_LOG" |
-                  head -n 1 || true
-                )
+                # ==================================
+                # ONLY TWO VERIFICATION ATTEMPTS
+                # ==================================
 
-                if [ -n "$candidate_url" ]; then
-                  echo "Cloudflare URL detected:"
-                  echo "$candidate_url"
-                  break
-                fi
+                for check in 1 2; do
 
-                if ! kill -0 "$tunnel_pid" 2>/dev/null; then
-                  echo "Cloudflare process stopped unexpectedly."
-                  break
-                fi
+                  echo ""
+                  echo "Verification attempt ${check}/2"
 
-                sleep 2
-              done
-
-              # Check DNS and public HTTPS before accepting the URL.
-              if [ -n "$candidate_url" ]; then
-
-                echo ""
-                echo "Verifying public Cloudflare URL..."
-
-                for check in $(seq 1 5); do
-
-                  if health_check "$candidate_url"; then
+                  if health_check "$NGROK_URL"; then
                     ready=1
                     break
                   fi
 
-                  echo "Verification attempt ${check}/30 failed."
-                  sleep 2
+                  echo "Verification ${check}/2 failed."
+
                 done
+
+              else
+
+                echo "ngrok process exited unexpectedly."
+                cat "$tunnel_log" || true
+
               fi
+
+              # ======================================
+              # VERIFIED SUCCESS
+              # ======================================
 
               if [ "$ready" -eq 1 ]; then
 
-                CLOUDFLARE_URL="$candidate_url"
+                printf '%s\n' "$NGROK_URL" > "$ACTIVE_URL_FILE"
+                printf '%s\n' "$tunnel_pid" > "$ACTIVE_PID_FILE"
 
-                printf '%s\n' "$CLOUDFLARE_URL" > "$CLOUDFLARE_URL_FILE"
+                CLOUDFLARE_URL="$NGROK_URL"
 
                 echo ""
                 echo "=========================================="
-                echo "CLOUDFLARE TUNNEL VERIFIED"
+                echo "NGROK TUNNEL VERIFIED"
                 echo "=========================================="
-                echo "$CLOUDFLARE_URL"
-                echo "Target: 127.0.0.1:7070"
-                echo "DNS: OK"
+                echo "URL: $NGROK_URL"
+                echo "PID: $tunnel_pid"
+                echo "Target: localhost:7070"
                 echo "HTTPS: OK"
-                echo "OpenCode authentication: OK"
+                echo "Authentication: OK"
                 echo "=========================================="
 
                 return 0
               fi
 
+              # ======================================
+              # FAILED VERIFICATION
+              #
+              # DO NOT STOP OLD TUNNELS
+              # CREATE ANOTHER TUNNEL
+              # ======================================
+
               echo ""
-              echo "Cloudflare tunnel verification failed."
-              echo "Stopping this tunnel and trying another."
+              echo "NGROK VERIFICATION FAILED."
+              echo "Previous tunnels remain untouched."
+              echo "Creating another tunnel..."
 
-              cat "$CLOUDFLARE_LOG" || true
-
-              stop_tunnel
-
-              if [ "$attempt" -lt 5 ]; then
-                local wait_time=$((attempt * 15))
-                echo "Retrying in ${wait_time} seconds..."
-                sleep "$wait_time"
-              fi
             done
-
-            echo "ERROR: Could not start a verified Cloudflare tunnel."
-            return 1
           }
+
           COMMON
 
-          source /tmp/cloudflare-tunnel-common.sh
+          source /tmp/ngrok-common.sh
 
           # ==========================================
-          # INITIAL TUNNEL START
+          # INITIAL TUNNEL
           # ==========================================
 
-          if ! start_tunnel; then
-            exit 1
-          fi
+          start_tunnel
 
-          echo "CLOUDFLARE_URL=${CLOUDFLARE_URL}" >> "$GITHUB_ENV"
+          NGROK_PUBLIC_URL="$NGROK_URL"
+
+          echo "NGROK_PUBLIC_URL=${NGROK_PUBLIC_URL}" >> "$GITHUB_ENV"
 
           # ==========================================
-          # INITIAL GITHUB SUMMARY
+          # GITHUB SUMMARY
           # ==========================================
 
           {
-            echo "## KS Agent - Cloudflare Tunnel"
+            echo "## KS Agent - ngrok Tunnel"
             echo ""
             echo "| Provider | Local Port | Public URL | Status |"
             echo "|---|---|---|---|"
-            echo "| Cloudflare Quick Tunnel | 7070 | ${CLOUDFLARE_URL} | Verified |"
-            echo ""
-            echo "**OpenCode:** Running"
+            echo "| ngrok | 7070 | ${NGROK_PUBLIC_URL} | Verified |"
             echo ""
             echo "**Authentication username:** opencode"
             echo ""
-            echo "**Authentication password:** Configured through GitHub Secrets."
+            echo "**Authentication password:** GitHub Secrets"
             echo ""
-            echo "**DNS:** Verified"
+            echo "**Verification attempts:** 2"
             echo ""
-            echo "**HTTPS:** Verified"
+            echo "**Startup wait:** 5 seconds"
             echo ""
-            echo "Automatic tunnel recovery is enabled."
+            echo "**Tunnel retries:** Unlimited attempts"
+            echo ""
+            echo "**Pooling:** Enabled"
+            echo ""
+            echo "**Previous tunnels:** Never stopped automatically"
+            echo ""
+            echo "**Automatic recovery:** Enabled"
           } >> "$GITHUB_STEP_SUMMARY"
 
           # ==========================================
-          # CREATE BACKGROUND WATCHDOG
+          # BACKGROUND WATCHDOG
           # ==========================================
 
-          cat > /tmp/cloudflare-watchdog.sh <<'WATCHDOG'
+          cat > /tmp/ngrok-watchdog.sh <<'WATCHDOG'
           #!/usr/bin/env bash
           set -euo pipefail
 
           export OPENCODE_PASSWORD="${OPENCODE_PASSWORD:-}"
 
-          source /tmp/cloudflare-tunnel-common.sh
+          source /tmp/ngrok-common.sh
 
           FAILURES=0
 
-          echo "Cloudflare watchdog started."
+          echo "ngrok watchdog started."
 
           while true; do
 
-            sleep 20
+            # Check every 5 seconds.
+            sleep 5
 
-            CURRENT_URL="$(cat "$CLOUDFLARE_URL_FILE" 2>/dev/null || true)"
-            CURRENT_PID="$(cat "$CLOUDFLARE_PID_FILE" 2>/dev/null || true)"
+            CURRENT_URL="$(cat "$ACTIVE_URL_FILE" 2>/dev/null || true)"
+            CURRENT_PID="$(cat "$ACTIVE_PID_FILE" 2>/dev/null || true)"
 
-            # Check whether the tunnel process is still alive.
+            # ========================================
+            # PROCESS CHECK
+            # ========================================
+
             if [ -z "$CURRENT_PID" ] || ! kill -0 "$CURRENT_PID" 2>/dev/null; then
 
-              echo "Cloudflare tunnel process is not running."
-              FAILURES=3
+              echo "Current ngrok process is unavailable."
 
-            # Check public DNS and HTTPS.
+              FAILURES=2
+
+            # ========================================
+            # PUBLIC URL CHECK
+            # ========================================
+
             elif health_check "$CURRENT_URL"; then
 
               if [ "$FAILURES" -gt 0 ]; then
-                echo "Cloudflare tunnel recovered."
+                echo "ngrok connection recovered."
               fi
 
               FAILURES=0
@@ -427,74 +487,76 @@ jobs:
 
               FAILURES=$((FAILURES + 1))
 
-              echo "Cloudflare health check failed: ${FAILURES}/3"
+              echo "ngrok health failure: ${FAILURES}/2"
 
             fi
 
-            # ==========================================
-            # RESTART AFTER THREE CONSECUTIVE FAILURES
-            # ==========================================
+            # ========================================
+            # RECOVERY AFTER TWO FAILURES
+            # ========================================
 
-            if [ "$FAILURES" -ge 3 ]; then
+            if [ "$FAILURES" -ge 2 ]; then
 
               echo ""
               echo "=========================================="
-              echo "CLOUDFLARE TUNNEL UNHEALTHY"
-              echo "Restarting tunnel..."
+              echo "NGROK TUNNEL UNHEALTHY"
+              echo "Creating replacement tunnel..."
+              echo "Previous tunnels remain running."
               echo "=========================================="
 
-              stop_tunnel
+              start_tunnel
 
-              if start_tunnel; then
+              echo ""
+              echo "NGROK RECOVERY SUCCESSFUL"
+              echo "URL: $NGROK_URL"
 
+              {
                 echo ""
-                echo "Cloudflare tunnel successfully recovered."
-                echo "New URL: $CLOUDFLARE_URL"
+                echo "### ngrok Tunnel Recovered"
+                echo ""
+                echo "| Provider | Local Port | New Public URL | Status |"
+                echo "|---|---|---|---|"
+                echo "| ngrok | 7070 | ${NGROK_URL} | Recovered |"
+                echo ""
+                echo "Previous tunnel processes were not stopped."
+              } >> "$GITHUB_STEP_SUMMARY"
 
-                {
-                  echo ""
-                  echo "### Cloudflare Tunnel Recovered"
-                  echo ""
-                  echo "| Provider | Local Port | New Public URL | Status |"
-                  echo "|---|---|---|---|"
-                  echo "| Cloudflare Quick Tunnel | 7070 | ${CLOUDFLARE_URL} | Recovered |"
-                  echo ""
-                  echo "The previous URL was replaced automatically."
-                } >> "$GITHUB_STEP_SUMMARY"
+              FAILURES=0
 
-                FAILURES=0
-
-              else
-
-                echo "ERROR: Cloudflare recovery attempt failed."
-                echo "The watchdog will try again."
-
-                FAILURES=0
-                sleep 30
-
-              fi
             fi
 
           done
           WATCHDOG
 
-          chmod +x /tmp/cloudflare-watchdog.sh
+          chmod +x /tmp/ngrok-watchdog.sh
 
-          # Start watchdog in background.
-          nohup /tmp/cloudflare-watchdog.sh \
-            > /tmp/cloudflare-watchdog.log 2>&1 < /dev/null &
+          # ==========================================
+          # START WATCHDOG
+          # ==========================================
+
+          nohup /tmp/ngrok-watchdog.sh \
+            > /tmp/ngrok-watchdog.log 2>&1 < /dev/null &
 
           WATCHDOG_PID=$!
-          echo "$WATCHDOG_PID" > /tmp/cloudflare-watchdog.pid
+
+          echo "$WATCHDOG_PID" > /tmp/ngrok-watchdog.pid
+
+          # ==========================================
+          # FINAL OUTPUT
+          # ==========================================
 
           echo ""
           echo "=========================================="
-          echo "KS AGENT - CLOUDFLARE PUBLIC TUNNEL"
+          echo "KS AGENT - NGROK PUBLIC TUNNEL"
           echo "=========================================="
-          echo "URL: ${CLOUDFLARE_URL}"
+          echo "URL: ${NGROK_PUBLIC_URL}"
           echo "Local target: http://127.0.0.1:7070"
-          echo "Watchdog PID: ${WATCHDOG_PID}"
-          echo "Automatic recovery: Enabled"
+          echo "Verification: 2 attempts"
+          echo "Startup wait: 5 seconds"
+          echo "Pooling: Enabled"
+          echo "Unlimited retry loop: Enabled"
+          echo "Old tunnels: Never stopped"
+          echo "Watchdog interval: 5 seconds"
           echo "=========================================="
 
       # ==========================================
@@ -512,11 +574,13 @@ jobs:
           END_TIME=$((START_TIME + 21000))
 
           publish_release() {
+
             local assets=("$@")
 
             if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
 
               if [ "${#assets[@]}" -gt 0 ]; then
+
                 gh release create \
                   "$RELEASE_TAG" \
                   "${assets[@]}" \
@@ -524,24 +588,29 @@ jobs:
                   --title "$RELEASE_TITLE" \
                   --generate-notes \
                   >/dev/null 2>&1 || true
+
               else
+
                 gh release create \
                   "$RELEASE_TAG" \
                   --target "$(git rev-parse HEAD)" \
                   --title "$RELEASE_TITLE" \
                   --generate-notes \
                   >/dev/null 2>&1 || true
+
               fi
 
               return 0
             fi
 
             if [ "${#assets[@]}" -gt 0 ]; then
+
               gh release upload \
                 "$RELEASE_TAG" \
                 "${assets[@]}" \
                 --clobber \
                 >/dev/null 2>&1 || true
+
             fi
 
             gh release edit \
@@ -552,12 +621,15 @@ jobs:
           }
 
           collect_release_assets() {
+
             RELEASE_ASSETS=()
 
             while IFS= read -r FILE; do
+
               if [ -f "$FILE" ]; then
                 RELEASE_ASSETS+=("$FILE")
               fi
+
             done < <(
               git diff \
                 --cached \
@@ -572,6 +644,7 @@ jobs:
           }
 
           commit_local_changes() {
+
             git add -A >/dev/null 2>&1 || true
 
             git reset -- \
@@ -593,6 +666,7 @@ jobs:
           }
 
           push_with_retry() {
+
             for ATTEMPT in $(seq 1 10); do
 
               if git push origin main:main >/dev/null 2>&1; then
@@ -601,17 +675,20 @@ jobs:
 
               git fetch origin main >/dev/null 2>&1 || true
 
-              git rebase --autostash origin/main >/dev/null 2>&1
-
-              if [ "$?" -ne 0 ]; then
+              if ! git rebase --autostash origin/main >/dev/null 2>&1; then
                 git rebase --abort >/dev/null 2>&1 || true
               fi
 
               sleep 2
+
             done
 
             return 1
           }
+
+          # ==========================================
+          # MAIN REPOSITORY MONITOR
+          # ==========================================
 
           while true; do
 
@@ -647,17 +724,21 @@ jobs:
                 :
 
               elif git merge-base --is-ancestor origin/main HEAD >/dev/null 2>&1; then
+
                 push_with_retry || true
 
               elif git merge-base --is-ancestor HEAD origin/main >/dev/null 2>&1; then
+
                 git reset --hard origin/main >/dev/null 2>&1 || true
 
               else
+
                 if ! git rebase --autostash origin/main >/dev/null 2>&1; then
                   git rebase --abort >/dev/null 2>&1 || true
                 else
                   push_with_retry || true
                 fi
+
               fi
 
             fi
@@ -678,6 +759,9 @@ jobs:
           RELEASE_TITLE: KS Release
         continue-on-error: true
         run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
           git fetch origin main >/dev/null 2>&1 || true
 
           git status \
@@ -689,6 +773,10 @@ jobs:
             /tmp/final-status.txt \
             > /tmp/final-status-clean.txt 2>/dev/null || true
 
+          # ==========================================
+          # COMMIT PENDING CHANGES
+          # ==========================================
+
           if [ -s /tmp/final-status-clean.txt ]; then
 
             git add -A >/dev/null 2>&1 || true
@@ -699,145 +787,60 @@ jobs:
               >/dev/null 2>&1 || true
 
             if ! git diff --cached --quiet; then
+              git commit -m "Final auto sync changes" >/dev/null 2>&1 || true
+            fi
 
-              RELEASE_ASSETS=()
+          fi
 
-              while IFS= read -r FILE; do
-                if [ -f "$FILE" ]; then
-                  RELEASE_ASSETS+=("$FILE")
-                fi
-              done < <(
-                git diff \
-                  --cached \
-                  --name-only \
-                  --diff-filter=ACMRT \
-                  -- \
-                  'release/ksedge/**' \
-                  'release/kspanel/**' \
-                  'library/**' \
-                  2>/dev/null
-              )
+          # ==========================================
+          # PUSH FINAL CHANGES
+          # ==========================================
 
-              git commit -m "Final sync changes" >/dev/null 2>&1 || true
+          for ATTEMPT in $(seq 1 10); do
 
-              git fetch origin main >/dev/null 2>&1 || true
+            if git push origin main:main >/dev/null 2>&1; then
+              echo "Final repository push successful."
+              break
+            fi
 
-              git rebase --autostash origin/main >/dev/null 2>&1 || {
-                git rebase --abort >/dev/null 2>&1 || true
-              }
+            git fetch origin main >/dev/null 2>&1 || true
 
-              for ATTEMPT in $(seq 1 10); do
+            if ! git rebase --autostash origin/main >/dev/null 2>&1; then
+              git rebase --abort >/dev/null 2>&1 || true
+            fi
 
-                if git push origin main:main >/dev/null 2>&1; then
-                  break
-                fi
+            sleep 2
 
-                git fetch origin main >/dev/null 2>&1 || true
+          done
 
-                git rebase --autostash origin/main >/dev/null 2>&1 || {
-                  git rebase --abort >/dev/null 2>&1 || true
-                }
+          # ==========================================
+          # UPDATE RELEASE
+          # ==========================================
 
-                sleep 2
-              done
+          if [ -n "${GH_TOKEN:-}" ]; then
 
-              if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
 
-                if [ "${#RELEASE_ASSETS[@]}" -gt 0 ]; then
-                  gh release create \
-                    "$RELEASE_TAG" \
-                    "${RELEASE_ASSETS[@]}" \
-                    --target "$(git rev-parse HEAD)" \
-                    --title "$RELEASE_TITLE" \
-                    --generate-notes \
-                    >/dev/null 2>&1 || true
-                else
-                  gh release create \
-                    "$RELEASE_TAG" \
-                    --target "$(git rev-parse HEAD)" \
-                    --title "$RELEASE_TITLE" \
-                    --generate-notes \
-                    >/dev/null 2>&1 || true
-                fi
+              gh release edit \
+                "$RELEASE_TAG" \
+                --title "$RELEASE_TITLE" \
+                --target "$(git rev-parse HEAD)" \
+                >/dev/null 2>&1 || true
 
-              else
+            else
 
-                if [ "${#RELEASE_ASSETS[@]}" -gt 0 ]; then
-                  gh release upload \
-                    "$RELEASE_TAG" \
-                    "${RELEASE_ASSETS[@]}" \
-                    --clobber \
-                    >/dev/null 2>&1 || true
-                fi
-
-                gh release edit \
-                  "$RELEASE_TAG" \
-                  --title "$RELEASE_TITLE" \
-                  --target "$(git rev-parse HEAD)" \
-                  >/dev/null 2>&1 || true
-
-              fi
+              gh release create \
+                "$RELEASE_TAG" \
+                --target "$(git rev-parse HEAD)" \
+                --title "$RELEASE_TITLE" \
+                --generate-notes \
+                >/dev/null 2>&1 || true
 
             fi
 
-          elif ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-
-            gh release create \
-              "$RELEASE_TAG" \
-              --target "$(git rev-parse HEAD)" \
-              --title "$RELEASE_TITLE" \
-              --generate-notes \
-              >/dev/null 2>&1 || true
-
           fi
 
-      # ==========================================
-      # CLEANUP
-      # ==========================================
-
-      - name: Stop OpenCode
-        if: always()
-        run: |
-          if [ -f /tmp/opencode.pid ]; then
-            kill "$(cat /tmp/opencode.pid)" 2>/dev/null || true
-          fi
-
-          pkill -f '[o]pencode serve' 2>/dev/null || true
-
-      - name: Stop Cloudflare Tunnel and Watchdog
-        if: always()
-        run: |
-          # Stop watchdog first.
-          if [ -f /tmp/cloudflare-watchdog.pid ]; then
-            WATCHDOG_PID="$(cat /tmp/cloudflare-watchdog.pid)"
-
-            kill "$WATCHDOG_PID" 2>/dev/null || true
-
-            echo "Cloudflare watchdog stopped."
-          fi
-
-          # Stop Cloudflare tunnel.
-          if [ -f /tmp/cloudflared-opencode.pid ]; then
-            CLOUDFLARE_PID="$(cat /tmp/cloudflared-opencode.pid)"
-
-            kill "$CLOUDFLARE_PID" 2>/dev/null || true
-
-            echo "Cloudflare tunnel stopped."
-          fi
-
-          pkill -f '[c]loudflared' 2>/dev/null || true
-
-      - name: Show service logs on failure
-        if: failure()
-        run: |
-          echo "===== OpenCode Log ====="
-          cat /tmp/opencode.log 2>/dev/null || true
-
-          echo "===== Cloudflare Tunnel Log ====="
-          cat /tmp/cloudflared-opencode.log 2>/dev/null || true
-
-          echo "===== Cloudflare Watchdog Log ====="
-          cat /tmp/cloudflare-watchdog.log 2>/dev/null || true
-
-          echo "===== Panel Test Log ====="
-          cat retest.log 2>/dev/null || true
+          echo ""
+          echo "=========================================="
+          echo "KS AGENT FINAL REPOSITORY CHECK COMPLETE"
+          echo "=========================================="
