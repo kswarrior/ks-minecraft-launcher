@@ -1,0 +1,846 @@
+
+name: KS Agent
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ks-panel-testing-main
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+
+      # ==========================================
+      # CHECKOUT
+      # ==========================================
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true
+
+      # ==========================================
+      # NODE.JS
+      # ==========================================
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          check-latest: true
+
+      # ==========================================
+      # GO
+      # ==========================================
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.7'
+          check-latest: true
+
+      # ==========================================
+      # VERIFY ENVIRONMENT
+      # ==========================================
+
+      - name: Verify environment
+        run: |
+          set -e
+          node --version
+          npm --version
+          go version
+          git --version
+          gh --version
+
+      # ==========================================
+      # PREPARE GIT
+      # ==========================================
+
+      - name: Prepare Git
+        run: |
+          set -e
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git fetch origin main >/dev/null 2>&1 || true
+          git checkout -B main origin/main
+
+          printf "node_modules/\n**/node_modules/\n" >> .git/info/exclude
+
+          echo "Git workspace ready."
+
+      # ==========================================
+      # INSTALL OPENCODE
+      # ==========================================
+
+      - name: Install OpenCode & start panel (test)
+        run: |
+          set -e
+
+          curl -fsSL https://opencode.ai/install | bash
+
+          export PATH="$HOME/.opencode/bin:$PATH"
+
+          bash retest.sh > retest.log 2>&1 &
+
+          echo "OpenCode:"
+          opencode --version
+
+      # ==========================================
+      # INSTALL NGROK
+      # ==========================================
+
+      - name: Install and configure ngrok
+        env:
+          NGROK_AUTHTOKEN: ${{ secrets.NGROK_AUTHTOKEN }}
+        run: |
+          set -e
+
+          if [ -z "${NGROK_AUTHTOKEN:-}" ]; then
+            echo "ERROR: NGROK_AUTHTOKEN secret is missing."
+            exit 1
+          fi
+
+          curl -sSL https://ngrok-agent.s3.amazonaws.com/ngrok.asc \
+            | sudo tee /etc/apt/trusted.gpg.d/ngrok.asc >/dev/null
+
+          echo "deb https://ngrok-agent.s3.amazonaws.com bookworm main" \
+            | sudo tee /etc/apt/sources.list.d/ngrok.list
+
+          sudo apt update
+          sudo apt install -y ngrok
+
+          ngrok version
+
+          ngrok config add-authtoken "$NGROK_AUTHTOKEN"
+
+          echo "ngrok configured successfully."
+
+      # ==========================================
+      # START OPENCODE WEB UI
+      # PORT 7070
+      # ==========================================
+
+      - name: Start OpenCode Web UI
+        env:
+          OPENCODE_PASSWORD: ${{ secrets.OPENCODE_PASSWORD }}
+        run: |
+          set -e
+
+          if [ -z "${OPENCODE_PASSWORD:-}" ]; then
+            echo "ERROR: OPENCODE_PASSWORD secret is missing."
+            exit 1
+          fi
+
+          rm -f /tmp/opencode.log
+          rm -f /tmp/opencode.pid
+
+          export PATH="$HOME/.opencode/bin:$PATH"
+
+          nohup opencode serve \
+            --port 7070 \
+            --hostname 0.0.0.0 \
+            > /tmp/opencode.log 2>&1 &
+
+          OPENCODE_PID=$!
+          echo "$OPENCODE_PID" > /tmp/opencode.pid
+
+          READY=0
+
+          for i in $(seq 1 60); do
+
+            if curl -fsS \
+              -u "opencode:${OPENCODE_PASSWORD}" \
+              http://127.0.0.1:7070/ > /dev/null 2>&1; then
+
+              READY=1
+              break
+            fi
+
+            if ! kill -0 "$OPENCODE_PID" 2>/dev/null; then
+              echo "OpenCode stopped unexpectedly."
+              cat /tmp/opencode.log
+              exit 1
+            fi
+
+            sleep 2
+          done
+
+          if [ "$READY" -ne 1 ]; then
+            echo "OpenCode Web UI did not become ready."
+            cat /tmp/opencode.log
+            exit 1
+          fi
+
+          echo "OpenCode server running on port 7070."
+          echo "Authentication enabled."
+
+      # ==========================================
+      # NGROK PUBLIC TUNNEL
+      #
+      # FIXED URL
+      # TWO VERIFICATION ATTEMPTS
+      # FIVE SECOND STARTUP WAIT
+      # NEVER STOP PREVIOUS TUNNELS
+      # UNLIMITED RETRY LOOP
+      # ==========================================
+
+      - name: Start and verify ngrok Tunnel
+        env:
+          OPENCODE_PASSWORD: ${{ secrets.OPENCODE_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${OPENCODE_PASSWORD:-}" ]; then
+            echo "ERROR: OPENCODE_PASSWORD secret is missing."
+            exit 1
+          fi
+
+          export OPENCODE_PASSWORD
+
+          # ==========================================
+          # CONFIGURATION
+          # ==========================================
+
+          NGROK_URL="https://genuine-noticeably-crow.ngrok-free.app"
+
+          TUNNEL_DIR="/tmp/ngrok-tunnels"
+          ACTIVE_URL_FILE="/tmp/ngrok-opencode.url"
+          ACTIVE_PID_FILE="/tmp/ngrok-opencode.pid"
+
+          mkdir -p "$TUNNEL_DIR"
+
+          touch "$TUNNEL_DIR/all-pids.txt"
+          touch "$TUNNEL_DIR/created-tunnels.log"
+
+          # ==========================================
+          # SHARED FUNCTIONS
+          # ==========================================
+
+          cat > /tmp/ngrok-common.sh <<'COMMON'
+
+          NGROK_URL="https://genuine-noticeably-crow.ngrok-free.app"
+
+          TUNNEL_DIR="/tmp/ngrok-tunnels"
+          ACTIVE_URL_FILE="/tmp/ngrok-opencode.url"
+          ACTIVE_PID_FILE="/tmp/ngrok-opencode.pid"
+
+          # ==========================================
+          # VERIFY PUBLIC ENDPOINT
+          # ==========================================
+
+          health_check() {
+
+            local url="$1"
+            local response
+
+            [ -n "$url" ] || return 1
+
+            response=$(
+              curl \
+                -sS \
+                -o /dev/null \
+                -w '%{http_code}' \
+                --connect-timeout 2 \
+                --max-time 4 \
+                -H "ngrok-skip-browser-warning: 1" \
+                -u "opencode:${OPENCODE_PASSWORD}" \
+                "${url}/" 2>/dev/null || true
+            )
+
+            case "$response" in
+              2??|3??)
+                return 0
+                ;;
+
+              *)
+                echo "Public verification failed: ${response:-unknown}" >&2
+                return 1
+                ;;
+            esac
+          }
+
+          # ==========================================
+          # CREATE NEW NGROK TUNNEL
+          #
+          # PREVIOUS TUNNELS ARE NEVER STOPPED
+          # ==========================================
+
+          start_tunnel() {
+
+            local attempt=0
+            local tunnel_pid
+            local tunnel_log
+            local tunnel_id
+            local ready
+
+            while true; do
+
+              attempt=$((attempt + 1))
+
+              tunnel_id="$(date +%s%N)"
+
+              tunnel_log="${TUNNEL_DIR}/ngrok-${tunnel_id}.log"
+
+              echo ""
+              echo "=========================================="
+              echo "CREATING NEW NGROK TUNNEL"
+              echo "Attempt: ${attempt}"
+              echo "URL: ${NGROK_URL}"
+              echo "Target: localhost:7070"
+              echo "=========================================="
+
+              # Create another pooled endpoint.
+              # Do not terminate any previously created process.
+
+              nohup ngrok http 7070 \
+                --url "$NGROK_URL" \
+                --pooling-enabled \
+                --inspect=false \
+                > "$tunnel_log" 2>&1 < /dev/null &
+
+              tunnel_pid=$!
+
+              echo "$tunnel_pid" >> "$TUNNEL_DIR/all-pids.txt"
+
+              echo "${tunnel_pid} | ${NGROK_URL} | ${tunnel_log}" \
+                >> "$TUNNEL_DIR/created-tunnels.log"
+
+              # ======================================
+              # WAIT EXACTLY 5 SECONDS FOR STARTUP
+              # ======================================
+
+              echo "Waiting 5 seconds for ngrok..."
+
+              sleep 5
+
+              ready=0
+
+              if kill -0 "$tunnel_pid" 2>/dev/null; then
+
+                # ==================================
+                # ONLY TWO VERIFICATION ATTEMPTS
+                # ==================================
+
+                for check in 1 2; do
+
+                  echo ""
+                  echo "Verification attempt ${check}/2"
+
+                  if health_check "$NGROK_URL"; then
+                    ready=1
+                    break
+                  fi
+
+                  echo "Verification ${check}/2 failed."
+
+                done
+
+              else
+
+                echo "ngrok process exited unexpectedly."
+                cat "$tunnel_log" || true
+
+              fi
+
+              # ======================================
+              # VERIFIED SUCCESS
+              # ======================================
+
+              if [ "$ready" -eq 1 ]; then
+
+                printf '%s\n' "$NGROK_URL" > "$ACTIVE_URL_FILE"
+                printf '%s\n' "$tunnel_pid" > "$ACTIVE_PID_FILE"
+
+                CLOUDFLARE_URL="$NGROK_URL"
+
+                echo ""
+                echo "=========================================="
+                echo "NGROK TUNNEL VERIFIED"
+                echo "=========================================="
+                echo "URL: $NGROK_URL"
+                echo "PID: $tunnel_pid"
+                echo "Target: localhost:7070"
+                echo "HTTPS: OK"
+                echo "Authentication: OK"
+                echo "=========================================="
+
+                return 0
+              fi
+
+              # ======================================
+              # FAILED VERIFICATION
+              #
+              # DO NOT STOP OLD TUNNELS
+              # CREATE ANOTHER TUNNEL
+              # ======================================
+
+              echo ""
+              echo "NGROK VERIFICATION FAILED."
+              echo "Previous tunnels remain untouched."
+              echo "Creating another tunnel..."
+
+            done
+          }
+
+          COMMON
+
+          source /tmp/ngrok-common.sh
+
+          # ==========================================
+          # INITIAL TUNNEL
+          # ==========================================
+
+          start_tunnel
+
+          NGROK_PUBLIC_URL="$NGROK_URL"
+
+          echo "NGROK_PUBLIC_URL=${NGROK_PUBLIC_URL}" >> "$GITHUB_ENV"
+
+          # ==========================================
+          # GITHUB SUMMARY
+          # ==========================================
+
+          {
+            echo "## KS Agent - ngrok Tunnel"
+            echo ""
+            echo "| Provider | Local Port | Public URL | Status |"
+            echo "|---|---|---|---|"
+            echo "| ngrok | 7070 | ${NGROK_PUBLIC_URL} | Verified |"
+            echo ""
+            echo "**Authentication username:** opencode"
+            echo ""
+            echo "**Authentication password:** GitHub Secrets"
+            echo ""
+            echo "**Verification attempts:** 2"
+            echo ""
+            echo "**Startup wait:** 5 seconds"
+            echo ""
+            echo "**Tunnel retries:** Unlimited attempts"
+            echo ""
+            echo "**Pooling:** Enabled"
+            echo ""
+            echo "**Previous tunnels:** Never stopped automatically"
+            echo ""
+            echo "**Automatic recovery:** Enabled"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # ==========================================
+          # BACKGROUND WATCHDOG
+          # ==========================================
+
+          cat > /tmp/ngrok-watchdog.sh <<'WATCHDOG'
+          #!/usr/bin/env bash
+          set -euo pipefail
+
+          export OPENCODE_PASSWORD="${OPENCODE_PASSWORD:-}"
+
+          source /tmp/ngrok-common.sh
+
+          FAILURES=0
+
+          echo "ngrok watchdog started."
+
+          while true; do
+
+            # Check every 5 seconds.
+            sleep 5
+
+            CURRENT_URL="$(cat "$ACTIVE_URL_FILE" 2>/dev/null || true)"
+            CURRENT_PID="$(cat "$ACTIVE_PID_FILE" 2>/dev/null || true)"
+
+            # ========================================
+            # PROCESS CHECK
+            # ========================================
+
+            if [ -z "$CURRENT_PID" ] || ! kill -0 "$CURRENT_PID" 2>/dev/null; then
+
+              echo "Current ngrok process is unavailable."
+
+              FAILURES=2
+
+            # ========================================
+            # PUBLIC URL CHECK
+            # ========================================
+
+            elif health_check "$CURRENT_URL"; then
+
+              if [ "$FAILURES" -gt 0 ]; then
+                echo "ngrok connection recovered."
+              fi
+
+              FAILURES=0
+              continue
+
+            else
+
+              FAILURES=$((FAILURES + 1))
+
+              echo "ngrok health failure: ${FAILURES}/2"
+
+            fi
+
+            # ========================================
+            # RECOVERY AFTER TWO FAILURES
+            # ========================================
+
+            if [ "$FAILURES" -ge 2 ]; then
+
+              echo ""
+              echo "=========================================="
+              echo "NGROK TUNNEL UNHEALTHY"
+              echo "Creating replacement tunnel..."
+              echo "Previous tunnels remain running."
+              echo "=========================================="
+
+              start_tunnel
+
+              echo ""
+              echo "NGROK RECOVERY SUCCESSFUL"
+              echo "URL: $NGROK_URL"
+
+              {
+                echo ""
+                echo "### ngrok Tunnel Recovered"
+                echo ""
+                echo "| Provider | Local Port | New Public URL | Status |"
+                echo "|---|---|---|---|"
+                echo "| ngrok | 7070 | ${NGROK_URL} | Recovered |"
+                echo ""
+                echo "Previous tunnel processes were not stopped."
+              } >> "$GITHUB_STEP_SUMMARY"
+
+              FAILURES=0
+
+            fi
+
+          done
+          WATCHDOG
+
+          chmod +x /tmp/ngrok-watchdog.sh
+
+          # ==========================================
+          # START WATCHDOG
+          # ==========================================
+
+          nohup /tmp/ngrok-watchdog.sh \
+            > /tmp/ngrok-watchdog.log 2>&1 < /dev/null &
+
+          WATCHDOG_PID=$!
+
+          echo "$WATCHDOG_PID" > /tmp/ngrok-watchdog.pid
+
+          # ==========================================
+          # FINAL OUTPUT
+          # ==========================================
+
+          echo ""
+          echo "=========================================="
+          echo "KS AGENT - NGROK PUBLIC TUNNEL"
+          echo "=========================================="
+          echo "URL: ${NGROK_PUBLIC_URL}"
+          echo "Local target: http://127.0.0.1:7070"
+          echo "Verification: 2 attempts"
+          echo "Startup wait: 5 seconds"
+          echo "Pooling: Enabled"
+          echo "Unlimited retry loop: Enabled"
+          echo "Old tunnels: Never stopped"
+          echo "Watchdog interval: 5 seconds"
+          echo "=========================================="
+
+      # ==========================================
+      # REPOSITORY MONITOR & AUTO SYNC
+      # ==========================================
+
+      - name: Monitor repository
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ks-release
+          RELEASE_TITLE: KS Release
+        run: |
+          START_TIME=$(date +%s)
+          END_TIME=$((START_TIME + 21000))
+
+          publish_release() {
+
+            local assets=("$@")
+
+            if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+
+              if [ "${#assets[@]}" -gt 0 ]; then
+
+                gh release create \
+                  "$RELEASE_TAG" \
+                  "${assets[@]}" \
+                  --target "$(git rev-parse HEAD)" \
+                  --title "$RELEASE_TITLE" \
+                  --generate-notes \
+                  >/dev/null 2>&1 || true
+
+              else
+
+                gh release create \
+                  "$RELEASE_TAG" \
+                  --target "$(git rev-parse HEAD)" \
+                  --title "$RELEASE_TITLE" \
+                  --generate-notes \
+                  >/dev/null 2>&1 || true
+
+              fi
+
+              return 0
+            fi
+
+            if [ "${#assets[@]}" -gt 0 ]; then
+
+              gh release upload \
+                "$RELEASE_TAG" \
+                "${assets[@]}" \
+                --clobber \
+                >/dev/null 2>&1 || true
+
+            fi
+
+            gh release edit \
+              "$RELEASE_TAG" \
+              --title "$RELEASE_TITLE" \
+              --target "$(git rev-parse HEAD)" \
+              >/dev/null 2>&1 || true
+          }
+
+          collect_release_assets() {
+
+            RELEASE_ASSETS=()
+
+            while IFS= read -r FILE; do
+
+              if [ -f "$FILE" ]; then
+                RELEASE_ASSETS+=("$FILE")
+              fi
+
+            done < <(
+              git diff \
+                --cached \
+                --name-only \
+                --diff-filter=ACMRT \
+                -- \
+                'release/ksedge/**' \
+                'release/kspanel/**' \
+                'library/**' \
+                2>/dev/null
+            )
+          }
+
+          commit_local_changes() {
+
+            git add -A >/dev/null 2>&1 || true
+
+            git reset -- \
+              ':(glob)node_modules/**' \
+              ':(glob)**/node_modules/**' \
+              >/dev/null 2>&1 || true
+
+            if git diff --cached --quiet; then
+              return 0
+            fi
+
+            collect_release_assets
+
+            if git commit -m "Auto sync changes" >/dev/null 2>&1; then
+              publish_release "${RELEASE_ASSETS[@]}"
+            fi
+
+            return 0
+          }
+
+          push_with_retry() {
+
+            for ATTEMPT in $(seq 1 10); do
+
+              if git push origin main:main >/dev/null 2>&1; then
+                return 0
+              fi
+
+              git fetch origin main >/dev/null 2>&1 || true
+
+              if ! git rebase --autostash origin/main >/dev/null 2>&1; then
+                git rebase --abort >/dev/null 2>&1 || true
+              fi
+
+              sleep 2
+
+            done
+
+            return 1
+          }
+
+          # ==========================================
+          # MAIN REPOSITORY MONITOR
+          # ==========================================
+
+          while true; do
+
+            CURRENT_TIME=$(date +%s)
+
+            if [ "$CURRENT_TIME" -ge "$END_TIME" ]; then
+              break
+            fi
+
+            git fetch origin main >/dev/null 2>&1 || true
+
+            git status \
+              --porcelain \
+              --untracked-files=all \
+              > /tmp/monitor-status.txt 2>/dev/null || true
+
+            grep -vE '(^|/)(node_modules)(/|$)' \
+              /tmp/monitor-status.txt \
+              > /tmp/monitor-status-clean.txt 2>/dev/null || true
+
+            if [ -s /tmp/monitor-status-clean.txt ]; then
+              commit_local_changes
+            fi
+
+            git fetch origin main >/dev/null 2>&1 || true
+
+            LOCAL_COMMIT=$(git rev-parse HEAD 2>/dev/null || echo "")
+            REMOTE_COMMIT=$(git rev-parse origin/main 2>/dev/null || echo "")
+
+            if [ -n "$LOCAL_COMMIT" ] && [ -n "$REMOTE_COMMIT" ]; then
+
+              if [ "$LOCAL_COMMIT" = "$REMOTE_COMMIT" ]; then
+                :
+
+              elif git merge-base --is-ancestor origin/main HEAD >/dev/null 2>&1; then
+
+                push_with_retry || true
+
+              elif git merge-base --is-ancestor HEAD origin/main >/dev/null 2>&1; then
+
+                git reset --hard origin/main >/dev/null 2>&1 || true
+
+              else
+
+                if ! git rebase --autostash origin/main >/dev/null 2>&1; then
+                  git rebase --abort >/dev/null 2>&1 || true
+                else
+                  push_with_retry || true
+                fi
+
+              fi
+
+            fi
+
+            sleep 25
+
+          done
+
+      # ==========================================
+      # FINAL REPOSITORY CHECK
+      # ==========================================
+
+      - name: Final repository check
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ks-release
+          RELEASE_TITLE: KS Release
+        continue-on-error: true
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git fetch origin main >/dev/null 2>&1 || true
+
+          git status \
+            --porcelain \
+            --untracked-files=all \
+            > /tmp/final-status.txt 2>/dev/null || true
+
+          grep -vE '(^|/)(node_modules)(/|$)' \
+            /tmp/final-status.txt \
+            > /tmp/final-status-clean.txt 2>/dev/null || true
+
+          # ==========================================
+          # COMMIT PENDING CHANGES
+          # ==========================================
+
+          if [ -s /tmp/final-status-clean.txt ]; then
+
+            git add -A >/dev/null 2>&1 || true
+
+            git reset -- \
+              ':(glob)node_modules/**' \
+              ':(glob)**/node_modules/**' \
+              >/dev/null 2>&1 || true
+
+            if ! git diff --cached --quiet; then
+              git commit -m "Final auto sync changes" >/dev/null 2>&1 || true
+            fi
+
+          fi
+
+          # ==========================================
+          # PUSH FINAL CHANGES
+          # ==========================================
+
+          for ATTEMPT in $(seq 1 10); do
+
+            if git push origin main:main >/dev/null 2>&1; then
+              echo "Final repository push successful."
+              break
+            fi
+
+            git fetch origin main >/dev/null 2>&1 || true
+
+            if ! git rebase --autostash origin/main >/dev/null 2>&1; then
+              git rebase --abort >/dev/null 2>&1 || true
+            fi
+
+            sleep 2
+
+          done
+
+          # ==========================================
+          # UPDATE RELEASE
+          # ==========================================
+
+          if [ -n "${GH_TOKEN:-}" ]; then
+
+            if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+
+              gh release edit \
+                "$RELEASE_TAG" \
+                --title "$RELEASE_TITLE" \
+                --target "$(git rev-parse HEAD)" \
+                >/dev/null 2>&1 || true
+
+            else
+
+              gh release create \
+                "$RELEASE_TAG" \
+                --target "$(git rev-parse HEAD)" \
+                --title "$RELEASE_TITLE" \
+                --generate-notes \
+                >/dev/null 2>&1 || true
+
+            fi
+
+          fi
+
+          echo ""
+          echo "=========================================="
+          echo "KS AGENT FINAL REPOSITORY CHECK COMPLETE"
+          echo "=========================================="
