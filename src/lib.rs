@@ -1,0 +1,442 @@
+mod platform;
+mod store;
+
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+slint::include_modules!();
+
+struct AppState {
+    versions: Vec<store::VersionInfo>,
+    selected_id: String,
+    selected_title: String,
+    files_root: PathBuf,
+}
+
+static STATE: OnceLock<Arc<Mutex<AppState>>> = OnceLock::new();
+static UI: OnceLock<Mutex<Option<slint::Weak<AppWindow>>>> = OnceLock::new();
+static POLL_STOP: AtomicBool = AtomicBool::new(false);
+
+fn state() -> Option<Arc<Mutex<AppState>>> {
+    STATE.get().cloned()
+}
+
+fn ui_weak() -> Option<slint::Weak<AppWindow>> {
+    UI.get().and_then(|m| m.lock().ok().and_then(|g| g.clone()))
+}
+
+fn status_file_path() -> Option<PathBuf> {
+    platform::files_root().map(|root| root.join("ksmcl").join("launch_status.properties"))
+}
+
+fn parse_properties(path: &PathBuf) -> std::collections::BTreeMap<String, String> {
+    let mut map = std::collections::BTreeMap::new();
+    if let Ok(raw) = std::fs::read_to_string(path) {
+        for line in raw.lines() {
+            if let Some((k, v)) = line.split_once('=') {
+                map.insert(k.trim().to_string(), v.trim().to_string());
+            }
+        }
+    }
+    map
+}
+
+fn apply_versions_to_ui(ui: &AppWindow, versions: &[store::VersionInfo], selected_id: &str) {
+    let items: Vec<VersionItem> = versions
+        .iter()
+        .map(|v| VersionItem {
+            id: SharedString::from(v.id.as_str()),
+            title: SharedString::from(v.title.as_str()),
+            subtitle: SharedString::from(v.subtitle.as_str()),
+        })
+        .collect();
+    let model = std::rc::Rc::new(VecModel::from(items));
+    ui.set_versions(ModelRc::from(model));
+    let idx = versions
+        .iter()
+        .position(|v| v.id == selected_id)
+        .map(|i| i as i32)
+        .unwrap_or(-1);
+    ui.set_selected_index(idx);
+    if idx >= 0 {
+        let v = &versions[idx as usize];
+        ui.set_selected_id(SharedString::from(v.id.as_str()));
+        ui.set_selected_title(SharedString::from(v.title.as_str()));
+    } else {
+        ui.set_selected_id(SharedString::default());
+        ui.set_selected_title(SharedString::default());
+    }
+}
+
+fn refresh_versions(ui: &AppWindow, preferred_selected: Option<&str>) {
+    let Some(st) = state() else { return };
+    let mut guard = match st.lock() {
+        Ok(g) => g,
+        Err(_) => return,
+    };
+    guard.versions = store::load_versions(&guard.files_root);
+    if let Some(id) = preferred_selected {
+        if guard.versions.iter().any(|v| v.id == id) {
+            guard.selected_id = id.to_string();
+        }
+    }
+    if !guard.versions.iter().any(|v| v.id == guard.selected_id) {
+        guard.selected_id = guard
+            .versions
+            .first()
+            .map(|v| v.id.clone())
+            .unwrap_or_default();
+    }
+    if let Some(v) = guard.versions.iter().find(|v| v.id == guard.selected_id) {
+        guard.selected_title = v.title.clone();
+    } else {
+        guard.selected_title.clear();
+    }
+    apply_versions_to_ui(ui, &guard.versions, &guard.selected_id);
+}
+
+fn stop_polling() {
+    POLL_STOP.store(true, Ordering::SeqCst);
+}
+
+fn start_status_polling(ui: slint::Weak<AppWindow>, status_file: PathBuf) {
+    stop_polling();
+    POLL_STOP.store(false, Ordering::SeqCst);
+    let stop = Arc::new(AtomicBool::new(false));
+    let _ = stop;
+    std::thread::spawn(move || {
+        let mut last_status = String::new();
+        for _ in 0..2400 {
+            if POLL_STOP.load(Ordering::SeqCst) {
+                return;
+            }
+            let props = parse_properties(&status_file);
+            let state_val = props.get("state").cloned().unwrap_or_default();
+            let status = props.get("status").cloned().unwrap_or_default();
+            let message = props.get("message").cloned().unwrap_or_default();
+            let progress = props
+                .get("progress")
+                .and_then(|s| s.parse::<i32>().ok())
+                .map(|p| (p as f32 / 100.0).clamp(0.0, 1.0))
+                .unwrap_or(0.0);
+
+            if !status.is_empty() && status != last_status {
+                last_status = status.clone();
+                let status_c = status.clone();
+                let weak = ui.clone();
+                let _ = ui.upgrade_in_event_loop(|ui| {
+                    ui.set_status_text(SharedString::from(status_c.as_str()));
+                    ui.set_progress(progress);
+                });
+                drop(weak);
+            } else if progress > 0.0 {
+                let weak = ui.clone();
+                let _ = ui.upgrade_in_event_loop(|ui| {
+                    ui.set_progress(progress);
+                });
+                drop(weak);
+            }
+
+            if state_val == "error" {
+                let text = if message.is_empty() {
+                    "Minecraft failed to start".to_string()
+                } else {
+                    message
+                };
+                let _ = ui.upgrade_in_event_loop(move |ui| {
+                    ui.set_launch_failed(true);
+                    ui.set_status_text(SharedString::from(text.as_str()));
+                });
+                return;
+            }
+            if state_val == "running" {
+                let _ = ui.upgrade_in_event_loop(|ui| {
+                    ui.set_progress(1.0);
+                    ui.set_status_text(SharedString::from("Minecraft is running"));
+                });
+                return;
+            }
+            // If the UI has left the launching screen, stop polling.
+            let still_launching = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+            let still_clone = still_launching.clone();
+            let upgraded = ui.upgrade_in_event_loop(move |ui| {
+                if ui.get_screen() != "launching" {
+                    still_clone.store(false, Ordering::SeqCst);
+                }
+            });
+            if upgraded.is_ok() {
+                std::thread::sleep(Duration::from_millis(150));
+            } else {
+                return;
+            }
+        }
+    });
+}
+
+pub fn handle_host_event(kind: i32, message: String) {
+    let Some(ui_weak) = ui_weak() else { return };
+    match kind {
+        1 => {
+            // Import succeeded
+            let _ = ui_weak.upgrade_in_event_loop(move |ui| {
+                if let Some(st) = state() {
+                    if let Ok(mut guard) = st.lock() {
+                        guard.versions = store::load_versions(&guard.files_root);
+                        if let Some(first) = guard.versions.first() {
+                            guard.selected_id = first.id.clone();
+                            guard.selected_title = first.title.clone();
+                        }
+                        apply_versions_to_ui(&ui, &guard.versions, &guard.selected_id);
+                    }
+                }
+                ui.set_busy(false);
+                ui.set_message(SharedString::from(if message.is_empty() {
+                    "Import complete".to_string()
+                } else {
+                    message.clone()
+                }
+                .as_str()));
+                ui.set_screen(SharedString::from("home"));
+            });
+        }
+        2 => {
+            // Import failed / cancelled
+            let _ = ui_weak.upgrade_in_event_loop(move |ui| {
+                ui.set_busy(false);
+                ui.set_message(SharedString::from(message.as_str()));
+                ui.set_screen(SharedString::from("home"));
+            });
+        }
+        3 => {
+            // Info / progress message
+            let _ = ui_weak.upgrade_in_event_loop(move |ui| {
+                ui.set_busy(true);
+                ui.set_message(SharedString::from(message.as_str()));
+            });
+        }
+        4 => {
+            // Launcher resumed (e.g. returned from game or failed game start)
+            let status = status_file_path().map(|p| parse_properties(&p));
+            let _ = ui_weak.upgrade_in_event_loop(move |ui| {
+                if ui.get_screen() == "launching" {
+                    let mut show_error = false;
+                    let mut err_text = String::new();
+                    if let Some(props) = status {
+                        if props.get("state").map(|s| s.as_str()) == Some("error") {
+                            show_error = true;
+                            err_text = props.get("message").cloned().unwrap_or_else(|| {
+                                "Minecraft failed to start".to_string()
+                            });
+                        }
+                    }
+                    if show_error {
+                        ui.set_launch_failed(true);
+                        ui.set_status_text(SharedString::from(err_text.as_str()));
+                    } else {
+                        refresh_versions(&ui, None);
+                        ui.set_screen(SharedString::from("home"));
+                        ui.set_message(SharedString::from("Minecraft closed"));
+                    }
+                }
+            });
+        }
+        _ => {}
+    }
+}
+
+fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
+    *UI.get_or_init(|| Mutex::new(None)).lock().unwrap() = Some(ui.as_weak());
+    let versions = store::load_versions(&files_root);
+    let selected_id = versions.first().map(|v| v.id.clone()).unwrap_or_default();
+    let state_arc = Arc::new(Mutex::new(AppState {
+        versions,
+        selected_id: selected_id.clone(),
+        selected_title: String::new(),
+        files_root: files_root.clone(),
+    }));
+    let _ = STATE.set(state_arc.clone());
+    {
+        let st = state_arc.lock().unwrap();
+        apply_versions_to_ui(ui, &st.versions, &st.selected_id);
+    }
+    ui.set_screen(SharedString::from("loading"));
+    ui.set_busy(false);
+    let installed = platform::host_is_installed().unwrap_or(false);
+    ui.set_installed_available(installed);
+
+    {
+        let weak = ui.as_weak();
+        ui.on_version_selected(move |idx| {
+            let Some(ui) = weak.upgrade() else { return };
+            if let Some(st) = state() {
+                if let Ok(mut guard) = st.lock() {
+                    if idx >= 0 && (idx as usize) < guard.versions.len() {
+                        let v = guard.versions[idx as usize].clone();
+                        guard.selected_id = v.id.clone();
+                        guard.selected_title = v.title.clone();
+                        ui.set_selected_index(idx);
+                        ui.set_selected_id(SharedString::from(v.id.as_str()));
+                        ui.set_selected_title(SharedString::from(v.title.as_str()));
+                    }
+                }
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_import_requested(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            ui.set_busy(true);
+            ui.set_message(SharedString::from("Choose a Minecraft APK"));
+            if let Err(e) = platform::host_open_picker() {
+                ui.set_busy(false);
+                ui.set_message(SharedString::from(format!("Import failed: {e}").as_str()));
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_import_installed_requested(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            ui.set_busy(true);
+            ui.set_message(SharedString::from("Importing installed Minecraft..."));
+            if let Err(e) = platform::host_import_installed() {
+                ui.set_busy(false);
+                ui.set_message(SharedString::from(format!("Import failed: {e}").as_str()));
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_delete_requested(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let selected = state().and_then(|st| {
+                st.lock()
+                    .ok()
+                    .map(|g| (g.selected_id.clone(), g.files_root.clone()))
+            });
+            let Some((id, root)) = selected else { return };
+            if id.is_empty() {
+                return;
+            }
+            match store::delete_version(&root, &id) {
+                Ok(()) => {
+                    let title = ui.get_selected_title().to_string();
+                    refresh_versions(&ui, None);
+                    ui.set_message(SharedString::from(format!("Deleted {title}").as_str()));
+                }
+                Err(e) => {
+                    ui.set_message(SharedString::from(e.as_str()));
+                }
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_launch_requested(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            stop_polling();
+            let chosen = state().and_then(|st| {
+                st.lock().ok().and_then(|g| {
+                    g.versions
+                        .iter()
+                        .find(|v| v.id == g.selected_id)
+                        .cloned()
+                })
+            });
+            let Some(version) = chosen else {
+                ui.set_message(SharedString::from("Select a Minecraft version first"));
+                return;
+            };
+            let Some(status_path) = status_file_path() else {
+                ui.set_message(SharedString::from("Storage path unavailable"));
+                return;
+            };
+            if let Some(parent) = status_path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::remove_file(&status_path);
+
+            ui.set_screen(SharedString::from("launching"));
+            ui.set_launch_failed(false);
+            ui.set_progress(0.0);
+            ui.set_status_text(SharedString::from("Starting game process..."));
+            ui.set_selected_id(SharedString::from(version.id.as_str()));
+            ui.set_selected_title(SharedString::from(version.version_name.as_str()));
+
+            match platform::host_start_game(
+                &version.id,
+                &version.version_name,
+                &version.version_code,
+                &status_path.to_string_lossy(),
+            ) {
+                Ok(()) => {
+                    start_status_polling(ui.as_weak(), status_path);
+                }
+                Err(e) => {
+                    ui.set_launch_failed(true);
+                    ui.set_status_text(SharedString::from(e.as_str()));
+                }
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_back_requested(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            stop_polling();
+            ui.set_launch_failed(false);
+            refresh_versions(&ui, None);
+            ui.set_screen(SharedString::from("home"));
+        });
+    }
+
+    // Leave the loading screen after initial registry load.
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(700));
+        let _ = weak.upgrade_in_event_loop(|ui| {
+            if ui.get_screen() == "loading" {
+                ui.set_screen(SharedString::from("home"));
+            }
+        });
+    });
+}
+
+#[export_name = "Java_com_ks_android_minecrft_launcher_KsHost_nativeOnHostEvent"]
+pub extern "system" fn java_native_on_host_event(
+    mut env: JNIEnv,
+    class: jni::objects::JClass,
+    kind: jni::sys::jint,
+    message: jni::objects::JString,
+) {
+    platform::export_on_host_event(&mut env, class, kind, message);
+}
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "C" fn android_main(app: slint::android::AndroidApp) {
+    if let Err(e) = platform::init(&app) {
+        eprintln!("KS MCL platform init failed: {e}");
+        return;
+    }
+    if let Err(e) = slint::android::init(app) {
+        eprintln!("KS MCL Slint init failed: {e}");
+        return;
+    }
+    let ui = match AppWindow::new() {
+        Ok(ui) => ui,
+        Err(e) => {
+            eprintln!("KS MCL UI create failed: {e}");
+            return;
+        }
+    };
+    let files_root = platform::files_root().unwrap_or_else(|| PathBuf::from("/data/data/com.ks.android.minecrft.launcher/files"));
+    configure_ui(&ui, files_root);
+    if let Err(e) = ui.run() {
+        eprintln!("KS MCL UI run failed: {e}");
+    }
+}
