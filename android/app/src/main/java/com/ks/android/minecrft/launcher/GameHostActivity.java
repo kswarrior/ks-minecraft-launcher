@@ -244,7 +244,7 @@ public class GameHostActivity extends MainActivity {
     }
 
     @Override
-    protected void onNewIntent(Intent intent) {
+    public void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
         Log.i(TAG, "GameHostActivity.onNewIntent");
@@ -257,7 +257,7 @@ public class GameHostActivity extends MainActivity {
     }
 
     @Override
-    protected void onPause() {
+    public void onPause() {
         Log.i(TAG, "GameHostActivity.onPause");
         super.onPause();
     }
