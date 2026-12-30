@@ -27,12 +27,14 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 
 /**
- * Per-version game process activity.
+ * Per-version Minecraft host activity.
  *
- * Minecraft's own MainActivity is reused from the vendored compat module. The
- * process is isolated and every storage directory, the AssetManager serving
- * Minecraft's resources, and the native library cache are redirected to the
- * selected imported version before Minecraft's onCreate runs.
+ * Minecraft's own MainActivity is reused from the vendored compat module. It
+ * runs in the main KS MCL process (like LeviLauncher) so helper activities
+ * such as Xbox browser authentication share the loaded native runtime. Every
+ * storage directory, the AssetManager serving Minecraft's resources, and the
+ * native library cache are redirected to the selected imported version before
+ * Minecraft's onCreate runs.
  */
 public class GameHostActivity extends MainActivity {
     private static final String TAG = "KsGameHost";

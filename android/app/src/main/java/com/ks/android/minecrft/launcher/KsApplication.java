@@ -6,12 +6,13 @@ import android.content.res.AssetManager;
 import java.io.File;
 
 /**
- * Application host shared by the launcher process and the :game process.
+ * Application host for the launcher and the Minecraft game activity.
  *
- * In the launcher process this behaves like a normal Application. The game
- * process installs a per-version GameEnvironment before Minecraft's activity
- * is created so every Context lookup performed by the game resolves to the
- * imported version's isolated storage and the game APK's assets.
+ * Normally this behaves like a standard Application. Before Minecraft's
+ * activity is created, GameHostActivity installs a per-version
+ * GameEnvironment so Context lookups performed by the game resolve to the
+ * imported version's isolated storage and the game APK's assets. The
+ * environment is cleared again when the game activity is destroyed.
  */
 public class KsApplication extends Application {
     private static volatile KsApplication appContext;

@@ -105,7 +105,7 @@ public final class KsHost {
     }
 
     /**
-     * Starts the isolated game process. Returns null on success, or a
+     * Starts the Minecraft host activity. Returns null on success, or a
      * human-readable error string to display on the launching screen.
      */
     public static String startGame(
@@ -195,7 +195,7 @@ public final class KsHost {
             context.startActivity(intent);
             return null;
         } catch (Throwable error) {
-            Log.e(TAG, "Could not start game process", error);
+            Log.e(TAG, "Could not start game activity", error);
             return "Could not start Minecraft: " + describe(error);
         }
     }
