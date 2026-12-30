@@ -3,7 +3,7 @@ mod store;
 
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -18,7 +18,7 @@ struct AppState {
 
 static STATE: OnceLock<Arc<Mutex<AppState>>> = OnceLock::new();
 static UI: OnceLock<Mutex<Option<slint::Weak<AppWindow>>>> = OnceLock::new();
-static POLL_STOP: AtomicBool = AtomicBool::new(false);
+static POLL_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 fn state() -> Option<Arc<Mutex<AppState>>> {
     STATE.get().cloned()
@@ -99,18 +99,16 @@ fn refresh_versions(ui: &AppWindow, preferred_selected: Option<&str>) {
 }
 
 fn stop_polling() {
-    POLL_STOP.store(true, Ordering::SeqCst);
+    POLL_GENERATION.fetch_add(1, Ordering::SeqCst);
 }
 
 fn start_status_polling(ui: slint::Weak<AppWindow>, status_file: PathBuf) {
-    stop_polling();
-    POLL_STOP.store(false, Ordering::SeqCst);
-    let stop = Arc::new(AtomicBool::new(false));
-    let _ = stop;
+    let generation = POLL_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     std::thread::spawn(move || {
         let mut last_status = String::new();
-        for _ in 0..2400 {
-            if POLL_STOP.load(Ordering::SeqCst) {
+        let mut last_progress = -1.0f32;
+        for _ in 0..4000 {
+            if POLL_GENERATION.load(Ordering::SeqCst) != generation {
                 return;
             }
             let props = parse_properties(&status_file);
@@ -123,21 +121,8 @@ fn start_status_polling(ui: slint::Weak<AppWindow>, status_file: PathBuf) {
                 .map(|p| (p as f32 / 100.0).clamp(0.0, 1.0))
                 .unwrap_or(0.0);
 
-            if !status.is_empty() && status != last_status {
-                last_status = status.clone();
-                let status_c = status.clone();
-                let weak = ui.clone();
-                let _ = ui.upgrade_in_event_loop(|ui| {
-                    ui.set_status_text(SharedString::from(status_c.as_str()));
-                    ui.set_progress(progress);
-                });
-                drop(weak);
-            } else if progress > 0.0 {
-                let weak = ui.clone();
-                let _ = ui.upgrade_in_event_loop(|ui| {
-                    ui.set_progress(progress);
-                });
-                drop(weak);
+            if POLL_GENERATION.load(Ordering::SeqCst) != generation {
+                return;
             }
 
             if state_val == "error" {
@@ -149,6 +134,7 @@ fn start_status_polling(ui: slint::Weak<AppWindow>, status_file: PathBuf) {
                 let _ = ui.upgrade_in_event_loop(move |ui| {
                     ui.set_launch_failed(true);
                     ui.set_status_text(SharedString::from(text.as_str()));
+                    ui.set_progress(0.0);
                 });
                 return;
             }
@@ -159,19 +145,29 @@ fn start_status_polling(ui: slint::Weak<AppWindow>, status_file: PathBuf) {
                 });
                 return;
             }
-            // If the UI has left the launching screen, stop polling.
-            let still_launching = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-            let still_clone = still_launching.clone();
-            let upgraded = ui.upgrade_in_event_loop(move |ui| {
-                if ui.get_screen() != "launching" {
-                    still_clone.store(false, Ordering::SeqCst);
+
+            let status_changed = !status.is_empty() && status != last_status;
+            let progress_changed = (progress - last_progress).abs() > 0.001;
+
+            if status_changed || progress_changed {
+                if status_changed {
+                    last_status = status.clone();
                 }
-            });
-            if upgraded.is_ok() {
-                std::thread::sleep(Duration::from_millis(150));
-            } else {
-                return;
+                last_progress = progress;
+                let weak_screen = ui.clone();
+                let status_c = status.clone();
+                let _ = ui.upgrade_in_event_loop(move |ui| {
+                    if ui.get_screen() != "launching" {
+                        return;
+                    }
+                    if !status_c.is_empty() {
+                        ui.set_status_text(SharedString::from(status_c.as_str()));
+                    }
+                    ui.set_progress(progress);
+                });
+                let _ = weak_screen;
             }
+            std::thread::sleep(Duration::from_millis(150));
         }
     });
 }
@@ -219,8 +215,11 @@ pub fn handle_host_event(kind: i32, message: String) {
         }
         4 => {
             // Launcher resumed (e.g. returned from game or failed game start)
+            stop_polling();
             let status = status_file_path().map(|p| parse_properties(&p));
+            let installed = platform::host_is_installed().unwrap_or(false);
             let _ = ui_weak.upgrade_in_event_loop(move |ui| {
+                ui.set_installed_available(installed);
                 if ui.get_screen() == "launching" {
                     let mut show_error = false;
                     let mut err_text = String::new();
@@ -251,10 +250,14 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
     *UI.get_or_init(|| Mutex::new(None)).lock().unwrap() = Some(ui.as_weak());
     let versions = store::load_versions(&files_root);
     let selected_id = versions.first().map(|v| v.id.clone()).unwrap_or_default();
+    let selected_title = versions
+        .first()
+        .map(|v| v.title.clone())
+        .unwrap_or_default();
     let state_arc = Arc::new(Mutex::new(AppState {
         versions,
-        selected_id: selected_id.clone(),
-        selected_title: String::new(),
+        selected_id,
+        selected_title,
         files_root: files_root.clone(),
     }));
     let _ = STATE.set(state_arc.clone());
