@@ -61,7 +61,7 @@ public class GameHostActivity extends MainActivity {
     public void onCreate(Bundle savedInstanceState) {
         final Thread.UncaughtExceptionHandler previousHandler = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
-            if (failed && error instanceof android.util.SuperNotCalledException) {
+            if (failed && error.getClass().getName().endsWith("SuperNotCalledException")) {
                 // Failure happened before MainActivity.onCreate ran. The
                 // specific error was already published to the launch status
                 // file; terminate quietly instead of showing a crash dialog.
