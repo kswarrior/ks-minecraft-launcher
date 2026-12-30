@@ -14,8 +14,8 @@ containing libmaesdk.so and libMediaDecoders_Android.so is left untouched.
 
 All three branches are replaced with AArch64 NOP (0x1f2003d5):
   0x1a76d4  tbz w0, #0, 0x1aa338   (cmdline package-name gate)
-  0x1aa3cc  b.ne 0x1aa338          (package-name length gate)
-  0x1aa574  b.ne 0x1aa338          (package-name hash gate)
+  0x1aa3cc  b.ne 0x1aa5a4          (package-name length gate)
+  0x1aa574  b.ne 0x1aa594          (package-name hash gate)
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ import pathlib
 import sys
 
 UPSTREAM_SHA256 = "26c73a5fdd71ae18becb316cf4f89aaf38e9db97508f89fec5bcef9e22303749"
-PATCHED_SHA256 = "a04bc8143ab09845cfbb875d9c6fb3141b333400d061dd05f51897db93442870"
+PATCHED_SHA256 = "d835f9e9c3c36112354f26fe8088a3b41df19c661bb7236421330f024dba7ec3"
 
 # Virtual addresses in .text, in ascending order.
 PATCH_SITES = {
@@ -34,7 +34,7 @@ PATCH_SITES = {
     0x1AA3CC: bytes.fromhex("c10e0054"),  # 0x54000ec1 little-endian: b.ne ...
     0x1AA574: bytes.fromhex("01010054"),  # 0x54000101 little-endian: b.ne ...
 }
-NOP = bytes.fromhex("d503201f")
+NOP = bytes.fromhex("1f2003d5")
 VADDR_TO_FILE_DELTA = 0x4000
 APPENDED_ZIP_OFFSET = 0x337220
 UPSTREAM_SIZE = 11003116
