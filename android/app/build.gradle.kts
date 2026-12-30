@@ -80,6 +80,14 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            // libgxcore.so carries an appended runtime ZIP; never strip or
+            // rewrite the bundled runtime libraries.
+            keepDebugSymbols += setOf(
+                "**/libgxcore.so",
+                "**/libPlayFabMultiplayer.so",
+                "**/libHttpClient.Android.so",
+                "**/libdiscord_partner_sdk.so",
+            )
         }
         resources {
             excludes += setOf(

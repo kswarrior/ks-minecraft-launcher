@@ -5,6 +5,10 @@ import android.os.Bundle;
 import android.util.Log;
 
 import com.mojang.minecraftpe.MainActivity;
+import com.microsoft.xal.androidjava.XalInitTelemetry;
+
+import org.levimc.launcher.util.NativeBridgeHelper;
+import org.levimc.launcher.util.NativeImageGuard;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -13,6 +17,8 @@ import java.io.IOException;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -319,75 +325,336 @@ public class GameHostActivity extends MainActivity {
         if (!libDir.isDirectory()) {
             throw new IOException("Minecraft library directory is missing");
         }
-        File minecraft = new File(libDir, "libminecraftpe.so");
+        File minecraft = new File(libDir, NativeRuntimeSupport.MINECRAFTPE);
         if (!minecraft.isFile() || minecraft.length() == 0) {
             throw new IOException("libminecraftpe.so is missing from the imported version");
         }
-        if (isVersionAtLeast(version, "1.27.0")
-                && !new File(libDir, "libMediaDecoders_Android.so").isFile()) {
-            throw new IOException("Minecraft " + version
-                    + " needs launcher-bundled libMediaDecoders_Android.so, which is not present in this build");
-        }
-        if (isVersionAtLeast(version, "1.26.70")
-                && !new File(libDir, "libMallocRedirect.so").isFile()) {
-            throw new IOException("Minecraft " + version
-                    + " requires libMallocRedirect.so, which is not in the imported APK");
+
+        boolean initializeBundledSdk = NativeRuntimeSupport.needsMallocRedirect(version);
+        boolean modernRuntime = NativeRuntimeSupport.usesNativeLibraryBundle(version);
+        boolean usesBundledMedia = NativeRuntimeSupport.usesBundledMediaDecoder(version);
+        boolean hasTelemetry = NativeRuntimeSupport.hasBundledTelemetryLibrary(version);
+        boolean loadHttpClient = NativeRuntimeSupport.requiresHttpClient(version);
+        boolean loadPlayFab = loadHttpClient;
+
+        validateRuntimeLibraries(
+                libDir,
+                version,
+                initializeBundledSdk,
+                modernRuntime,
+                usesBundledMedia,
+                loadHttpClient,
+                loadPlayFab);
+
+        writeStatus("launching", "Preparing native libraries...", 20);
+        prepareImportedLibraries(libDir);
+
+        final String providerVersion = version;
+        XalInitTelemetry.setNativeLibraryPathProvider(() -> {
+            try {
+                return NativeRuntimeSupport.bundledTelemetryPath(
+                        getApplicationContext(), providerVersion);
+            } catch (Throwable error) {
+                Log.w(TAG, "Unable to prepare libmaesdk.so", error);
+                return null;
+            }
+        });
+
+        String telemetryPath = null;
+        if (initializeBundledSdk) {
+            telemetryPath = NativeRuntimeSupport.bundledTelemetryPath(
+                    getApplicationContext(), version);
+            writeStatus("launching", "Linking Minecraft runtime...", 25);
+            try {
+                NativeBridgeHelper.loadMinecraftRuntime(
+                        minecraft.getAbsolutePath(), telemetryPath);
+            } catch (Throwable error) {
+                throw new IOException("Failed to load the Minecraft runtime: "
+                        + describe(error), error);
+            }
         }
 
-        boolean needsHttpClient = requiresHttpClient(version);
-        if (needsHttpClient && !new File(libDir, "libHttpClient.Android.so").isFile()) {
-            throw new IOException("Minecraft " + version
-                    + " requires libHttpClient.Android.so, which is not in the imported APK");
+        if (loadHttpClient) {
+            if (!initializeBundledSdk) {
+                writeStatus("launching", "Loading " + NativeRuntimeSupport.CPP_SHARED, 27);
+                loadCacheLibrary(libDir, NativeRuntimeSupport.CPP_SHARED);
+            }
+            writeStatus("launching", "Loading " + NativeRuntimeSupport.HTTP_CLIENT, 29);
+            loadCacheLibrary(libDir, NativeRuntimeSupport.HTTP_CLIENT);
         }
-        boolean modernRuntime = isVersionAtLeast(version, "1.21.110");
 
-        ArrayList<String> loadOrder = new ArrayList<>();
-        loadOrder.add("libc++_shared.so");
-        if (needsHttpClient) {
-            loadOrder.add("libHttpClient.Android.so");
+        if (initializeBundledSdk) {
+            writeStatus("launching", "Loading " + NativeRuntimeSupport.PLAYFAB, 31);
+            loadBundledLibrary("PlayFabMultiplayer", NativeRuntimeSupport.PLAYFAB);
+            if (hasTelemetry) {
+                if (telemetryPath == null) {
+                    telemetryPath = NativeRuntimeSupport.gxcoreLibraryPath(
+                            getApplicationContext(), NativeRuntimeSupport.MAE_SDK);
+                }
+                writeStatus("launching", "Loading " + NativeRuntimeSupport.MAE_SDK, 33);
+                loadAbsoluteLibrary(new File(telemetryPath), NativeRuntimeSupport.MAE_SDK);
+            }
         }
+
         if (modernRuntime) {
-            loadOrder.add("libPlayFabMultiplayer.so");
-            loadOrder.add("libmaesdk.so");
-        }
-        loadOrder.add("libfmod.so");
-        loadOrder.add("libMediaDecoders_Android.so");
-        if (isVersionAtLeast(version, "1.26.70")) {
-            loadOrder.add("libMallocRedirect.so");
-        }
-        // PairIP core is a dependency of newer PlayFab/native libraries and is
-        // supplied inside the official APK.
-        loadOrder.add("libpairipcore.so");
+            ArrayList<String> allLibs = new ArrayList<>();
+            allLibs.add(NativeRuntimeSupport.CPP_SHARED);
+            allLibs.add(NativeRuntimeSupport.FMOD);
+            allLibs.add(NativeRuntimeSupport.MEDIA_DECODER);
+            if (NativeRuntimeSupport.needsMallocRedirect(version)) {
+                allLibs.add(NativeRuntimeSupport.MALLOC_REDIRECT);
+            }
+            allLibs.add(NativeRuntimeSupport.MINECRAFTPE);
+            allLibs.add(NativeRuntimeSupport.PLAYFAB);
+            allLibs.add(NativeRuntimeSupport.MAE_SDK);
+            allLibs.add(NativeRuntimeSupport.GXCORE);
 
+            Set<String> excludes = new HashSet<>();
+            if (loadHttpClient) {
+                excludes.add(NativeRuntimeSupport.CPP_SHARED);
+                excludes.add(NativeRuntimeSupport.HTTP_CLIENT);
+            }
+            if (initializeBundledSdk) {
+                excludes.add(NativeRuntimeSupport.PLAYFAB);
+                excludes.add(NativeRuntimeSupport.MAE_SDK);
+            }
+            if (initializeBundledSdk || !hasTelemetry) {
+                excludes.add(NativeRuntimeSupport.MAE_SDK);
+            }
+            if (!loadPlayFab) {
+                excludes.add(NativeRuntimeSupport.PLAYFAB);
+            }
+
+            int index = 0;
+            int total = 0;
+            for (String name : allLibs) {
+                if (!excludes.contains(name)) {
+                    total++;
+                }
+            }
+            for (String name : allLibs) {
+                if (excludes.contains(name)) {
+                    continue;
+                }
+                index++;
+                int progress = 34 + (40 * (index - 1) / Math.max(total, 1));
+                writeStatus("launching", "Loading " + name + "...", progress);
+                loadRuntimeLibrary(libDir, name, usesBundledMedia, hasTelemetry);
+            }
+        } else {
+            if (!loadHttpClient) {
+                writeStatus("launching", "Loading " + NativeRuntimeSupport.CPP_SHARED, 28);
+                loadCacheLibrary(libDir, NativeRuntimeSupport.CPP_SHARED);
+            }
+            writeStatus("launching", "Loading " + NativeRuntimeSupport.FMOD, 34);
+            loadCacheLibrary(libDir, NativeRuntimeSupport.FMOD);
+            writeStatus("launching", "Loading " + NativeRuntimeSupport.MEDIA_DECODER, 42);
+            if (usesBundledMedia) {
+                loadGxCoreLibrary(NativeRuntimeSupport.MEDIA_DECODER);
+            } else {
+                loadCacheLibrary(libDir, NativeRuntimeSupport.MEDIA_DECODER);
+            }
+            if (NativeRuntimeSupport.needsMallocRedirect(version)) {
+                writeStatus("launching", "Loading " + NativeRuntimeSupport.MALLOC_REDIRECT, 52);
+                loadCacheLibrary(libDir, NativeRuntimeSupport.MALLOC_REDIRECT);
+            }
+            preloadAuxiliaryLibraries(libDir);
+            writeStatus("launching", "Loading " + NativeRuntimeSupport.MINECRAFTPE, 68);
+            loadCacheLibrary(libDir, NativeRuntimeSupport.MINECRAFTPE);
+            writeStatus("launching", "Starting native runtime...", 73);
+            bootstrapGxCoreLibrary();
+        }
+
+        writeStatus("launching", "Minecraft libraries loaded", 76);
+    }
+
+    private void validateRuntimeLibraries(
+            File libDir,
+            String version,
+            boolean initializeBundledSdk,
+            boolean modernRuntime,
+            boolean usesBundledMedia,
+            boolean loadHttpClient,
+            boolean loadPlayFab) throws IOException {
+        requireCacheLibrary(libDir, NativeRuntimeSupport.CPP_SHARED, version);
+        requireCacheLibrary(libDir, NativeRuntimeSupport.FMOD, version);
+        if (!usesBundledMedia) {
+            requireCacheLibrary(libDir, NativeRuntimeSupport.MEDIA_DECODER, version);
+        }
+        if (NativeRuntimeSupport.needsMallocRedirect(version)) {
+            requireCacheLibrary(libDir, NativeRuntimeSupport.MALLOC_REDIRECT, version);
+        }
+        requireCacheLibrary(libDir, NativeRuntimeSupport.MINECRAFTPE, version);
+        if (loadHttpClient) {
+            requireCacheLibrary(libDir, NativeRuntimeSupport.HTTP_CLIENT, version);
+        }
+
+        requireBundledLibrary(NativeRuntimeSupport.GXCORE, version);
+        requireBundledLibrary(NativeRuntimeSupport.DISCORD, version);
+        if (loadPlayFab || initializeBundledSdk) {
+            requireBundledLibrary(NativeRuntimeSupport.PLAYFAB, version);
+        }
+        if (modernRuntime || initializeBundledSdk) {
+            File bundle = NativeRuntimeSupport.bundledLibrary(
+                    getApplicationContext(), NativeRuntimeSupport.GXCORE);
+            if (!bundle.isFile() || bundle.length() == 0) {
+                throw new IOException("Bundled libgxcore.so is missing from KS MCL");
+            }
+        }
+    }
+
+    private void requireCacheLibrary(File libDir, String name, String version)
+            throws IOException {
+        File lib = new File(libDir, name);
+        if (!lib.isFile() || lib.length() == 0) {
+            throw new IOException("Minecraft " + (version == null || version.isEmpty()
+                    ? "version" : version) + " is missing required library " + name
+                    + " in the imported version");
+        }
+    }
+
+    private void requireBundledLibrary(String fileName, String version) throws IOException {
+        File lib = NativeRuntimeSupport.bundledLibrary(getApplicationContext(), fileName);
+        if (!lib.isFile() || lib.length() == 0) {
+            throw new IOException("KS MCL runtime is missing bundled library " + fileName
+                    + " required by Minecraft " + (version == null || version.isEmpty()
+                    ? "version" : version));
+        }
+    }
+
+    private void prepareImportedLibraries(File libDir) throws IOException {
+        File[] files = libDir.listFiles();
+        if (files == null) {
+            throw new IOException("Could not read Minecraft library directory");
+        }
+        Arrays.sort(files, (a, b) -> a.getName().compareTo(b.getName()));
+        int prepared = 0;
+        for (File lib : files) {
+            String name = lib.getName();
+            if (!lib.isFile() || !name.endsWith(".so")
+                    || NativeRuntimeSupport.isBundledLibrary(name)) {
+                continue;
+            }
+            if (!NativeImageGuard.processIfNeeded(lib) || !NativeImageGuard.isPrepared(lib)) {
+                String detail = NativeBridgeHelper.getLastLoadError();
+                throw new IOException("Failed to prepare native library " + name
+                        + (detail == null || detail.isEmpty() ? "" : " (" + detail + ")"));
+            }
+            ensureReadOnly(lib);
+            prepared++;
+        }
+        if (prepared == 0) {
+            throw new IOException("No arm64-v8a native libraries were found for this version");
+        }
+        Log.i(TAG, "Prepared " + prepared + " native libraries");
+    }
+
+    private void loadRuntimeLibrary(
+            File libDir,
+            String name,
+            boolean usesBundledMedia,
+            boolean hasTelemetry) throws IOException {
+        if (NativeRuntimeSupport.CPP_SHARED.equals(name)
+                || NativeRuntimeSupport.FMOD.equals(name)
+                || NativeRuntimeSupport.MALLOC_REDIRECT.equals(name)
+                || NativeRuntimeSupport.MINECRAFTPE.equals(name)) {
+            loadCacheLibrary(libDir, name);
+        } else if (NativeRuntimeSupport.MEDIA_DECODER.equals(name)) {
+            if (usesBundledMedia) {
+                loadGxCoreLibrary(name);
+            } else {
+                loadCacheLibrary(libDir, name);
+            }
+        } else if (NativeRuntimeSupport.PLAYFAB.equals(name)) {
+            loadBundledLibrary("PlayFabMultiplayer", name);
+        } else if (NativeRuntimeSupport.MAE_SDK.equals(name)) {
+            if (!hasTelemetry) {
+                return;
+            }
+            loadGxCoreLibrary(name);
+        } else if (NativeRuntimeSupport.GXCORE.equals(name)) {
+            bootstrapGxCoreLibrary();
+        } else if (NativeRuntimeSupport.HTTP_CLIENT.equals(name)) {
+            loadCacheLibrary(libDir, name);
+        } else {
+            throw new IOException("Unknown Minecraft runtime library: " + name);
+        }
+    }
+
+    private void loadCacheLibrary(File libDir, String name) throws IOException {
+        File lib = new File(libDir, name);
+        if (!lib.isFile() || lib.length() == 0) {
+            throw new IOException("Missing required native library: " + name);
+        }
+        loadAbsoluteLibrary(lib, name);
+    }
+
+    private void loadAbsoluteLibrary(File lib, String name) throws IOException {
+        try {
+            ensureReadOnly(lib);
+            System.load(lib.getAbsolutePath());
+        } catch (IOException error) {
+            throw error;
+        } catch (Throwable error) {
+            throw new IOException("loadLibrary failed: " + name + " ("
+                    + safeMessage(error) + ")", error);
+        }
+    }
+
+    private void loadBundledLibrary(String simpleName, String fileName) throws IOException {
+        try {
+            System.loadLibrary(simpleName);
+        } catch (Throwable error) {
+            throw new IOException("loadLibrary failed: " + fileName + " ("
+                    + safeMessage(error) + ")", error);
+        }
+    }
+
+    private void loadGxCoreLibrary(String fileName) throws IOException {
+        String path = NativeRuntimeSupport.gxcoreLibraryPath(
+                getApplicationContext(), fileName);
+        loadAbsoluteLibrary(new File(path), fileName);
+    }
+
+    private void bootstrapGxCoreLibrary() throws IOException {
+        try {
+            if (!NativeBridgeHelper.bootstrapGxCore()) {
+                String detail = NativeBridgeHelper.getLastLoadError();
+                throw new IOException("Failed to bootstrap libgxcore.so"
+                        + (detail == null || detail.isEmpty() ? "" : ": " + detail));
+            }
+        } catch (IOException error) {
+            throw error;
+        } catch (Throwable error) {
+            throw new IOException("Failed to bootstrap libgxcore.so: " + safeMessage(error), error);
+        }
+    }
+
+    private void preloadAuxiliaryLibraries(File libDir) {
+        File[] extraLibs = libDir.listFiles();
+        if (extraLibs == null) {
+            return;
+        }
+        Set<String> skip = new HashSet<>();
+        skip.add(NativeRuntimeSupport.CPP_SHARED);
+        skip.add(NativeRuntimeSupport.FMOD);
+        skip.add(NativeRuntimeSupport.MEDIA_DECODER);
+        skip.add(NativeRuntimeSupport.MALLOC_REDIRECT);
+        skip.add(NativeRuntimeSupport.MINECRAFTPE);
+        skip.add(NativeRuntimeSupport.HTTP_CLIENT);
+        skip.addAll(NativeRuntimeSupport.BUNDLED_LIBRARIES);
         ArrayList<File> pending = new ArrayList<>();
-        Set<String> queued = new LinkedHashSet<>();
-        for (String name : loadOrder) {
-            File lib = new File(libDir, name);
-            if (lib.isFile() && lib.length() > 0 && queued.add(name)) {
+        Arrays.sort(extraLibs, (a, b) -> a.getName().compareTo(b.getName()));
+        for (File lib : extraLibs) {
+            String name = lib.getName();
+            if (lib.isFile() && name.endsWith(".so") && !skip.contains(name)) {
                 pending.add(lib);
             }
         }
-        // Also preload any other native libraries provided by the imported
-        // APK so newly added DT_NEEDED dependencies are found before
-        // libminecraftpe.so is loaded.
-        File[] extraLibs = libDir.listFiles();
-        if (extraLibs != null) {
-            java.util.Arrays.sort(extraLibs, (a, b) -> a.getName().compareTo(b.getName()));
-            for (File lib : extraLibs) {
-                String name = lib.getName();
-                if (lib.isFile() && name.endsWith(".so") && !name.equals("libminecraftpe.so")
-                        && queued.add(name)) {
-                    pending.add(lib);
-                }
-            }
+        if (!pending.isEmpty()) {
+            writeStatus("launching", "Loading game dependencies...", 58);
+            loadLibrariesWithRetry(pending);
         }
-
-        writeStatus("launching", "Loading game libraries...", 25);
-        loadLibrariesWithRetry(pending);
-
-        writeStatus("launching", "Loading libminecraftpe.so", 70);
-        loadNativeLibrary(minecraft);
-        writeStatus("launching", "Minecraft libraries loaded", 74);
     }
 
     /**

@@ -94,7 +94,9 @@ final class GxCoreLibraryBundle {
             }
             if (nameLength == expectedName.length) {
                 byte[] actual = new byte[nameLength];
-                readAt(channel, nameOffset, nameLength).get(actual);
+                ByteBuffer nameBuffer = readAt(channel, nameOffset, nameLength);
+                nameBuffer.position(0);
+                nameBuffer.get(actual);
                 if (java.util.Arrays.equals(actual, expectedName)) {
                     long localOffset = unsignedInt(header, 42);
                     if (localOffset + LOCAL_HEADER_SIZE > directoryStart) {
