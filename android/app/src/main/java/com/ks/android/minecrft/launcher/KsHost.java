@@ -1,0 +1,556 @@
+package com.ks.android.minecrft.launcher;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Environment;
+import android.util.Log;
+
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+/**
+ * JNI entry points used by the Rust side for imports, game launching and
+ * communication with the launcher UI.
+ */
+public final class KsHost {
+    public static final String MC_PACKAGE_NAME = "com.mojang.minecraftpe";
+    private static final String TAG = "KsHost";
+    private static final String ABI = "arm64-v8a";
+    private static final Object IMPORT_LOCK = new Object();
+
+    private KsHost() {
+    }
+
+    public static native void nativeOnHostEvent(int kind, String message);
+
+    static void emit(int kind, String message) {
+        try {
+            nativeOnHostEvent(kind, message == null ? "" : message);
+        } catch (Throwable error) {
+            Log.e(TAG, "Unable to deliver host event " + kind, error);
+        }
+    }
+
+    public static void openApkPicker(Context context) {
+        if (!(context instanceof Activity)) {
+            throw new IllegalArgumentException("APK picker requires an Activity context");
+        }
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        ((Activity) context).startActivityForResult(intent, KsNativeActivity.REQUEST_PICK_APK);
+    }
+
+    public static void onApkPickerResult(Context context, int resultCode, Intent data) {
+        if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
+            emit(2, "Import cancelled");
+            return;
+        }
+        final Uri uri = data.getData();
+        final Context appContext = context.getApplicationContext();
+        Thread thread = new Thread(() -> {
+            synchronized (IMPORT_LOCK) {
+                importFromUri(appContext, uri);
+            }
+        }, "ks-import-apk");
+        thread.start();
+    }
+
+    public static void importInstalled(Context context) {
+        final Context appContext = context.getApplicationContext();
+        Thread thread = new Thread(() -> {
+            synchronized (IMPORT_LOCK) {
+                importInstalledInternal(appContext);
+            }
+        }, "ks-import-installed");
+        thread.start();
+    }
+
+    public static boolean isMinecraftInstalled(Context context) {
+        try {
+            PackageManager pm = context.getPackageManager();
+            pm.getPackageInfo(MC_PACKAGE_NAME, 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    public static void notifyResumed() {
+        emit(4, "");
+    }
+
+    /**
+     * Starts the isolated game process. Returns null on success, or a
+     * human-readable error string to display on the launching screen.
+     */
+    public static String startGame(
+            Context context,
+            String versionId,
+            String versionName,
+            String versionCode,
+            String statusFile) {
+        try {
+            File filesRoot = context.getFilesDir();
+            File versionsRoot = new File(new File(filesRoot, "ksmcl"), "versions");
+            File versionDir = resolveVersionDir(versionsRoot, versionId);
+            if (versionDir == null || !versionDir.isDirectory()) {
+                return "Imported Minecraft version was not found";
+            }
+            File baseApk = new File(versionDir, "base.apk");
+            File libDir = new File(new File(versionDir, "libs"), ABI);
+            if (!baseApk.isFile()) {
+                return "Minecraft base APK is missing from " + versionDir.getName();
+            }
+            if (!new File(libDir, "libminecraftpe.so").isFile()) {
+                return "Minecraft arm64-v8a libraries are missing from " + versionDir.getName();
+            }
+
+            File dataDir = new File(versionDir, "game_data");
+            File gameFilesDir = new File(versionDir, "game_files");
+            File cacheDir = new File(versionDir, "game_cache");
+            File externalRoot = context.getExternalFilesDir(null);
+            if (externalRoot == null) {
+                externalRoot = new File(context.getFilesDir(), "external_fallback");
+            }
+            File externalDir = new File(new File(externalRoot, "ksmcl"), versionId);
+            File obbRoot = context.getObbDir();
+            if (obbRoot == null) {
+                obbRoot = new File(Environment.getExternalStorageDirectory(), "Android/obb");
+            }
+            File obbDir = new File(new File(obbRoot, "ksmcl"), versionId);
+            ensureDir(dataDir, "game data");
+            ensureDir(gameFilesDir, "game files");
+            ensureDir(cacheDir, "game cache");
+            ensureDir(externalDir, "game external files");
+            ensureDir(obbDir, "game obb");
+
+            ArrayList<String> splitApks = new ArrayList<>();
+            File splitsDir = new File(versionDir, "splits");
+            File[] splits = splitsDir.listFiles();
+            if (splits != null) {
+                List<File> sorted = new ArrayList<>();
+                for (File split : splits) {
+                    if (split.isFile() && split.getName().endsWith(".apk")) {
+                        sorted.add(split);
+                    }
+                }
+                Collections.sort(sorted, (a, b) -> a.getName().compareTo(b.getName()));
+                for (File split : sorted) {
+                    splitApks.add(split.getAbsolutePath());
+                }
+            }
+
+            Intent intent = new Intent(context, GameHostActivity.class);
+            if (!(context instanceof Activity)) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
+            intent.putExtra(GameHostActivity.EXTRA_VERSION_ID, versionId);
+            intent.putExtra(GameHostActivity.EXTRA_VERSION_NAME,
+                    versionName == null ? "" : versionName);
+            intent.putExtra(GameHostActivity.EXTRA_VERSION_CODE,
+                    versionCode == null ? "" : versionCode);
+            intent.putExtra(GameHostActivity.EXTRA_BASE_APK, baseApk.getAbsolutePath());
+            intent.putStringArrayListExtra(GameHostActivity.EXTRA_SPLIT_APKS, splitApks);
+            intent.putExtra(GameHostActivity.EXTRA_LIB_DIR, libDir.getAbsolutePath());
+            intent.putExtra(GameHostActivity.EXTRA_FILES_DIR, gameFilesDir.getAbsolutePath());
+            intent.putExtra(GameHostActivity.EXTRA_DATA_DIR, dataDir.getAbsolutePath());
+            intent.putExtra(GameHostActivity.EXTRA_CACHE_DIR, cacheDir.getAbsolutePath());
+            intent.putExtra(GameHostActivity.EXTRA_EXTERNAL_FILES_DIR, externalDir.getAbsolutePath());
+            intent.putExtra(GameHostActivity.EXTRA_OBB_DIR, obbDir.getAbsolutePath());
+            intent.putExtra(GameHostActivity.EXTRA_STATUS_FILE,
+                    statusFile == null ? "" : statusFile);
+            context.startActivity(intent);
+            return null;
+        } catch (Throwable error) {
+            Log.e(TAG, "Could not start game process", error);
+            return "Could not start Minecraft: " + describe(error);
+        }
+    }
+
+    private static void importFromUri(Context context, Uri uri) {
+        File versionsRoot = versionsRoot(context);
+        if (versionsRoot == null) {
+            emit(2, "Import failed: storage is unavailable");
+            return;
+        }
+        File staging = new File(versionsRoot, ".staging-" + UUID.randomUUID());
+        if (!staging.mkdirs()) {
+            emit(2, "Import failed: could not create staging directory");
+            return;
+        }
+        try {
+            File baseApk = new File(staging, "base.apk");
+            InputStream raw = context.getContentResolver().openInputStream(uri);
+            if (raw == null) {
+                throw new IOException("Selected file could not be opened");
+            }
+            try (InputStream input = new BufferedInputStream(raw);
+                 OutputStream output = new BufferedOutputStream(new FileOutputStream(baseApk), 256 * 1024)) {
+                copyStream(input, output);
+            }
+            publishImport(context, staging, baseApk, Collections.emptyList(), "apk");
+        } catch (Throwable error) {
+            deleteRecursively(staging);
+            emit(2, "Import failed: " + describe(error));
+        }
+    }
+
+    private static void importInstalledInternal(Context context) {
+        PackageManager pm = context.getPackageManager();
+        File versionsRoot = versionsRoot(context);
+        if (versionsRoot == null) {
+            emit(2, "Import failed: storage is unavailable");
+            return;
+        }
+        File staging = new File(versionsRoot, ".staging-" + UUID.randomUUID());
+        try {
+            ApplicationInfo info = pm.getApplicationInfo(MC_PACKAGE_NAME, 0);
+            String sourceDir = info.sourceDir;
+            if (sourceDir == null || sourceDir.isEmpty()) {
+                throw new IOException("Installed Minecraft has no base APK");
+            }
+            if (!staging.mkdirs()) {
+                throw new IOException("Could not create staging directory");
+            }
+            File baseApk = new File(staging, "base.apk");
+            copyFile(new File(sourceDir), baseApk);
+
+            List<File> splits = new ArrayList<>();
+            String[] splitPaths = info.splitSourceDirs != null
+                    ? info.splitSourceDirs
+                    : info.splitPublicSourceDirs;
+            if (splitPaths != null) {
+                File splitsDir = new File(staging, "splits");
+                Set<String> usedNames = new HashSet<>();
+                int index = 0;
+                for (String splitPath : splitPaths) {
+                    if (splitPath == null || splitPath.isEmpty()) {
+                        continue;
+                    }
+                    File source = new File(splitPath);
+                    if (!source.isFile()) {
+                        continue;
+                    }
+                    String name = sanitizeFileName(source.getName());
+                    if (!name.endsWith(".apk")) {
+                        name = "split_" + (index++) + ".apk";
+                    }
+                    while (!usedNames.add(name)) {
+                        name = "split_" + (index++) + ".apk";
+                    }
+                    if (!splitsDir.isDirectory() && !splitsDir.mkdirs()) {
+                        throw new IOException("Could not create splits directory");
+                    }
+                    File dest = new File(splitsDir, name);
+                    copyFile(source, dest);
+                    splits.add(dest);
+                }
+            }
+            publishImport(context, staging, baseApk, splits, "installed");
+        } catch (PackageManager.NameNotFoundException error) {
+            deleteRecursively(staging);
+            emit(2, "Minecraft is not installed on this device");
+        } catch (Throwable error) {
+            deleteRecursively(staging);
+            emit(2, "Import failed: " + describe(error));
+        }
+    }
+
+    private static void publishImport(
+            Context context,
+            File staging,
+            File baseApk,
+            List<File> splits,
+            String sourceKind) throws IOException {
+        PackageManager pm = context.getPackageManager();
+        PackageInfo packageInfo = pm.getPackageArchiveInfo(baseApk.getAbsolutePath(), 0);
+        if (packageInfo == null || packageInfo.packageName == null) {
+            throw new IOException("Selected file is not a valid Android APK");
+        }
+        if (!MC_PACKAGE_NAME.equals(packageInfo.packageName)) {
+            throw new IOException("APK is not Minecraft (" + packageInfo.packageName + ")");
+        }
+        long versionCode = packageInfo.getLongVersionCode();
+        String versionName = packageInfo.versionName;
+        if (versionName == null || versionName.trim().isEmpty()) {
+            versionName = Long.toString(versionCode);
+        }
+        versionName = cleanValue(versionName);
+
+        File libDir = new File(new File(staging, "libs"), ABI);
+        if (!libDir.isDirectory() && !libDir.mkdirs()) {
+            throw new IOException("Could not create library directory");
+        }
+
+        List<File> apks = new ArrayList<>();
+        apks.add(baseApk);
+        apks.addAll(splits);
+        Set<String> extracted = new LinkedHashSet<>();
+        for (File apk : apks) {
+            if (!apk.isFile()) {
+                continue;
+            }
+            try (ZipFile zip = new ZipFile(apk)) {
+                Enumeration<? extends ZipEntry> entries = zip.entries();
+                while (entries.hasMoreElements()) {
+                    ZipEntry entry = entries.nextElement();
+                    if (entry.isDirectory()) {
+                        continue;
+                    }
+                    String name = entry.getName();
+                    String prefix = "lib/" + ABI + "/";
+                    if (!name.startsWith(prefix) || !name.endsWith(".so")) {
+                        continue;
+                    }
+                    String fileName = name.substring(prefix.length());
+                    if (fileName.isEmpty()
+                            || fileName.indexOf('/') >= 0
+                            || fileName.indexOf('\\') >= 0
+                            || fileName.equals(".")
+                            || fileName.equals("..")) {
+                        continue;
+                    }
+                    if (!extracted.add(fileName)) {
+                        continue;
+                    }
+                    File destination = new File(libDir, fileName);
+                    long expected = entry.getSize();
+                    try (InputStream input = new BufferedInputStream(zip.getInputStream(entry));
+                         OutputStream output = new BufferedOutputStream(
+                                 new FileOutputStream(destination), 256 * 1024)) {
+                        long copied = copyStream(input, output);
+                        if (expected >= 0 && copied != expected) {
+                            throw new IOException("Incomplete native library: " + fileName
+                                    + " (" + copied + "/" + expected + " bytes)");
+                        }
+                    }
+                    if (destination.length() == 0) {
+                        throw new IOException("Native library is empty: " + fileName);
+                    }
+                }
+            }
+        }
+        File minecraftLib = new File(libDir, "libminecraftpe.so");
+        if (!minecraftLib.isFile() || minecraftLib.length() == 0) {
+            throw new IOException("APK does not contain arm64-v8a libminecraftpe.so");
+        }
+        int libCount = 0;
+        File[] libFiles = libDir.listFiles();
+        if (libFiles != null) {
+            for (File lib : libFiles) {
+                if (lib.isFile() && lib.getName().endsWith(".so")) {
+                    lib.setReadable(true, false);
+                    lib.setReadOnly();
+                    libCount++;
+                }
+            }
+        }
+
+        String id = makeVersionId(versionName, versionCode);
+        long importedAt = System.currentTimeMillis();
+        String metadata = "id=" + id + "\n"
+                + "version_name=" + versionName + "\n"
+                + "version_code=" + versionCode + "\n"
+                + "package_name=" + MC_PACKAGE_NAME + "\n"
+                + "source=" + sourceKind + "\n"
+                + "abi=" + ABI + "\n"
+                + "imported_at=" + importedAt + "\n"
+                + "lib_count=" + libCount + "\n";
+        writeText(new File(staging, "metadata.properties"), metadata);
+
+        File versionsRoot = staging.getParentFile();
+        if (versionsRoot == null) {
+            throw new IOException("Invalid staging directory");
+        }
+        File target = new File(versionsRoot, id);
+        if (target.getCanonicalPath().equals(versionsRoot.getCanonicalPath())) {
+            throw new IOException("Invalid version identifier");
+        }
+        File backup = null;
+        if (target.exists()) {
+            backup = new File(versionsRoot, ".old-" + UUID.randomUUID());
+            if (!target.renameTo(backup)) {
+                throw new IOException("Could not replace existing version " + versionName);
+            }
+        }
+        if (!staging.renameTo(target)) {
+            if (backup != null && backup.exists()) {
+                backup.renameTo(target);
+            }
+            throw new IOException("Could not finalize import of " + versionName);
+        }
+        if (backup != null) {
+            deleteRecursively(backup);
+        }
+        emit(1, "Imported Minecraft " + versionName);
+    }
+
+    private static File versionsRoot(Context context) {
+        File filesRoot = context.getFilesDir();
+        if (filesRoot == null) {
+            return null;
+        }
+        File root = new File(new File(filesRoot, "ksmcl"), "versions");
+        if (!root.isDirectory() && !root.mkdirs() && !root.isDirectory()) {
+            return null;
+        }
+        return root;
+    }
+
+    private static File resolveVersionDir(File versionsRoot, String id) {
+        if (id == null || id.isEmpty() || id.startsWith(".") || id.indexOf('/') >= 0
+                || id.indexOf('\\') >= 0 || id.contains("..")) {
+            return null;
+        }
+        try {
+            File root = versionsRoot.getCanonicalFile();
+            File candidate = new File(root, id).getCanonicalFile();
+            String rootPath = root.getPath();
+            String candidatePath = candidate.getPath();
+            if (!candidatePath.startsWith(rootPath + File.separator)) {
+                return null;
+            }
+            return candidate;
+        } catch (IOException ignored) {
+            return null;
+        }
+    }
+
+    private static String makeVersionId(String versionName, long versionCode) {
+        StringBuilder builder = new StringBuilder();
+        String base = versionName + "-" + versionCode;
+        for (int i = 0; i < base.length() && builder.length() < 120; i++) {
+            char c = base.charAt(i);
+            boolean allowed = (c >= 'a' && c <= 'z')
+                    || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9')
+                    || c == '.' || c == '_' || c == '-';
+            builder.append(allowed ? c : '_');
+        }
+        while (builder.length() > 0 && builder.charAt(builder.length() - 1) == '.') {
+            builder.setLength(builder.length() - 1);
+        }
+        String result = builder.toString();
+        if (result.isEmpty()) {
+            result = "version-" + versionCode;
+        }
+        if (result.startsWith(".")) {
+            result = "v" + result;
+        }
+        return result;
+    }
+
+    private static String sanitizeFileName(String name) {
+        StringBuilder builder = new StringBuilder();
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            boolean allowed = (c >= 'a' && c <= 'z')
+                    || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9')
+                    || c == '.' || c == '_' || c == '-';
+            builder.append(allowed ? c : '_');
+        }
+        return builder.toString();
+    }
+
+    private static String cleanValue(String value) {
+        return value.replace('\r', ' ').replace('\n', ' ').trim();
+    }
+
+    private static String describe(Throwable error) {
+        Throwable current = error;
+        String message = null;
+        while (current != null) {
+            if (current.getMessage() != null && !current.getMessage().trim().isEmpty()) {
+                message = current.getMessage().trim();
+            }
+            current = current.getCause();
+        }
+        if (message == null) {
+            message = error.getClass().getSimpleName();
+        }
+        return cleanValue(message);
+    }
+
+    private static void ensureDir(File dir, String label) throws IOException {
+        if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) {
+            throw new IOException("Could not create " + label + " directory: " + dir);
+        }
+    }
+
+    private static void copyFile(File source, File destination) throws IOException {
+        File parent = destination.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+            throw new IOException("Could not create directory: " + parent);
+        }
+        try (InputStream input = new BufferedInputStream(new FileInputStream(source));
+             OutputStream output = new BufferedOutputStream(
+                     new FileOutputStream(destination), 256 * 1024)) {
+            copyStream(input, output);
+        }
+        if (destination.length() == 0) {
+            throw new IOException("Copied file is empty: " + source.getName());
+        }
+    }
+
+    private static long copyStream(InputStream input, OutputStream output) throws IOException {
+        byte[] buffer = new byte[256 * 1024];
+        long total = 0;
+        int count;
+        while ((count = input.read(buffer)) != -1) {
+            output.write(buffer, 0, count);
+            total += count;
+        }
+        return total;
+    }
+
+    private static void writeText(File file, String content) throws IOException {
+        File parent = file.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+            throw new IOException("Could not create directory: " + parent);
+        }
+        try (OutputStream output = new FileOutputStream(file)) {
+            output.write(content.getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    private static void deleteRecursively(File file) {
+        if (file == null || !file.exists()) {
+            return;
+        }
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    deleteRecursively(child);
+                }
+            }
+        }
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+    }
+}
