@@ -1,0 +1,117 @@
+import java.util.Properties
+
+plugins {
+    id("com.android.application")
+}
+
+val repoRoot = rootProject.projectDir.parentFile
+val keystorePropertiesFile = File(repoRoot, "release/key.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.isFile) {
+        keystorePropertiesFile.inputStream().use { load(it) }
+    }
+}
+
+android {
+    namespace = "com.ks.android.minecrft.launcher"
+    compileSdk = 36
+    ndkVersion = "27.3.13750724"
+
+    defaultConfig {
+        applicationId = "com.ks.android.minecrft.launcher"
+        minSdk = 28
+        targetSdk = 36
+        versionCode = 1
+        versionName = "1.0.0"
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
+        externalNativeBuild {
+            cmake {
+                cppFlags += "-O2"
+            }
+        }
+    }
+
+    signingConfigs {
+        create("release") {
+            if (keystorePropertiesFile.isFile) {
+                storeFile = File(repoRoot, "release/" + keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            isMinifyEnabled = false
+        }
+        release {
+            isMinifyEnabled = false
+            isShrinkResources = false
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig = false
+    }
+
+    sourceSets {
+        getByName("main") {
+            jniLibs.srcDir(layout.buildDirectory.dir("generated/jniLibs"))
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.31.5"
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+        resources {
+            excludes += setOf(
+                "META-INF/DEPENDENCIES",
+                "META-INF/LICENSE",
+                "META-INF/LICENSE.txt",
+                "META-INF/NOTICE",
+                "META-INF/NOTICE.txt",
+                "META-INF/INDEX.LIST",
+            )
+        }
+    }
+}
+
+dependencies {
+    implementation(project(":minecraft-compat"))
+    implementation("androidx.appcompat:appcompat:1.7.1")
+    implementation("org.conscrypt:conscrypt-android:2.5.3")
+}
+
+val cargoBuild = tasks.register<Exec>("cargoBuild") {
+    workingDir = repoRoot
+    commandLine("cargo", "build", "--release", "--target", "aarch64-linux-android")
+    environment("CARGO_TARGET_DIR", repoRoot.resolve("target").absolutePath)
+}
+
+val copyRustLib = tasks.register<Copy>("copyRustLib") {
+    dependsOn(cargoBuild)
+    from(repoRoot.resolve("target/aarch64-linux-android/release/libks_mcl.so"))
+    into(layout.buildDirectory.dir("generated/jniLibs/arm64-v8a"))
+}
+
+tasks.named("preBuild") {
+    dependsOn(copyRustLib)
+}
