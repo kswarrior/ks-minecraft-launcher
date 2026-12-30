@@ -106,6 +106,10 @@ dependencies {
     implementation(project(":minecraft-compat"))
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("org.conscrypt:conscrypt-android:2.5.3")
+    // Minecraft 1.26.30+ Realms/online services reference Play Games v2
+    // classes from native code. Upstream LeviLauncher added this dependency
+    // to fix Realms hanging/not connecting (commit e698ee5 / bcecd34).
+    implementation("com.google.android.gms:play-services-games-v2:21.0.0")
 }
 
 val cargoBuild = tasks.register<Exec>("cargoBuild") {
