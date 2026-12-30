@@ -8,9 +8,10 @@ use std::sync::OnceLock;
 
 static VM: OnceLock<JavaVM> = OnceLock::new();
 static ACTIVITY: OnceLock<GlobalRef> = OnceLock::new();
+static HOST_CLASS: OnceLock<GlobalRef> = OnceLock::new();
 static FILES_ROOT: OnceLock<PathBuf> = OnceLock::new();
 
-pub const HOST_CLASS: &str = "com/ks/android/minecrft/launcher/KsHost";
+const HOST_CLASS_NAME: &str = "com.ks.android.minecrft.launcher.KsHost";
 
 #[cfg(target_os = "android")]
 pub fn init(app: &slint::android::AndroidApp) -> Result<(), String> {
@@ -18,18 +19,48 @@ pub fn init(app: &slint::android::AndroidApp) -> Result<(), String> {
     let vm = unsafe { JavaVM::from_raw(vm_ptr) }.map_err(|e| format!("JavaVM init failed: {e}"))?;
     let activity_ptr = app.activity_as_ptr() as jni::sys::jobject;
     let activity = unsafe { JObject::from_raw(activity_ptr) };
-    let activity_ref = {
-        let env = vm
+    let (activity_ref, host_class_ref) = {
+        let mut env = vm
             .attach_current_thread()
             .map_err(|e| format!("JNI attach failed: {e}"))?;
-        env.new_global_ref(activity)
-            .map_err(|e| format!("Activity global ref failed: {e}"))?
+        let activity_ref = env
+            .new_global_ref(activity)
+            .map_err(|e| format!("Activity global ref failed: {e}"))?;
+        let loader = env
+            .call_method(
+                activity,
+                "getClassLoader",
+                "()Ljava/lang/ClassLoader;",
+                &[],
+            )
+            .and_then(|value| value.l())
+            .map_err(|e| format!("Activity class loader lookup failed: {e}"))?;
+        let class_name = env
+            .new_string(HOST_CLASS_NAME)
+            .map_err(|e| format!("Host class name allocation failed: {e}"))?;
+        let class_obj = env
+            .call_method(
+                &loader,
+                "loadClass",
+                "(Ljava/lang/String;)Ljava/lang/Class;",
+                &[JValue::Object(&class_name)],
+            )
+            .and_then(|value| value.l())
+            .map_err(|e| format!("KsHost class lookup failed: {e}"))?;
+        if env.exception_check().unwrap_or(false) {
+            return Err(java_exception_text(&mut env));
+        }
+        let host_class_ref = env
+            .new_global_ref(class_obj)
+            .map_err(|e| format!("KsHost class global ref failed: {e}"))?;
+        (activity_ref, host_class_ref)
     };
     let files_root = app
         .internal_data_path()
         .ok_or_else(|| "Android internal data path unavailable".to_string())?;
     let _ = VM.set(vm);
     let _ = ACTIVITY.set(activity_ref);
+    let _ = HOST_CLASS.set(host_class_ref);
     let _ = FILES_ROOT.set(files_root);
     Ok(())
 }
@@ -76,12 +107,19 @@ fn vm() -> Result<&'static JavaVM, String> {
     VM.get().ok_or_else(|| "Platform not initialized".to_string())
 }
 
+fn host_class() -> Result<&'static GlobalRef, String> {
+    HOST_CLASS
+        .get()
+        .ok_or_else(|| "Host class not initialized".to_string())
+}
+
 pub fn host_open_picker() -> Result<(), String> {
     let vm = vm()?;
     let (mut guard, activity) = activity_and_env(vm)?;
     let env: &mut JNIEnv = &mut guard;
+    let host_class = host_class()?;
     let res = env.call_static_method(
-        HOST_CLASS,
+        host_class,
         "openApkPicker",
         "(Landroid/content/Context;)V",
         &[JValue::Object(activity.as_obj())],
@@ -96,8 +134,9 @@ pub fn host_import_installed() -> Result<(), String> {
     let vm = vm()?;
     let (mut guard, activity) = activity_and_env(vm)?;
     let env: &mut JNIEnv = &mut guard;
+    let host_class = host_class()?;
     let res = env.call_static_method(
-        HOST_CLASS,
+        host_class,
         "importInstalled",
         "(Landroid/content/Context;)V",
         &[JValue::Object(activity.as_obj())],
@@ -112,8 +151,9 @@ pub fn host_is_installed() -> Result<bool, String> {
     let vm = vm()?;
     let (mut guard, activity) = activity_and_env(vm)?;
     let env: &mut JNIEnv = &mut guard;
+    let host_class = host_class()?;
     let res = env.call_static_method(
-        HOST_CLASS,
+        host_class,
         "isMinecraftInstalled",
         "(Landroid/content/Context;)Z",
         &[JValue::Object(activity.as_obj())],
@@ -136,6 +176,7 @@ pub fn host_start_game(
     let vm = vm()?;
     let (mut guard, activity) = activity_and_env(vm)?;
     let env: &mut JNIEnv = &mut guard;
+    let host_class = host_class()?;
     let s1 = env
         .new_string(version_id)
         .map_err(|e| format!("new_string failed: {e}"))?;
@@ -149,7 +190,7 @@ pub fn host_start_game(
         .new_string(status_file)
         .map_err(|e| format!("new_string failed: {e}"))?;
     let res = env.call_static_method(
-        HOST_CLASS,
+        host_class,
         "startGame",
         "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
         &[
