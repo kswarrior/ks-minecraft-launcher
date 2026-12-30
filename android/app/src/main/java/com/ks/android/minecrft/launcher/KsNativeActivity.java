@@ -12,6 +12,12 @@ import android.content.Intent;
 public class KsNativeActivity extends NativeActivity {
     static final int REQUEST_PICK_APK = 0x4B53;
 
+    static {
+        // Ensure JNI methods exported by libks_mcl.so are visible to the app
+        // class loader before NativeActivity starts the Rust event loop.
+        System.loadLibrary("ks_mcl");
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
