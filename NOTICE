@@ -1,0 +1,46 @@
+KS MCL
+======
+
+KS MCL is an independent Android launcher for Minecraft Bedrock Edition.
+Minecraft is a trademark of Mojang Synergies AB. KS MCL does not include,
+bundle, or distribute Minecraft or any Mojang/Microsoft game binaries.
+Users must supply their own legally owned Minecraft APK or have Minecraft
+installed on their device.
+
+Project license
+---------------
+The KS MCL source code in this repository is licensed under the Apache
+License, Version 2.0. See LICENSE for the full license text.
+
+Third-party components
+----------------------
+- Android compatibility layer (android/minecraft-compat):
+  Derived from LeviLauncher-Android, licensed under the Apache License 2.0.
+  The vendored Java compatibility sources and resources provide the
+  Minecraft Java/native integration surface. Their original copyright and
+  license notices remain applicable.
+
+- Slint (https://slint.dev/):
+  Used for the Rust user interface. Slint is available under the
+  GPL-3.0-only, Slint Royalty-free 2.0, or Slint Software 3.0 licenses.
+  This project uses Slint 1.19.1 with the Android activity backend and the
+  software renderer. android/app/src/main/java/dev/slint/android/
+  SlintAndroidJavaHelper.java is Copyright (c) SixtyFPS GmbH and is
+  distributed under the same Slint license terms.
+
+- Android Gradle Plugin, AndroidX libraries, Material Components,
+  Android Games Activity, Firebase, Google Play Billing, OkHttp, Gson,
+  Conscrypt, Simple XML, Spongy Castle, and Kotlin/Java runtime components:
+  Each is licensed under its respective open-source license (Apache 2.0,
+  BSD, or MIT-style terms) and is included as a normal build dependency.
+  See the Gradle dependency graph and the license files inside the
+  corresponding artifacts for details.
+
+- Rust crates:
+  Dependencies such as jni, slint, and their transitive crates are used
+  under the terms of their respective licenses (MIT, Apache-2.0, BSD,
+  MPL-2.0, GPL-3.0, or similar). See Cargo.lock and crate metadata for the
+  exact dependency versions and licenses.
+
+Build tooling such as Gradle, the Android SDK, Android NDK, CMake, and the
+Rust toolchain is not distributed with KS MCL.

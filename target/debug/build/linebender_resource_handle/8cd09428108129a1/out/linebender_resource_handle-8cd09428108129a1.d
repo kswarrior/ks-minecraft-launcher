@@ -1,9 +1,0 @@
-/home/runner/work/ks-minecraft-launcher/ks-minecraft-launcher/target/debug/build/linebender_resource_handle/8cd09428108129a1/out/linebender_resource_handle-8cd09428108129a1.d: /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/linebender_resource_handle-0.1.1/src/lib.rs /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/linebender_resource_handle-0.1.1/src/blob.rs /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/linebender_resource_handle-0.1.1/src/font.rs
-
-/home/runner/work/ks-minecraft-launcher/ks-minecraft-launcher/target/debug/build/linebender_resource_handle/8cd09428108129a1/out/liblinebender_resource_handle-8cd09428108129a1.rlib: /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/linebender_resource_handle-0.1.1/src/lib.rs /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/linebender_resource_handle-0.1.1/src/blob.rs /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/linebender_resource_handle-0.1.1/src/font.rs
-
-/home/runner/work/ks-minecraft-launcher/ks-minecraft-launcher/target/debug/build/linebender_resource_handle/8cd09428108129a1/out/liblinebender_resource_handle-8cd09428108129a1.rmeta: /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/linebender_resource_handle-0.1.1/src/lib.rs /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/linebender_resource_handle-0.1.1/src/blob.rs /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/linebender_resource_handle-0.1.1/src/font.rs
-
-/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/linebender_resource_handle-0.1.1/src/lib.rs:
-/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/linebender_resource_handle-0.1.1/src/blob.rs:
-/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/linebender_resource_handle-0.1.1/src/font.rs:

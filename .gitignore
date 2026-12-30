@@ -1,0 +1,10 @@
+# Rust build output
+/target/
+
+# Gradle and Android build output
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/app/.cxx/
+/android/minecraft-compat/build/
+/android/local.properties

@@ -100,33 +100,37 @@ export component AppWindow inherits Window {
                     border-width: 1px;
                     border-color: #666666;
                     background: black;
-                    ListView {
+                    Flickable {
                         width: 100%;
                         height: 100%;
-                        for item[idx] in root.versions : Rectangle {
-                            height: 64px;
-                            width: parent.width;
-                            background: idx == root.selected-index ? white : black;
-                            border-width: 1px;
-                            border-color: idx == root.selected-index ? white : #444444;
-                            Text {
-                                x: 14px;
-                                y: 8px;
-                                text: item.title;
-                                color: idx == root.selected-index ? black : white;
-                                font-size: 20px;
-                                font-weight: 600;
-                            }
-                            Text {
-                                x: 14px;
-                                y: 34px;
-                                text: item.subtitle;
-                                color: idx == root.selected-index ? #333333 : #bbbbbb;
-                                font-size: 13px;
-                                overflow: elide;
-                            }
-                            TouchArea {
-                                clicked => { root.version-selected(idx); }
+                        content-width: self.width;
+                        VerticalLayout {
+                            width: 100%;
+                            for item[idx] in root.versions : Rectangle {
+                                height: 64px;
+                                width: 100%;
+                                background: idx == root.selected-index ? white : black;
+                                border-width: 1px;
+                                border-color: idx == root.selected-index ? white : #444444;
+                                Text {
+                                    x: 14px;
+                                    y: 8px;
+                                    text: item.title;
+                                    color: idx == root.selected-index ? black : white;
+                                    font-size: 20px;
+                                    font-weight: 600;
+                                }
+                                Text {
+                                    x: 14px;
+                                    y: 34px;
+                                    text: item.subtitle;
+                                    color: idx == root.selected-index ? #333333 : #bbbbbb;
+                                    font-size: 13px;
+                                    overflow: elide;
+                                }
+                                TouchArea {
+                                    clicked => { root.version-selected(idx); }
+                                }
                             }
                         }
                     }

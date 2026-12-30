@@ -7,7 +7,6 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
-import android.os.Environment;
 import android.util.Log;
 
 import java.io.BufferedInputStream;
@@ -137,16 +136,24 @@ public final class KsHost {
                 externalRoot = new File(context.getFilesDir(), "external_fallback");
             }
             File externalDir = new File(new File(externalRoot, "ksmcl"), versionId);
-            File obbRoot = context.getObbDir();
-            if (obbRoot == null) {
-                obbRoot = new File(Environment.getExternalStorageDirectory(), "Android/obb");
-            }
-            File obbDir = new File(new File(obbRoot, "ksmcl"), versionId);
             ensureDir(dataDir, "game data");
             ensureDir(gameFilesDir, "game files");
             ensureDir(cacheDir, "game cache");
             ensureDir(externalDir, "game external files");
-            ensureDir(obbDir, "game obb");
+            File obbDir = null;
+            File obbRoot = context.getObbDir();
+            if (obbRoot != null) {
+                File candidate = new File(new File(obbRoot, "ksmcl"), versionId);
+                try {
+                    ensureDir(candidate, "game obb");
+                    obbDir = candidate;
+                } catch (IOException ignored) {
+                }
+            }
+            if (obbDir == null) {
+                obbDir = new File(new File(new File(externalRoot, "obb"), "ksmcl"), versionId);
+                ensureDir(obbDir, "game obb");
+            }
 
             ArrayList<String> splitApks = new ArrayList<>();
             File splitsDir = new File(versionDir, "splits");

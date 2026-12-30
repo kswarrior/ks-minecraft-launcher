@@ -58,18 +58,31 @@ public class GameHostActivity extends MainActivity {
     private final Object statusLock = new Object();
 
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        statusFile = intent != null ? intent.getStringExtra(EXTRA_STATUS_FILE) : null;
-        versionName = intent != null && intent.getStringExtra(EXTRA_VERSION_NAME) != null
-                ? intent.getStringExtra(EXTRA_VERSION_NAME)
+    public void onCreate(Bundle savedInstanceState) {
+        final Thread.UncaughtExceptionHandler previousHandler = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+            if (thread == android.os.Looper.getMainLooper().getThread()
+                    && !failed && statusFile != null) {
+                writeStatus("error", "Minecraft crashed: " + safeMessage(error), 0);
+            }
+            if (previousHandler != null) {
+                previousHandler.uncaughtException(thread, error);
+            } else {
+                android.os.Process.killProcess(android.os.Process.myPid());
+            }
+        });
+        android.content.Intent launchIntent = getIntent();
+        statusFile = launchIntent != null ? launchIntent.getStringExtra(EXTRA_STATUS_FILE) : null;
+        versionName = launchIntent != null && launchIntent.getStringExtra(EXTRA_VERSION_NAME) != null
+                ? launchIntent.getStringExtra(EXTRA_VERSION_NAME)
                 : "";
         writeStatus("launching", "Preparing game files...", 5);
         try {
-            if (intent == null) {
+            if (launchIntent == null) {
                 throw new IOException("Missing launch intent");
             }
-            String baseApkPath = intent.getStringExtra(EXTRA_BASE_APK);
-            String libDirPath = intent.getStringExtra(EXTRA_LIB_DIR);
+            String baseApkPath = launchIntent.getStringExtra(EXTRA_BASE_APK);
+            String libDirPath = launchIntent.getStringExtra(EXTRA_LIB_DIR);
             if (baseApkPath == null || libDirPath == null) {
                 throw new IOException("Incomplete Minecraft launch configuration");
             }
@@ -77,13 +90,13 @@ public class GameHostActivity extends MainActivity {
             if (!baseApk.isFile()) {
                 throw new IOException("Minecraft base APK not found: " + baseApkPath);
             }
-            gameFilesDir = requireDir(intent.getStringExtra(EXTRA_FILES_DIR), "game files");
-            gameDataDir = requireDir(intent.getStringExtra(EXTRA_DATA_DIR), "game data");
-            gameCacheDir = requireDir(intent.getStringExtra(EXTRA_CACHE_DIR), "game cache");
+            gameFilesDir = requireDir(launchIntent.getStringExtra(EXTRA_FILES_DIR), "game files");
+            gameDataDir = requireDir(launchIntent.getStringExtra(EXTRA_DATA_DIR), "game data");
+            gameCacheDir = requireDir(launchIntent.getStringExtra(EXTRA_CACHE_DIR), "game cache");
             gameExternalDir = requireDir(
-                    intent.getStringExtra(EXTRA_EXTERNAL_FILES_DIR), "external files");
-            gameObbDir = requireDir(intent.getStringExtra(EXTRA_OBB_DIR), "obb");
-            ArrayList<String> splitApks = intent.getStringArrayListExtra(EXTRA_SPLIT_APKS);
+                    launchIntent.getStringExtra(EXTRA_EXTERNAL_FILES_DIR), "external files");
+            gameObbDir = requireDir(launchIntent.getStringExtra(EXTRA_OBB_DIR), "obb");
+            ArrayList<String> splitApks = launchIntent.getStringArrayListExtra(EXTRA_SPLIT_APKS);
 
             writeStatus("launching", "Loading game resources...", 15);
             gameAssets = createGameAssets(baseApk, splitApks);
@@ -199,6 +212,30 @@ public class GameHostActivity extends MainActivity {
     }
 
     @Override
+    public File getCodeCacheDir() {
+        if (gameCacheDir == null) {
+            return super.getCodeCacheDir();
+        }
+        File dir = new File(gameCacheDir, "code_cache");
+        if (!dir.isDirectory()) {
+            dir.mkdirs();
+        }
+        return dir;
+    }
+
+    @Override
+    public File getNoBackupFilesDir() {
+        if (gameFilesDir == null) {
+            return super.getNoBackupFilesDir();
+        }
+        File dir = new File(gameFilesDir, "no_backup");
+        if (!dir.isDirectory()) {
+            dir.mkdirs();
+        }
+        return dir;
+    }
+
+    @Override
     public File getDatabasePath(String name) {
         if (gameDataDir == null) {
             return super.getDatabasePath(name);
@@ -281,7 +318,7 @@ public class GameHostActivity extends MainActivity {
         if (isVersionAtLeast(version, "1.27.0")
                 && !new File(libDir, "libMediaDecoders_Android.so").isFile()) {
             throw new IOException("Minecraft " + version
-                    + " requires libMediaDecoders_Android.so, which is not in the imported APK");
+                    + " needs launcher-bundled libMediaDecoders_Android.so, which is not present in this build");
         }
         if (isVersionAtLeast(version, "1.26.70")
                 && !new File(libDir, "libMallocRedirect.so").isFile()) {
@@ -289,19 +326,31 @@ public class GameHostActivity extends MainActivity {
                     + " requires libMallocRedirect.so, which is not in the imported APK");
         }
 
-        String[] dependencyOrder = new String[] {
-                "libc++_shared.so",
-                "libHttpClient.Android.so",
-                "libPlayFabMultiplayer.so",
-                "libmaesdk.so",
-                "libfmod.so",
-                "libMediaDecoders_Android.so",
-                "libMallocRedirect.so",
-        };
-        for (int i = 0; i < dependencyOrder.length; i++) {
-            File lib = new File(libDir, dependencyOrder[i]);
+        boolean needsHttpClient = requiresHttpClient(version);
+        if (needsHttpClient && !new File(libDir, "libHttpClient.Android.so").isFile()) {
+            throw new IOException("Minecraft " + version
+                    + " requires libHttpClient.Android.so, which is not in the imported APK");
+        }
+        boolean modernRuntime = isVersionAtLeast(version, "1.21.110");
+
+        ArrayList<String> loadOrder = new ArrayList<>();
+        loadOrder.add("libc++_shared.so");
+        if (needsHttpClient) {
+            loadOrder.add("libHttpClient.Android.so");
+        }
+        if (modernRuntime) {
+            loadOrder.add("libPlayFabMultiplayer.so");
+            loadOrder.add("libmaesdk.so");
+        }
+        loadOrder.add("libfmod.so");
+        loadOrder.add("libMediaDecoders_Android.so");
+        if (isVersionAtLeast(version, "1.26.70")) {
+            loadOrder.add("libMallocRedirect.so");
+        }
+        for (int i = 0; i < loadOrder.size(); i++) {
+            File lib = new File(libDir, loadOrder.get(i));
             if (lib.isFile() && lib.length() > 0) {
-                writeStatus("launching", "Loading " + lib.getName(), 25 + i * 6);
+                writeStatus("launching", "Loading " + lib.getName(), 25 + i * 5);
                 loadNativeLibrary(lib);
             }
         }
@@ -418,6 +467,13 @@ public class GameHostActivity extends MainActivity {
             message = message.substring(0, 1400) + "...";
         }
         return message;
+    }
+
+    private static boolean requiresHttpClient(String version) {
+        String target = version != null && version.toLowerCase().contains("beta")
+                ? "1.21.130.20"
+                : "1.21.130";
+        return isVersionAtLeast(version, target);
     }
 
     private static boolean isVersionAtLeast(String current, String minimum) {

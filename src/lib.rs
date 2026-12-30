@@ -1,7 +1,8 @@
 mod platform;
 mod store;
 
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use jni::JNIEnv;
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -126,10 +127,12 @@ fn start_status_polling(ui: slint::Weak<AppWindow>, status_file: PathBuf) {
             }
 
             if state_val == "error" {
-                let text = if message.is_empty() {
-                    "Minecraft failed to start".to_string()
-                } else {
+                let text = if !message.is_empty() {
                     message
+                } else if !status.is_empty() {
+                    status
+                } else {
+                    "Minecraft failed to start".to_string()
                 };
                 let _ = ui.upgrade_in_event_loop(move |ui| {
                     ui.set_launch_failed(true);
@@ -154,7 +157,6 @@ fn start_status_polling(ui: slint::Weak<AppWindow>, status_file: PathBuf) {
                     last_status = status.clone();
                 }
                 last_progress = progress;
-                let weak_screen = ui.clone();
                 let status_c = status.clone();
                 let _ = ui.upgrade_in_event_loop(move |ui| {
                     if ui.get_screen() != "launching" {
@@ -165,9 +167,19 @@ fn start_status_polling(ui: slint::Weak<AppWindow>, status_file: PathBuf) {
                     }
                     ui.set_progress(progress);
                 });
-                let _ = weak_screen;
             }
             std::thread::sleep(Duration::from_millis(150));
+        }
+        if POLL_GENERATION.load(Ordering::SeqCst) == generation {
+            let _ = ui.upgrade_in_event_loop(|ui| {
+                if ui.get_screen() == "launching" && !ui.get_launch_failed() {
+                    ui.set_launch_failed(true);
+                    ui.set_status_text(SharedString::from(
+                        "Minecraft did not start in time",
+                    ));
+                    ui.set_progress(0.0);
+                }
+            });
         }
     });
 }
@@ -181,9 +193,13 @@ pub fn handle_host_event(kind: i32, message: String) {
                 if let Some(st) = state() {
                     if let Ok(mut guard) = st.lock() {
                         guard.versions = store::load_versions(&guard.files_root);
-                        if let Some(first) = guard.versions.first() {
-                            guard.selected_id = first.id.clone();
-                            guard.selected_title = first.title.clone();
+                        if let Some((id, title)) = guard
+                            .versions
+                            .first()
+                            .map(|v| (v.id.clone(), v.title.clone()))
+                        {
+                            guard.selected_id = id;
+                            guard.selected_title = title;
                         }
                         apply_versions_to_ui(&ui, &guard.versions, &guard.selected_id);
                     }
@@ -224,17 +240,26 @@ pub fn handle_host_event(kind: i32, message: String) {
                     let mut show_error = false;
                     let mut err_text = String::new();
                     if let Some(props) = status {
-                        if props.get("state").map(|s| s.as_str()) == Some("error") {
+                        let state = props.get("state").map(|s| s.as_str()).unwrap_or("");
+                        if state == "error" {
                             show_error = true;
-                            err_text = props.get("message").cloned().unwrap_or_else(|| {
-                                "Minecraft failed to start".to_string()
-                            });
+                            err_text = props
+                                .get("message")
+                                .filter(|s| !s.is_empty())
+                                .or_else(|| props.get("status").filter(|s| !s.is_empty()))
+                                .cloned()
+                                .unwrap_or_else(|| "Minecraft failed to start".to_string());
+                        } else if state.is_empty() || state == "launching" {
+                            show_error = true;
+                            err_text = "Minecraft closed unexpectedly before it finished starting".to_string();
                         }
                     }
                     if show_error {
                         ui.set_launch_failed(true);
                         ui.set_status_text(SharedString::from(err_text.as_str()));
+                        ui.set_progress(0.0);
                     } else {
+                        ui.set_launch_failed(false);
                         refresh_versions(&ui, None);
                         ui.set_screen(SharedString::from("home"));
                         ui.set_message(SharedString::from("Minecraft closed"));
@@ -421,6 +446,7 @@ pub extern "system" fn java_native_on_host_event(
 
 #[cfg(target_os = "android")]
 #[no_mangle]
+#[allow(improper_ctypes_definitions)]
 pub extern "C" fn android_main(app: slint::android::AndroidApp) {
     if let Err(e) = platform::init(&app) {
         eprintln!("KS MCL platform init failed: {e}");

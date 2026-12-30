@@ -140,6 +140,24 @@ public class KsApplication extends Application {
     }
 
     @Override
+    public File getCodeCacheDir() {
+        GameEnvironment env = gameEnvironment;
+        if (env == null) {
+            return super.getCodeCacheDir();
+        }
+        return ensureDir(new File(env.cacheDir, "code_cache"));
+    }
+
+    @Override
+    public File getNoBackupFilesDir() {
+        GameEnvironment env = gameEnvironment;
+        if (env == null) {
+            return super.getNoBackupFilesDir();
+        }
+        return ensureDir(new File(env.filesDir, "no_backup"));
+    }
+
+    @Override
     public File getDatabasePath(String name) {
         GameEnvironment env = gameEnvironment;
         if (env == null) {

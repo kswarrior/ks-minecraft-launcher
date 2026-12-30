@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct VersionInfo {
     pub id: String,
     pub title: String,
