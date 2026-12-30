@@ -15,7 +15,7 @@ val keystoreProperties = Properties().apply {
 android {
     namespace = "com.ks.android.minecrft.launcher"
     compileSdk = 36
-    ndkVersion = "27.3.13750724"
+    ndkVersion = "30.0.16248370"
 
     defaultConfig {
         applicationId = "com.ks.android.minecrft.launcher"
@@ -108,7 +108,7 @@ val cargoBuild = tasks.register<Exec>("cargoBuild") {
 
 val copyRustLib = tasks.register<Copy>("copyRustLib") {
     dependsOn(cargoBuild)
-    val ndkVersionValue = "27.3.13750724"
+    val ndkVersionValue = "30.0.16248370"
     val sdkDir = System.getenv("ANDROID_HOME")
         ?: System.getenv("ANDROID_SDK_ROOT")
         ?: android.sdkDirectory.absolutePath
