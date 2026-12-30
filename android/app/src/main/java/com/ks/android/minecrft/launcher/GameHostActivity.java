@@ -97,6 +97,21 @@ public class GameHostActivity extends MainActivity {
         versionName = launchIntent != null && launchIntent.getStringExtra(EXTRA_VERSION_NAME) != null
                 ? launchIntent.getStringExtra(EXTRA_VERSION_NAME)
                 : "";
+        if (savedInstanceState != null) {
+            // Match LeviLauncher: never restore a second native Minecraft
+            // runtime on top of an existing one. Finish the recreated host.
+            Log.i(TAG, "Finishing restored GameHostActivity instance version=" + versionName);
+            try {
+                superEntered = true;
+                super.onCreate(null);
+                runtimeStarted = true;
+            } catch (Throwable error) {
+                Log.e(TAG, "Restored MainActivity.onCreate failed", error);
+            } finally {
+                finish();
+            }
+            return;
+        }
         Log.i(TAG, "GameHostActivity.onCreate version=" + versionName
                 + " process=" + android.app.Application.getProcessName());
         writeStatus("launching", "Preparing game files...", 5);
@@ -123,13 +138,6 @@ public class GameHostActivity extends MainActivity {
 
             writeStatus("launching", "Loading game resources...", 15);
             gameAssets = createGameAssets(baseApk, splitApks);
-            KsApplication.installGameEnvironment(
-                    gameAssets,
-                    gameFilesDir,
-                    gameDataDir,
-                    gameCacheDir,
-                    gameExternalDir,
-                    gameObbDir);
             installSecurityProvider();
             configureMinecraftFirebase();
 
@@ -232,8 +240,26 @@ public class GameHostActivity extends MainActivity {
                     writeStatus("error", "Minecraft closed before it finished starting", 0);
                 }
             }
-            KsApplication.clearGameEnvironment();
         }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        Log.i(TAG, "GameHostActivity.onNewIntent");
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        Log.i(TAG, "GameHostActivity.onResume");
+    }
+
+    @Override
+    protected void onPause() {
+        Log.i(TAG, "GameHostActivity.onPause");
+        super.onPause();
     }
 
     @Override
