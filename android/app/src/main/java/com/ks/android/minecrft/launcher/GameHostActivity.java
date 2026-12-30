@@ -61,6 +61,14 @@ public class GameHostActivity extends MainActivity {
     public void onCreate(Bundle savedInstanceState) {
         final Thread.UncaughtExceptionHandler previousHandler = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+            if (failed && error instanceof android.util.SuperNotCalledException) {
+                // Failure happened before MainActivity.onCreate ran. The
+                // specific error was already published to the launch status
+                // file; terminate quietly instead of showing a crash dialog.
+                Log.w(TAG, "Aborting game process after pre-super failure");
+                android.os.Process.killProcess(android.os.Process.myPid());
+                return;
+            }
             if (thread == android.os.Looper.getMainLooper().getThread()
                     && !failed && statusFile != null) {
                 writeStatus("error", "Minecraft crashed: " + safeMessage(error), 0);
