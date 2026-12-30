@@ -55,13 +55,18 @@ public final class NativeBridgeHelper {
                 return true;
             }
             try {
+                Context context = getAppContext();
+                Log.i(TAG, "Loading bundled libgxcore.so for " + context.getPackageName()
+                        + " pid=" + android.os.Process.myPid()
+                        + " uid=" + android.os.Process.myUid());
                 System.loadLibrary("gxcore");
                 gxcoreLoaded = true;
                 lastLoadError = "";
+                Log.i(TAG, "Loaded bundled libgxcore.so");
                 return true;
             } catch (Throwable error) {
                 lastLoadError = error.getClass().getSimpleName() + ": " + safeMessage(error);
-                Log.e(TAG, "Unable to load bundled libgxcore.so", error);
+                Log.e(TAG, "Unable to load bundled libgxcore.so: " + lastLoadError, error);
                 return false;
             }
         }
@@ -86,11 +91,13 @@ public final class NativeBridgeHelper {
             return false;
         }
         try {
+            Log.i(TAG, "Calling nativeBootstrapGxCore");
             nativeBootstrapGxCore();
+            Log.i(TAG, "nativeBootstrapGxCore completed");
             return true;
         } catch (Throwable error) {
             lastLoadError = error.getClass().getSimpleName() + ": " + safeMessage(error);
-            Log.e(TAG, "gxcore bootstrap failed", error);
+            Log.e(TAG, "gxcore bootstrap failed: " + lastLoadError, error);
             return false;
         }
     }
@@ -100,10 +107,15 @@ public final class NativeBridgeHelper {
             throw new UnsatisfiedLinkError(
                     "Failed to load gxcore for the Minecraft runtime: " + lastLoadError);
         }
+        Log.i(TAG, "Calling nativeLoadMinecraftRuntime path=" + libraryPath
+                + " telemetry=" + telemetryPath);
         String error = nativeLoadMinecraftRuntime(libraryPath, telemetryPath);
         if (error != null) {
+            lastLoadError = "nativeLoadMinecraftRuntime: " + error;
+            Log.e(TAG, "nativeLoadMinecraftRuntime failed: " + error);
             throw new UnsatisfiedLinkError(error);
         }
+        Log.i(TAG, "nativeLoadMinecraftRuntime completed");
     }
 
     public static SharedPreferences getPrefs(String name) {

@@ -15,7 +15,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * Derived from LeviLauncher-Android's NativeImageGuard (Apache-2.0).
  */
 public final class NativeImageGuard {
-    public static final String TOKEN = "img_v5";
+    // Bumped for KS MCL so libraries prepared by earlier bundled gxcore builds
+    // are scanned/rewritten again with the current validated runtime.
+    public static final String TOKEN = "img_v6";
     private static final ConcurrentHashMap<String, FileState> CLEAN_FILES = new ConcurrentHashMap<>();
 
     private NativeImageGuard() {

@@ -1,12 +1,15 @@
 package com.ks.android.minecrft.launcher;
 
+import android.content.Intent;
 import android.content.res.AssetManager;
+import android.content.res.Resources;
 import android.os.Bundle;
 import android.util.Log;
 
 import com.mojang.minecraftpe.MainActivity;
 import com.microsoft.xal.androidjava.XalInitTelemetry;
 
+import org.conscrypt.Conscrypt;
 import org.levimc.launcher.util.NativeBridgeHelper;
 import org.levimc.launcher.util.NativeImageGuard;
 
@@ -16,6 +19,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.security.Security;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -32,6 +36,10 @@ import java.util.Set;
  */
 public class GameHostActivity extends MainActivity {
     private static final String TAG = "KsGameHost";
+    private static final String DEFAULT_FIREBASE_APP_ID =
+            "1:486187589451:android:b2331110821fe2304bd2ce";
+    private static final String DEFAULT_FIREBASE_PROJECT_ID = "minecraft-bedrock-57580";
+    private static final String DEFAULT_FIREBASE_SENDER_ID = "486187589451";
 
     static final String EXTRA_VERSION_ID = "ks.version_id";
     static final String EXTRA_VERSION_NAME = "ks.version_name";
@@ -87,6 +95,8 @@ public class GameHostActivity extends MainActivity {
         versionName = launchIntent != null && launchIntent.getStringExtra(EXTRA_VERSION_NAME) != null
                 ? launchIntent.getStringExtra(EXTRA_VERSION_NAME)
                 : "";
+        Log.i(TAG, "GameHostActivity.onCreate version=" + versionName
+                + " process=" + android.app.Application.getProcessName());
         writeStatus("launching", "Preparing game files...", 5);
         try {
             if (launchIntent == null) {
@@ -118,20 +128,82 @@ public class GameHostActivity extends MainActivity {
                     gameCacheDir,
                     gameExternalDir,
                     gameObbDir);
+            installSecurityProvider();
+            configureMinecraftFirebase();
 
             loadMinecraftLibraries(new File(libDirPath), versionName);
 
             writeStatus("launching", "Starting Minecraft...", 78);
+            Log.i(TAG, "Calling MainActivity.onCreate");
             superEntered = true;
             super.onCreate(savedInstanceState);
             superCreated = true;
             runtimeStarted = true;
+            Log.i(TAG, "MainActivity.onCreate returned; Minecraft runtime started");
             writeStatus("running", "Minecraft is running", 100);
         } catch (Throwable error) {
             failed = true;
             Log.e(TAG, "Failed to start Minecraft", error);
             writeStatus("error", describeFailure(error, versionName), 0);
             finish();
+        }
+    }
+
+    private void installSecurityProvider() {
+        try {
+            Security.insertProviderAt(Conscrypt.newProvider(), 1);
+            Log.i(TAG, "Installed Conscrypt security provider");
+        } catch (Throwable error) {
+            Log.w(TAG, "Conscrypt provider setup failed", error);
+        }
+    }
+
+    private void configureMinecraftFirebase() {
+        Intent intent = getIntent();
+        if (intent == null) {
+            return;
+        }
+        try {
+            Resources gameResources = new Resources(
+                    gameAssets,
+                    getResources().getDisplayMetrics(),
+                    getResources().getConfiguration());
+            String appId = gameStringResource(gameResources, "google_app_id");
+            if (appId.isEmpty()) {
+                appId = DEFAULT_FIREBASE_APP_ID;
+            }
+            String apiKey = gameStringResource(gameResources, "google_api_key");
+            if (apiKey.isEmpty()) {
+                apiKey = gameStringResource(gameResources, "google_crash_reporting_api_key");
+            }
+            String projectId = gameStringResource(gameResources, "project_id");
+            if (projectId.isEmpty()) {
+                projectId = DEFAULT_FIREBASE_PROJECT_ID;
+            }
+            String senderId = gameStringResource(gameResources, "gcm_defaultSenderId");
+            if (senderId.isEmpty()) {
+                senderId = DEFAULT_FIREBASE_SENDER_ID;
+            }
+            intent.putExtra("MINECRAFT_FIREBASE_APP_ID", appId);
+            intent.putExtra("MINECRAFT_FIREBASE_API_KEY", apiKey);
+            intent.putExtra("MINECRAFT_FIREBASE_PROJECT_ID", projectId);
+            intent.putExtra("MINECRAFT_FIREBASE_SENDER_ID", senderId);
+            Log.i(TAG, "Configured Minecraft Firebase extras");
+        } catch (Throwable error) {
+            Log.w(TAG, "Unable to configure Minecraft Firebase extras", error);
+        }
+    }
+
+    private static String gameStringResource(Resources resources, String name) {
+        try {
+            int id = resources.getIdentifier(name, "string", KsHost.MC_PACKAGE_NAME);
+            if (id == 0) {
+                return "";
+            }
+            String value = resources.getString(id);
+            return value == null ? "" : value.trim();
+        } catch (Throwable error) {
+            return "";
         }
     }
 
@@ -275,6 +347,11 @@ public class GameHostActivity extends MainActivity {
         return getFilesDir().getAbsolutePath();
     }
 
+    @Override
+    public String getExternalStoragePath() {
+        return getExternalFilesDir(null).getAbsolutePath();
+    }
+
     private static File requireDir(String path, String label) throws IOException {
         if (path == null || path.isEmpty()) {
             throw new IOException("Missing " + label + " directory");
@@ -344,6 +421,7 @@ public class GameHostActivity extends MainActivity {
                 loadPlayFab);
 
         writeStatus("launching", "Preparing native libraries...", 20);
+        Log.i(TAG, "Preparing imported native libraries in " + libDir.getAbsolutePath());
         prepareImportedLibraries(libDir);
 
         final String providerVersion = version;
@@ -362,9 +440,11 @@ public class GameHostActivity extends MainActivity {
             telemetryPath = NativeRuntimeSupport.bundledTelemetryPath(
                     getApplicationContext(), version);
             writeStatus("launching", "Linking Minecraft runtime...", 25);
+            Log.i(TAG, "Loading Minecraft runtime graph from " + minecraft.getAbsolutePath());
             try {
                 NativeBridgeHelper.loadMinecraftRuntime(
                         minecraft.getAbsolutePath(), telemetryPath);
+                Log.i(TAG, "Minecraft runtime graph loaded");
             } catch (Throwable error) {
                 throw new IOException("Failed to load the Minecraft runtime: "
                         + describe(error), error);
@@ -382,6 +462,7 @@ public class GameHostActivity extends MainActivity {
 
         if (initializeBundledSdk) {
             writeStatus("launching", "Loading " + NativeRuntimeSupport.PLAYFAB, 31);
+            Log.i(TAG, "Loading bundled " + NativeRuntimeSupport.PLAYFAB);
             loadBundledLibrary("PlayFabMultiplayer", NativeRuntimeSupport.PLAYFAB);
             if (hasTelemetry) {
                 if (telemetryPath == null) {
@@ -389,6 +470,7 @@ public class GameHostActivity extends MainActivity {
                             getApplicationContext(), NativeRuntimeSupport.MAE_SDK);
                 }
                 writeStatus("launching", "Loading " + NativeRuntimeSupport.MAE_SDK, 33);
+                Log.i(TAG, "Loading bundled " + NativeRuntimeSupport.MAE_SDK);
                 loadAbsoluteLibrary(new File(telemetryPath), NativeRuntimeSupport.MAE_SDK);
             }
         }
@@ -436,6 +518,7 @@ public class GameHostActivity extends MainActivity {
                 index++;
                 int progress = 34 + (40 * (index - 1) / Math.max(total, 1));
                 writeStatus("launching", "Loading " + name + "...", progress);
+                Log.i(TAG, "Loading runtime library " + name + " (" + index + "/" + total + ")");
                 loadRuntimeLibrary(libDir, name, usesBundledMedia, hasTelemetry);
             }
         } else {
@@ -588,7 +671,9 @@ public class GameHostActivity extends MainActivity {
     private void loadAbsoluteLibrary(File lib, String name) throws IOException {
         try {
             ensureReadOnly(lib);
+            Log.i(TAG, "System.load " + lib.getAbsolutePath());
             System.load(lib.getAbsolutePath());
+            Log.i(TAG, "Loaded " + name);
         } catch (IOException error) {
             throw error;
         } catch (Throwable error) {
@@ -599,7 +684,9 @@ public class GameHostActivity extends MainActivity {
 
     private void loadBundledLibrary(String simpleName, String fileName) throws IOException {
         try {
+            Log.i(TAG, "System.loadLibrary " + simpleName);
             System.loadLibrary(simpleName);
+            Log.i(TAG, "Loaded " + fileName);
         } catch (Throwable error) {
             throw new IOException("loadLibrary failed: " + fileName + " ("
                     + safeMessage(error) + ")", error);
@@ -613,12 +700,15 @@ public class GameHostActivity extends MainActivity {
     }
 
     private void bootstrapGxCoreLibrary() throws IOException {
+        writeStatus("launching", "Initializing libgxcore.so...", 74);
+        Log.i(TAG, "Bootstrapping bundled libgxcore.so");
         try {
             if (!NativeBridgeHelper.bootstrapGxCore()) {
                 String detail = NativeBridgeHelper.getLastLoadError();
                 throw new IOException("Failed to bootstrap libgxcore.so"
                         + (detail == null || detail.isEmpty() ? "" : ": " + detail));
             }
+            Log.i(TAG, "Bootstrapped bundled libgxcore.so");
         } catch (IOException error) {
             throw error;
         } catch (Throwable error) {
