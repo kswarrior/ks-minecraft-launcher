@@ -108,7 +108,18 @@ val cargoBuild = tasks.register<Exec>("cargoBuild") {
 
 val copyRustLib = tasks.register<Copy>("copyRustLib") {
     dependsOn(cargoBuild)
+    val ndkVersionValue = "27.3.13750724"
+    val sdkDir = System.getenv("ANDROID_HOME")
+        ?: System.getenv("ANDROID_SDK_ROOT")
+        ?: android.sdkDirectory.absolutePath
+    val ndkLibCxxShared = File(
+        sdkDir,
+        "ndk/$ndkVersionValue/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so",
+    )
     from(repoRoot.resolve("target/aarch64-linux-android/release/libks_mcl.so"))
+    from(ndkLibCxxShared) {
+        onlyIf { ndkLibCxxShared.isFile }
+    }
     into(layout.buildDirectory.dir("generated/jniLibs/arm64-v8a"))
 }
 
