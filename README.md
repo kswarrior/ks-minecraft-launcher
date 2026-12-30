@@ -6,13 +6,13 @@ Slint. It provides three simple black-and-white screens:
 1. **Loading** - brief startup screen.
 2. **Home** - import a Minecraft APK, import the installed Minecraft app,
    select/delete an imported version, and launch it.
-3. **Launching** - shows real progress reported by the isolated game process,
+3. **Launching** - shows real progress reported by the game host activity,
    or the actual failure message with a Back button.
 
-Minecraft runs inside the KS MCL app process (`:game`) through KS MCL's
-host activity; it is not launched through an external Minecraft Intent.
-Each imported version gets its own copied APK(s), extracted `arm64-v8a`
-native libraries, and isolated game storage directories.
+Minecraft runs inside the KS MCL app process through KS MCL's host activity;
+it is not launched through an external Minecraft Intent. Each imported
+version gets its own copied APK(s), extracted `arm64-v8a` native libraries,
+and isolated game storage directories.
 
 ## Package
 
@@ -31,12 +31,13 @@ native libraries, and isolated game storage directories.
 - `android/app/` - Android application host:
   - `KsNativeActivity` hosts the Rust/Slint `NativeActivity`.
   - `KsHost` handles APK picker, import, installed-app import, extraction,
-    and game process launch.
-  - `GameHostActivity` runs in the `:game` process, redirects storage and
-    assets to the selected version, prepares the Minecraft native image and
-    runtime libraries, and starts the vendored `MainActivity`.
+    and game launch.
+  - `GameHostActivity` redirects storage and assets to the selected version,
+    prepares the Minecraft native image and runtime libraries, and starts the
+    vendored `MainActivity` in the main app process (matching LeviLauncher, so
+    Minecraft's Xbox/browser helper activities share the loaded native runtime).
   - `KsApplication` redirects `Context` storage and `AssetManager` lookups
-    while the game process is active.
+    while the game host activity is active.
   - `org.levimc.launcher.util.NativeBridgeHelper` and `NativeImageGuard`,
     plus `GxCoreLibraryBundle` and `NativeRuntimeSupport`, implement the
     bundled runtime bridge, ELF image preparation, and appended-library
@@ -47,6 +48,8 @@ native libraries, and isolated game storage directories.
   native runtime libraries (`libgxcore.so`, `libPlayFabMultiplayer.so`,
   `libHttpClient.Android.so`, and `libdiscord_partner_sdk.so`). See
   `NOTICE` for provenance and modification details.
+- `tools/patch_gxcore.py` - reproducible patch script for the KS MCL
+  modification applied to the bundled `libgxcore.so`.
 
 ## Building
 
@@ -95,7 +98,7 @@ cargo check --target aarch64-linux-android
    or choose **Use Installed Minecraft** to copy the installed Minecraft
    app (including split APKs).
 3. Select the imported version and choose **Launch Selected**.
-4. KS MCL starts the `:game` process and shows real launch progress. Any
+4. KS MCL starts the game host activity and shows real launch progress. Any
    missing/incompatible library or startup failure is shown on the
    Launching screen.
 
@@ -112,7 +115,10 @@ the bundled patched `libgxcore.so`.
 - Minecraft 1.21.110+ uses the bundled-library load order.
 - Minecraft 1.26.70+ links the Minecraft dependency graph through
   `libgxcore.so` before loading the bundled PlayFab/telemetry runtime, and
-  does not load `libc++_shared.so` separately.
+  does not load `libc++_shared.so` separately. The bundled `libgxcore.so`
+  retains LeviLauncher's full JNI initialization/validation routine with only
+  its three launcher-package identity branches NOP-patched (see `NOTICE` and
+  `tools/patch_gxcore.py`).
 - Minecraft 1.27+ uses the bundled `libMediaDecoders_Android.so` and omits
   the legacy telemetry SDK.
 - KS MCL does not include LeviLauncher's native preloader/mod loader, mod

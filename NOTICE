@@ -31,10 +31,14 @@ Third-party components
     - libPlayFabMultiplayer.so
     - libHttpClient.Android.so
     - libdiscord_partner_sdk.so
-    - libgxcore.so (LeviLauncher-Android commit b2be0e4), modified so its
-      package validation accepts the KS MCL application ID. Its appended
-      runtime archive containing libmaesdk.so and
-      libMediaDecoders_Android.so is preserved intact.
+    - libgxcore.so (LeviLauncher-Android commit b2be0e4), modified by
+      tools/patch_gxcore.py so its package validation accepts the KS MCL
+      application ID. Only three 4-byte launcher-identity branch instructions
+      are replaced with AArch64 NOPs (file offsets 0x1a36d4, 0x1a63cc, and
+      0x1a6574; virtual addresses 0x1a76d4, 0x1aa3cc, and 0x1aa574). The full
+      upstream initialization/validation routine, including its application
+      UID check, is preserved. Its appended runtime archive containing
+      libmaesdk.so and libMediaDecoders_Android.so is preserved intact.
   These libraries remain subject to the Apache License 2.0 and any
   third-party terms that apply to the embedded PlayFab, Xbox HTTP client,
   Discord Social SDK, Microsoft telemetry, and media-decoder components.

@@ -251,7 +251,12 @@ pub fn handle_host_event(kind: i32, message: String) {
                                 .unwrap_or_else(|| "Minecraft failed to start".to_string());
                         } else if state.is_empty() || state == "launching" {
                             show_error = true;
-                            err_text = "Minecraft closed unexpectedly before it finished starting".to_string();
+                            err_text = match props.get("status").filter(|s| !s.is_empty()) {
+                                Some(stage) => format!(
+                                    "Minecraft closed unexpectedly while: {stage}"
+                                ),
+                                None => "Minecraft closed unexpectedly before it finished starting".to_string(),
+                            };
                         }
                     }
                     if show_error {
