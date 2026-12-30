@@ -33,12 +33,20 @@ native libraries, and isolated game storage directories.
   - `KsHost` handles APK picker, import, installed-app import, extraction,
     and game process launch.
   - `GameHostActivity` runs in the `:game` process, redirects storage and
-    assets to the selected version, loads the Minecraft native libraries,
-    and starts the vendored `MainActivity`.
+    assets to the selected version, prepares the Minecraft native image and
+    runtime libraries, and starts the vendored `MainActivity`.
   - `KsApplication` redirects `Context` storage and `AssetManager` lookups
     while the game process is active.
+  - `org.levimc.launcher.util.NativeBridgeHelper` and `NativeImageGuard`,
+    plus `GxCoreLibraryBundle` and `NativeRuntimeSupport`, implement the
+    bundled runtime bridge, ELF image preparation, and appended-library
+    extraction used by Minecraft 1.26.70+.
 - `android/minecraft-compat/` - vendored Java compatibility layer derived
   from LeviLauncher-Android (Apache-2.0).
+- `android/app/src/main/jniLibs/arm64-v8a/` - bundled LeviLauncher-derived
+  native runtime libraries (`libgxcore.so`, `libPlayFabMultiplayer.so`,
+  `libHttpClient.Android.so`, and `libdiscord_partner_sdk.so`). See
+  `NOTICE` for provenance and modification details.
 
 ## Building
 
@@ -94,20 +102,28 @@ cargo check --target aarch64-linux-android
 ## Support boundary
 
 KS MCL loads the `arm64-v8a` libraries extracted from the imported
-Minecraft APK(s) directly and redirects the game's assets and storage to
-the imported version. It does not ship or link LeviLauncher's closed-source
-`libgxcore.so` / Discord runtime. Consequently:
+Minecraft APK(s) and redirects the game's assets and storage to the
+imported version. Imported native libraries are prepared through the
+bundled LeviLauncher-derived runtime, and `libmaesdk.so` /
+`libMediaDecoders_Android.so` are extracted from the appended archive inside
+the bundled patched `libgxcore.so`.
 
-- Older Minecraft versions whose native dependencies are all contained in
-  the imported APK are the primary supported target.
-- Minecraft versions that require launcher-bundled native components not
-  present in the APK (for example `libMediaDecoders_Android.so` bundled in
-  `libgxcore.so` for 1.27+, or the custom 1.26.70+ runtime bootstrap) fail
-  with a clear launch error instead of pretending to launch.
+- Minecraft versions up to 1.21.110 use the classic loaded-library path.
+- Minecraft 1.21.110+ uses the bundled-library load order.
+- Minecraft 1.26.70+ links the Minecraft dependency graph through
+  `libgxcore.so` before loading the bundled PlayFab/telemetry runtime, and
+  does not load `libc++_shared.so` separately.
+- Minecraft 1.27+ uses the bundled `libMediaDecoders_Android.so` and omits
+  the legacy telemetry SDK.
+- KS MCL does not include LeviLauncher's native preloader/mod loader, mod
+  management, Discord Rich Presence UI, content browser, or launcher-managed
+  Microsoft account integration. Only vanilla launching of a legally owned
+  imported APK is provided.
 - This repository does not contain a Minecraft APK or an ARM Android
   device, so actual in-game rendering could not be executed in the local
   build environment used for this revision. Build, signing, manifest,
-  native library, and Rust unit checks were performed locally.
+  native library, ELF image preparation compatibility, and Rust unit checks
+  were performed locally.
 
 ## Legal
 

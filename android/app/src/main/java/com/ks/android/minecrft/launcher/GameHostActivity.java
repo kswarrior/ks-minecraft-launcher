@@ -21,8 +21,6 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Per-version game process activity.
@@ -34,7 +32,6 @@ import java.util.regex.Pattern;
  */
 public class GameHostActivity extends MainActivity {
     private static final String TAG = "KsGameHost";
-    private static final Pattern VERSION_NUMBER = Pattern.compile("\\d+(?:\\.\\d+)*");
 
     static final String EXTRA_VERSION_ID = "ks.version_id";
     static final String EXTRA_VERSION_NAME = "ks.version_name";
@@ -458,7 +455,6 @@ public class GameHostActivity extends MainActivity {
                 writeStatus("launching", "Loading " + NativeRuntimeSupport.MALLOC_REDIRECT, 52);
                 loadCacheLibrary(libDir, NativeRuntimeSupport.MALLOC_REDIRECT);
             }
-            preloadAuxiliaryLibraries(libDir);
             writeStatus("launching", "Loading " + NativeRuntimeSupport.MINECRAFTPE, 68);
             loadCacheLibrary(libDir, NativeRuntimeSupport.MINECRAFTPE);
             writeStatus("launching", "Starting native runtime...", 73);
@@ -630,82 +626,6 @@ public class GameHostActivity extends MainActivity {
         }
     }
 
-    private void preloadAuxiliaryLibraries(File libDir) {
-        File[] extraLibs = libDir.listFiles();
-        if (extraLibs == null) {
-            return;
-        }
-        Set<String> skip = new HashSet<>();
-        skip.add(NativeRuntimeSupport.CPP_SHARED);
-        skip.add(NativeRuntimeSupport.FMOD);
-        skip.add(NativeRuntimeSupport.MEDIA_DECODER);
-        skip.add(NativeRuntimeSupport.MALLOC_REDIRECT);
-        skip.add(NativeRuntimeSupport.MINECRAFTPE);
-        skip.add(NativeRuntimeSupport.HTTP_CLIENT);
-        skip.addAll(NativeRuntimeSupport.BUNDLED_LIBRARIES);
-        ArrayList<File> pending = new ArrayList<>();
-        Arrays.sort(extraLibs, (a, b) -> a.getName().compareTo(b.getName()));
-        for (File lib : extraLibs) {
-            String name = lib.getName();
-            if (lib.isFile() && name.endsWith(".so") && !skip.contains(name)) {
-                pending.add(lib);
-            }
-        }
-        if (!pending.isEmpty()) {
-            writeStatus("launching", "Loading game dependencies...", 58);
-            loadLibrariesWithRetry(pending);
-        }
-    }
-
-    /**
-     * Loads native libraries in dependency order. A library whose DT_NEEDED
-     * entry refers to another library from the same directory is retried on
-     * the next pass after that dependency has been loaded.
-     */
-    private void loadLibrariesWithRetry(ArrayList<File> libraries) {
-        ArrayList<File> pending = new ArrayList<>(libraries);
-        while (!pending.isEmpty()) {
-            boolean progressed = false;
-            ArrayList<File> deferred = new ArrayList<>();
-            for (File lib : pending) {
-                try {
-                    loadNativeLibrary(lib);
-                    progressed = true;
-                } catch (IOException error) {
-                    if (isMissingDependency(error)) {
-                        deferred.add(lib);
-                    } else {
-                        Log.w(TAG, "Skipping unloadable auxiliary library " + lib.getName()
-                                + ": " + safeMessage(error));
-                    }
-                }
-            }
-            if (!progressed) {
-                for (File lib : deferred) {
-                    Log.w(TAG, "Deferred library still missing a dependency: " + lib.getName());
-                }
-                break;
-            }
-            pending = deferred;
-        }
-    }
-
-    private static boolean isMissingDependency(Throwable error) {
-        String message = safeMessage(error).toLowerCase();
-        return message.contains("library \"") && message.contains("not found");
-    }
-
-    private static void loadNativeLibrary(File lib) throws IOException {
-        try {
-            ensureReadOnly(lib);
-            System.load(lib.getAbsolutePath());
-        } catch (UnsatisfiedLinkError error) {
-            throw new IOException("loadLibrary failed: " + lib.getName() + " (" + safeMessage(error) + ")", error);
-        } catch (SecurityException error) {
-            throw new IOException("loadLibrary denied: " + lib.getName() + " (" + safeMessage(error) + ")", error);
-        }
-    }
-
     private static void ensureReadOnly(File lib) throws IOException {
         if (!lib.isFile() || lib.length() == 0) {
             throw new IOException("Native library is missing or empty: " + lib.getName());
@@ -805,51 +725,4 @@ public class GameHostActivity extends MainActivity {
         return message;
     }
 
-    private static boolean requiresHttpClient(String version) {
-        String target = version != null && version.toLowerCase().contains("beta")
-                ? "1.21.130.20"
-                : "1.21.130";
-        return isVersionAtLeast(version, target);
-    }
-
-    private static boolean isVersionAtLeast(String current, String minimum) {
-        int[] left = versionComponents(current);
-        int[] right = versionComponents(minimum);
-        if (left.length == 0 || right.length == 0) {
-            return false;
-        }
-        int count = Math.max(left.length, right.length);
-        for (int i = 0; i < count; i++) {
-            int a = i < left.length ? left[i] : 0;
-            int b = i < right.length ? right[i] : 0;
-            if (a != b) {
-                return a > b;
-            }
-        }
-        return true;
-    }
-
-    private static int[] versionComponents(String value) {
-        if (value == null) {
-            return new int[0];
-        }
-        Matcher match = VERSION_NUMBER.matcher(value);
-        if (!match.find()) {
-            return new int[0];
-        }
-        String[] parts = match.group().split("\\.");
-        try {
-            int prefix = Integer.parseInt(parts[0]) >= 26 ? 1 : 0;
-            int[] result = new int[parts.length + prefix];
-            if (prefix != 0) {
-                result[0] = 1;
-            }
-            for (int i = 0; i < parts.length; i++) {
-                result[i + prefix] = Integer.parseInt(parts[i]);
-            }
-            return result;
-        } catch (NumberFormatException ignored) {
-            return new int[0];
-        }
-    }
 }

@@ -20,6 +20,27 @@ Third-party components
   Minecraft Java/native integration surface. Their original copyright and
   license notices remain applicable.
 
+- LeviLauncher-Android native runtime integration and binaries:
+  The runtime preparation flow, Java bridges
+  (org.levimc.launcher.util.NativeBridgeHelper and
+  org.levimc.launcher.util.NativeImageGuard), and appended-library extractor
+  are derived from LeviLauncher-Android (Apache License 2.0).
+  The following arm64-v8a binaries under
+  android/app/src/main/jniLibs/arm64-v8a/ are redistributed from
+  LeviLauncher-Android:
+    - libPlayFabMultiplayer.so
+    - libHttpClient.Android.so
+    - libdiscord_partner_sdk.so
+    - libgxcore.so (LeviLauncher-Android commit b2be0e4), modified so its
+      package validation accepts the KS MCL application ID. Its appended
+      runtime archive containing libmaesdk.so and
+      libMediaDecoders_Android.so is preserved intact.
+  These libraries remain subject to the Apache License 2.0 and any
+  third-party terms that apply to the embedded PlayFab, Xbox HTTP client,
+  Discord Social SDK, Microsoft telemetry, and media-decoder components.
+  The corresponding LeviLauncher-Android project and license are available
+  at https://github.com/levimc/LeviLauncher-Android.
+
 - Slint (https://slint.dev/):
   Used for the Rust user interface. Slint is available under the
   GPL-3.0-only, Slint Royalty-free 2.0, or Slint Software 3.0 licenses.
