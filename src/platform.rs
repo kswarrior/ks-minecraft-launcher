@@ -24,7 +24,7 @@ pub fn init(app: &slint::android::AndroidApp) -> Result<(), String> {
             .attach_current_thread()
             .map_err(|e| format!("JNI attach failed: {e}"))?;
         let activity_ref = env
-            .new_global_ref(activity)
+            .new_global_ref(&activity)
             .map_err(|e| format!("Activity global ref failed: {e}"))?;
         let loader = env
             .call_method(
