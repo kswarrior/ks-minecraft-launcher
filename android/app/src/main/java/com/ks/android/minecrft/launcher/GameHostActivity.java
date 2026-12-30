@@ -355,16 +355,77 @@ public class GameHostActivity extends MainActivity {
         if (isVersionAtLeast(version, "1.26.70")) {
             loadOrder.add("libMallocRedirect.so");
         }
-        for (int i = 0; i < loadOrder.size(); i++) {
-            File lib = new File(libDir, loadOrder.get(i));
-            if (lib.isFile() && lib.length() > 0) {
-                writeStatus("launching", "Loading " + lib.getName(), 25 + i * 5);
-                loadNativeLibrary(lib);
+        // PairIP core is a dependency of newer PlayFab/native libraries and is
+        // supplied inside the official APK.
+        loadOrder.add("libpairipcore.so");
+
+        ArrayList<File> pending = new ArrayList<>();
+        Set<String> queued = new LinkedHashSet<>();
+        for (String name : loadOrder) {
+            File lib = new File(libDir, name);
+            if (lib.isFile() && lib.length() > 0 && queued.add(name)) {
+                pending.add(lib);
             }
         }
+        // Also preload any other native libraries provided by the imported
+        // APK so newly added DT_NEEDED dependencies are found before
+        // libminecraftpe.so is loaded.
+        File[] extraLibs = libDir.listFiles();
+        if (extraLibs != null) {
+            java.util.Arrays.sort(extraLibs, (a, b) -> a.getName().compareTo(b.getName()));
+            for (File lib : extraLibs) {
+                String name = lib.getName();
+                if (lib.isFile() && name.endsWith(".so") && !name.equals("libminecraftpe.so")
+                        && queued.add(name)) {
+                    pending.add(lib);
+                }
+            }
+        }
+
+        writeStatus("launching", "Loading game libraries...", 25);
+        loadLibrariesWithRetry(pending);
+
         writeStatus("launching", "Loading libminecraftpe.so", 70);
         loadNativeLibrary(minecraft);
         writeStatus("launching", "Minecraft libraries loaded", 74);
+    }
+
+    /**
+     * Loads native libraries in dependency order. A library whose DT_NEEDED
+     * entry refers to another library from the same directory is retried on
+     * the next pass after that dependency has been loaded.
+     */
+    private void loadLibrariesWithRetry(ArrayList<File> libraries) {
+        ArrayList<File> pending = new ArrayList<>(libraries);
+        while (!pending.isEmpty()) {
+            boolean progressed = false;
+            ArrayList<File> deferred = new ArrayList<>();
+            for (File lib : pending) {
+                try {
+                    loadNativeLibrary(lib);
+                    progressed = true;
+                } catch (IOException error) {
+                    if (isMissingDependency(error)) {
+                        deferred.add(lib);
+                    } else {
+                        Log.w(TAG, "Skipping unloadable auxiliary library " + lib.getName()
+                                + ": " + safeMessage(error));
+                    }
+                }
+            }
+            if (!progressed) {
+                for (File lib : deferred) {
+                    Log.w(TAG, "Deferred library still missing a dependency: " + lib.getName());
+                }
+                break;
+            }
+            pending = deferred;
+        }
+    }
+
+    private static boolean isMissingDependency(Throwable error) {
+        String message = safeMessage(error).toLowerCase();
+        return message.contains("library \"") && message.contains("not found");
     }
 
     private static void loadNativeLibrary(File lib) throws IOException {
