@@ -179,24 +179,24 @@ export component AppWindow inherits Window {
     if root.screen == "launching" : Rectangle {
         background: black;
         VerticalLayout {
-            padding: 48px;
+            padding: 16px;
             alignment: center;
-            spacing: 20px;
+            spacing: 8px;
             Text {
                 text: "Launching Minecraft";
                 color: white;
-                font-size: 36px;
+                font-size: 26px;
                 font-weight: 700;
                 horizontal-alignment: center;
             }
             Text {
                 text: root.selected-title;
                 color: #cccccc;
-                font-size: 22px;
+                font-size: 16px;
                 horizontal-alignment: center;
             }
             Rectangle {
-                height: 22px;
+                height: 14px;
                 width: 70%;
                 background: black;
                 border-width: 1px;
@@ -209,16 +209,26 @@ export component AppWindow inherits Window {
                     background: white;
                 }
             }
-            Text {
-                text: root.status-text;
-                color: white;
-                font-size: 18px;
-                horizontal-alignment: center;
-                wrap: word-wrap;
+            Rectangle {
+                width: 92%;
+                height: root.launch-failed ? 150px : 60px;
+                clip: true;
+                background: black;
+                Text {
+                    text: root.status-text;
+                    color: white;
+                    font-size: 13px;
+                    width: 100%;
+                    height: 100%;
+                    horizontal-alignment: center;
+                    vertical-alignment: top;
+                    wrap: word-wrap;
+                }
             }
             if root.launch-failed : FlatButton {
                 label: "Back";
-                width: 240px;
+                width: 220px;
+                height: 44px;
                 clicked => { root.back-requested(); }
             }
         }
