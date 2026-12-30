@@ -7,9 +7,12 @@ import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -35,6 +38,39 @@ final class NativeRuntimeSupport {
 
     static boolean isBundledLibrary(String fileName) {
         return BUNDLED_LIBRARIES.contains(fileName);
+    }
+
+    /**
+     * Libraries that must be extracted from the Minecraft APK for this version.
+     * Mirrors LeviLauncher's extractedRequiredLibraries(); for >=1.27 the media
+     * decoder is supplied by the bundled gxcore runtime instead.
+     */
+    static List<String> extractedRequiredLibraries(String version) {
+        ArrayList<String> libraries = new ArrayList<>();
+        libraries.add(CPP_SHARED);
+        libraries.add(FMOD);
+        if (!usesBundledMediaDecoder(version)) {
+            libraries.add(MEDIA_DECODER);
+        }
+        if (needsMallocRedirect(version)) {
+            libraries.add(MALLOC_REDIRECT);
+        }
+        libraries.add(MINECRAFTPE);
+        return libraries;
+    }
+
+    static Set<String> extractableLibraries(String version) {
+        LinkedHashSet<String> libraries = new LinkedHashSet<>(extractedRequiredLibraries(version));
+        libraries.add(HTTP_CLIENT);
+        return libraries;
+    }
+
+    static List<String> cacheRequiredLibraries(String version) {
+        ArrayList<String> libraries = new ArrayList<>(extractedRequiredLibraries(version));
+        if (requiresHttpClient(version)) {
+            libraries.add(HTTP_CLIENT);
+        }
+        return libraries;
     }
 
     static boolean requiresHttpClient(String version) {

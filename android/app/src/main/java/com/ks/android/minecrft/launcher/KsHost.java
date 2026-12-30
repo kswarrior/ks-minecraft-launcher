@@ -318,6 +318,7 @@ public final class KsHost {
         List<File> apks = new ArrayList<>();
         apks.add(baseApk);
         apks.addAll(splits);
+        Set<String> extractable = NativeRuntimeSupport.extractableLibraries(versionName);
         Set<String> extracted = new LinkedHashSet<>();
         for (File apk : apks) {
             if (!apk.isFile()) {
@@ -343,8 +344,12 @@ public final class KsHost {
                             || fileName.equals("..")) {
                         continue;
                     }
-                    if (NativeRuntimeSupport.isBundledLibrary(fileName)) {
-                        // KS MCL supplies these runtime libraries itself.
+                    // Only extract libraries the selected Minecraft version
+                    // actually needs, matching LeviLauncher's package
+                    // manager. Bundled runtime libraries are supplied by
+                    // KS MCL and unrelated APK libraries (for example
+                    // integrity helpers) are intentionally ignored.
+                    if (!extractable.contains(fileName)) {
                         continue;
                     }
                     if (!extracted.add(fileName)) {
@@ -381,9 +386,23 @@ public final class KsHost {
                 }
             }
         }
-        File minecraftLib = new File(libDir, NativeRuntimeSupport.MINECRAFTPE);
-        if (!minecraftLib.isFile() || minecraftLib.length() == 0) {
-            throw new IOException("APK does not contain arm64-v8a libminecraftpe.so");
+        List<String> missing = new ArrayList<>();
+        for (String name : NativeRuntimeSupport.cacheRequiredLibraries(versionName)) {
+            File lib = new File(libDir, name);
+            if (!lib.isFile() || lib.length() == 0) {
+                missing.add(name);
+            }
+        }
+        if (!missing.isEmpty()) {
+            StringBuilder names = new StringBuilder();
+            for (String name : missing) {
+                if (names.length() > 0) {
+                    names.append(", ");
+                }
+                names.append(name);
+            }
+            throw new IOException("Minecraft " + versionName
+                    + " is missing arm64-v8a libraries: " + names);
         }
         int libCount = 0;
         File[] libFiles = libDir.listFiles();
