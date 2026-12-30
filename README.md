@@ -45,7 +45,7 @@ native libraries, and isolated game storage directories.
 Requirements:
 
 - Android SDK with platform 36 and build-tools 36
-- Android NDK `27.3.13750724`
+- Android NDK `30.0.16248370`
 - CMake `3.31.5`
 - Rust with the `aarch64-linux-android` target
 - JDK 17 or 21 (JDK 25 is not supported by the Gradle/Kotlin version used
