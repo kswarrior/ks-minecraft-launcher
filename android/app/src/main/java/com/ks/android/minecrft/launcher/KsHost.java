@@ -9,6 +9,8 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.util.Log;
 
+import org.levimc.launcher.util.NativeImageGuard;
+
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.File;
@@ -341,27 +343,45 @@ public final class KsHost {
                             || fileName.equals("..")) {
                         continue;
                     }
+                    if (NativeRuntimeSupport.isBundledLibrary(fileName)) {
+                        // KS MCL supplies these runtime libraries itself.
+                        continue;
+                    }
                     if (!extracted.add(fileName)) {
                         continue;
                     }
                     File destination = new File(libDir, fileName);
-                    long expected = entry.getSize();
-                    try (InputStream input = new BufferedInputStream(zip.getInputStream(entry));
-                         OutputStream output = new BufferedOutputStream(
-                                 new FileOutputStream(destination), 256 * 1024)) {
-                        long copied = copyStream(input, output);
-                        if (expected >= 0 && copied != expected) {
-                            throw new IOException("Incomplete native library: " + fileName
-                                    + " (" + copied + "/" + expected + " bytes)");
-                        }
+                    File staged = new File(libDir, fileName + ".tmp");
+                    if (staged.exists() && !staged.delete()) {
+                        throw new IOException("Could not replace temporary native library: " + fileName);
                     }
-                    if (destination.length() == 0) {
-                        throw new IOException("Native library is empty: " + fileName);
+                    long expected = entry.getSize();
+                    try {
+                        try (InputStream input = new BufferedInputStream(zip.getInputStream(entry));
+                             OutputStream output = new BufferedOutputStream(
+                                     new FileOutputStream(staged), 256 * 1024)) {
+                            long copied = copyStream(input, output);
+                            if (expected >= 0 && copied != expected) {
+                                throw new IOException("Incomplete native library: " + fileName
+                                        + " (" + copied + "/" + expected + " bytes)");
+                            }
+                        }
+                        if (staged.length() == 0) {
+                            throw new IOException("Native library is empty: " + fileName);
+                        }
+                        NativeImageGuard.publishStagedImage(staged, destination);
+                    } catch (IOException error) {
+                        throw new IOException("Failed to prepare " + fileName + ": " + describe(error),
+                                error);
+                    } finally {
+                        if (staged.exists()) {
+                            staged.delete();
+                        }
                     }
                 }
             }
         }
-        File minecraftLib = new File(libDir, "libminecraftpe.so");
+        File minecraftLib = new File(libDir, NativeRuntimeSupport.MINECRAFTPE);
         if (!minecraftLib.isFile() || minecraftLib.length() == 0) {
             throw new IOException("APK does not contain arm64-v8a libminecraftpe.so");
         }

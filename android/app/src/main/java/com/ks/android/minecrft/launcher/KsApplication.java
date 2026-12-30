@@ -14,6 +14,8 @@ import java.io.File;
  * imported version's isolated storage and the game APK's assets.
  */
 public class KsApplication extends Application {
+    private static volatile KsApplication appContext;
+
     private static final class GameEnvironment {
         final AssetManager assets;
         final File filesDir;
@@ -39,6 +41,16 @@ public class KsApplication extends Application {
     }
 
     private static volatile GameEnvironment gameEnvironment;
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        appContext = this;
+    }
+
+    public static KsApplication getAppContext() {
+        return appContext;
+    }
 
     static void installGameEnvironment(
             AssetManager assets,
