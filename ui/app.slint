@@ -749,12 +749,8 @@ export component AppWindow inherits Window {
                     width: 180px;
                     vertical-stretch: 1;
                     background: transparent;
-                    backdrop-blur: root.card-blur * 1px;
-                    border-width: 1px;
-                    border-color: #666666;
-                    border-radius: 5px;
                     VerticalLayout {
-                        padding: 10px;
+                        padding: 0;
                         spacing: 8px;
                         HorizontalLayout {
                             height: 44px;
@@ -764,8 +760,7 @@ export component AppWindow inherits Window {
                                 height: 44px;
                                 border-radius: 5px;
                                 background: transparent;
-                                border-width: 1px;
-                                border-color: root.theme-color;
+                                border-width: 0;
                                 Image {
                                     x: (parent.width - self.width) / 2;
                                     y: (parent.height - self.height) / 2;
@@ -808,13 +803,14 @@ export component AppWindow inherits Window {
                     }
                 }
                 Rectangle {
+                    width: 1px;
+                    vertical-stretch: 1;
+                    background: #ffffff33;
+                }
+                Rectangle {
                     horizontal-stretch: 1;
                     vertical-stretch: 1;
                     background: transparent;
-                    backdrop-blur: root.card-blur * 1px;
-                    border-width: 1px;
-                    border-color: #666666;
-                    border-radius: 5px;
                     clip: true;
                     Flickable {
                         width: 100%;
@@ -822,7 +818,7 @@ export component AppWindow inherits Window {
                         content-width: self.width;
                         VerticalLayout {
                             width: 100%;
-                            padding: 16px;
+                            padding: 0;
                             spacing: 10px;
                             Text {
                                 text: "Theme";
