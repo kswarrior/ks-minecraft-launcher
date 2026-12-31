@@ -14,6 +14,7 @@ export struct AccountItem {
 
 component FlatButton inherits Rectangle {
     in property <string> label;
+    in property <length> label-size: 18px;
     in property <bool> enabled: true;
     in property <color> accent-color: white;
     callback clicked();
@@ -25,7 +26,7 @@ component FlatButton inherits Rectangle {
     Text {
         text: root.label;
         color: root.enabled ? black : #888888;
-        font-size: 18px;
+        font-size: root.label-size;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -546,189 +547,186 @@ export component AppWindow inherits Window {
             padding: 12px;
             spacing: 10px;
             HorizontalLayout {
-                height: 44px;
-                spacing: 10px;
-                Rectangle {
-                    width: 44px;
-                    height: 44px;
-                    border-radius: 5px;
-                    background: transparent;
-                    border-width: 0;
-                    Image {
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        width: 22px;
-                        height: 22px;
-                        source: @image-url("back.svg");
-                        colorize: root.theme-color;
-                    }
-                    back-ta := TouchArea {
-                        clicked => {
-                            root.add-menu-open = false;
-                            root.back-requested();
-                        }
-                    }
-                }
-                if root.message != "" : Text {
-                    text: root.message;
-                    color: #cccccc;
-                    font-size: 14px;
-                    vertical-alignment: center;
-                    horizontal-alignment: left;
-                    overflow: elide;
-                }
-                Rectangle {
-                    horizontal-stretch: 1;
-                    background: transparent;
-                }
-                Rectangle {
-                    width: 110px;
-                    height: 44px;
-                    border-radius: 5px;
-                    background: !root.busy ? (add-ta.pressed ? #bbbbbb : (add-ta.has-hover ? #e0e0e0 : root.theme-color)) : #333333;
-                    border-width: 1px;
-                    border-color: !root.busy ? root.theme-color : #666666;
-                    Image {
-                        x: 14px;
-                        y: (parent.height - self.height) / 2;
-                        width: 20px;
-                        height: 20px;
-                        source: @image-url("plus.svg");
-                    }
-                    Text {
-                        x: 42px;
-                        y: 0;
-                        width: parent.width - 52px;
-                        height: parent.height;
-                        text: "Add";
-                        color: root.busy ? #888888 : black;
-                        font-size: 18px;
-                        vertical-alignment: center;
-                        horizontal-alignment: left;
-                    }
-                    add-ta := TouchArea {
-                        enabled: !root.busy;
-                        clicked => { root.add-menu-open = !root.add-menu-open; }
-                    }
-                }
-            }
-            Rectangle {
                 vertical-stretch: 1;
-                width: 100%;
-                background: transparent;
-                border-width: 0;
-                clip: true;
-                Flickable {
-                    width: 100%;
-                    height: 100%;
-                    content-width: self.width;
+                spacing: 12px;
+
+                // Left navigation column
+                Rectangle {
+                    width: 190px;
+                    vertical-stretch: 1;
+                    background: transparent;
                     VerticalLayout {
-                        width: 100%;
-                        padding: 4px;
-                        spacing: 6px;
-                        GridLayout {
-                            width: 100%;
-                            spacing: 6px;
-                            for item[idx] in root.versions : Rectangle {
+                        padding: 0;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            height: 44px;
+                            spacing: 8px;
+                            Rectangle {
+                                width: 44px;
                                 height: 44px;
-                                col: Math.mod(idx, 2);
-                                row: Math.floor(idx / 2);
-                                horizontal-stretch: 1;
-                                border-radius: 0;
+                                border-radius: 5px;
                                 background: transparent;
-                                backdrop-blur: root.card-blur * 1px;
                                 border-width: 0;
-                                if idx == root.selected-index : Rectangle {
-                                    x: 0;
-                                    y: 0;
-                                    width: 3px;
-                                    height: 100%;
-                                    border-radius: 0;
-                                    background: root.theme-color;
-                                }
                                 Image {
-                                    x: 10px;
-                                    y: 11px;
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
                                     width: 22px;
                                     height: 22px;
-                                    source: @image-url("minecraft_logo.png");
-                                    image-fit: contain;
+                                    source: @image-url("back.svg");
+                                    colorize: root.theme-color;
                                 }
-                                Text {
-                                    x: 38px;
-                                    y: 4px;
-                                    width: parent.width - 48px;
-                                    text: item.title;
-                                    color: white;
-                                    font-size: 15px;
-                                    font-weight: 600;
-                                    overflow: elide;
-                                }
-                                Text {
-                                    x: 38px;
-                                    y: 24px;
-                                    width: parent.width - 48px;
-                                    text: item.subtitle;
-                                    color: #bbbbbb;
-                                    font-size: 11px;
-                                    overflow: elide;
-                                }
-                                TouchArea {
-                                    x: 0;
-                                    y: 0;
-                                    width: 100%;
-                                    height: 100%;
-                                    clicked => { root.version-selected(idx); }
+                                back-ta := TouchArea {
+                                    clicked => { root.back-requested(); }
                                 }
                             }
-                            // Keep the second column reserved when the last row
-                            // has only one card, so a lone card stays half-width
-                            // instead of stretching across the whole row.
-                            if Math.mod(root.versions.length, 2) == 1 : Rectangle {
-                                height: 44px;
-                                col: 1;
-                                row: Math.floor(root.versions.length / 2);
-                                horizontal-stretch: 1;
-                                background: transparent;
+                            Text {
+                                text: "Versions";
+                                color: #bbbbbb;
+                                font-size: 12px;
+                                font-weight: 600;
+                                horizontal-alignment: left;
+                                vertical-alignment: center;
                             }
+                        }
+                        Rectangle {
+                            vertical-stretch: 1;
+                            background: transparent;
+                        }
+                        FlatButton {
+                            label: "Import APK";
+                            label-size: 14px;
+                            width: 100%;
+                            height: 42px;
+                            enabled: !root.busy;
+                            accent-color: root.theme-color;
+                            clicked => { root.import-requested(); }
+                        }
+                        FlatButton {
+                            label: "Use Installed Minecraft";
+                            label-size: 13px;
+                            width: 100%;
+                            height: 42px;
+                            enabled: !root.busy && root.installed-available;
+                            accent-color: root.theme-color;
+                            clicked => { root.import-installed-requested(); }
                         }
                     }
                 }
-                if root.versions.length == 0 : Text {
-                    text: "No Minecraft versions yet.\nImport an APK or use installed Minecraft.";
-                    color: #bbbbbb;
-                    font-size: 18px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                    wrap: word-wrap;
+
+                // Vertical divider
+                Rectangle {
+                    width: 1px;
+                    vertical-stretch: 1;
+                    background: #ffffff33;
                 }
-            }
-        }
-        if root.add-menu-open : VerticalLayout {
-            x: root.width - self.width - 18px;
-            y: 72px;
-            width: 230px;
-            spacing: 8px;
-            FlatButton {
-                width: 100%;
-                height: 44px;
-                label: "Import APK";
-                enabled: !root.busy;
-                accent-color: root.theme-color;
-                clicked => {
-                    root.add-menu-open = false;
-                    root.import-requested();
-                }
-            }
-            FlatButton {
-                width: 100%;
-                height: 44px;
-                label: "Use Installed Minecraft";
-                enabled: !root.busy && root.installed-available;
-                accent-color: root.theme-color;
-                clicked => {
-                    root.add-menu-open = false;
-                    root.import-installed-requested();
+
+                // Right content column
+                Rectangle {
+                    horizontal-stretch: 1;
+                    vertical-stretch: 1;
+                    background: transparent;
+                    clip: true;
+                    VerticalLayout {
+                        width: 100%;
+                        spacing: 6px;
+                        if root.message != "" : Text {
+                            text: root.message;
+                            color: #cccccc;
+                            font-size: 13px;
+                            horizontal-alignment: left;
+                            overflow: elide;
+                        }
+                        Rectangle {
+                            vertical-stretch: 1;
+                            width: 100%;
+                            background: transparent;
+                            clip: true;
+                            Flickable {
+                                width: 100%;
+                                height: 100%;
+                                content-width: self.width;
+                                VerticalLayout {
+                                    width: 100%;
+                                    padding: 4px;
+                                    spacing: 6px;
+                                    GridLayout {
+                                        width: 100%;
+                                        spacing: 6px;
+                                        for item[idx] in root.versions : Rectangle {
+                                            height: 44px;
+                                            col: Math.mod(idx, 2);
+                                            row: Math.floor(idx / 2);
+                                            horizontal-stretch: 1;
+                                            border-radius: 0;
+                                            background: transparent;
+                                            backdrop-blur: root.card-blur * 1px;
+                                            border-width: 0;
+                                            if idx == root.selected-index : Rectangle {
+                                                x: 0;
+                                                y: 0;
+                                                width: 3px;
+                                                height: 100%;
+                                                border-radius: 0;
+                                                background: root.theme-color;
+                                            }
+                                            Image {
+                                                x: 10px;
+                                                y: 11px;
+                                                width: 22px;
+                                                height: 22px;
+                                                source: @image-url("minecraft_logo.png");
+                                                image-fit: contain;
+                                            }
+                                            Text {
+                                                x: 38px;
+                                                y: 4px;
+                                                width: parent.width - 48px;
+                                                text: item.title;
+                                                color: white;
+                                                font-size: 15px;
+                                                font-weight: 600;
+                                                overflow: elide;
+                                            }
+                                            Text {
+                                                x: 38px;
+                                                y: 24px;
+                                                width: parent.width - 48px;
+                                                text: item.subtitle;
+                                                color: #bbbbbb;
+                                                font-size: 11px;
+                                                overflow: elide;
+                                            }
+                                            TouchArea {
+                                                x: 0;
+                                                y: 0;
+                                                width: 100%;
+                                                height: 100%;
+                                                clicked => { root.version-selected(idx); }
+                                            }
+                                        }
+                                        // Keep the second column reserved when the last row
+                                        // has only one card, so a lone card stays half-width
+                                        // instead of stretching across the whole row.
+                                        if Math.mod(root.versions.length, 2) == 1 : Rectangle {
+                                            height: 44px;
+                                            col: 1;
+                                            row: Math.floor(root.versions.length / 2);
+                                            horizontal-stretch: 1;
+                                            background: transparent;
+                                        }
+                                    }
+                                }
+                            }
+                            if root.versions.length == 0 : Text {
+                                text: "No Minecraft versions yet.\nImport an APK or use installed Minecraft.";
+                                color: #bbbbbb;
+                                font-size: 18px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
                 }
             }
         }
