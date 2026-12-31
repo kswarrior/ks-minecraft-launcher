@@ -131,6 +131,31 @@ component MinecraftPlayer inherits Rectangle {
     }
 }
 
+component EmoteButton inherits Rectangle {
+    in property <image> icon;
+    in property <bool> selected: false;
+    in property <color> accent-color: white;
+    callback clicked();
+
+    border-radius: 6px;
+    background: ta.pressed ? #ffffff26 : (root.selected ? #ffffff1f : (ta.has-hover ? #ffffff18 : #ffffff0d));
+    border-width: 1px;
+    border-color: root.selected ? root.accent-color : (ta.has-hover ? root.accent-color : #ffffff33);
+
+    Image {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 30px;
+        height: 30px;
+        source: root.icon;
+        colorize: root.selected ? root.accent-color : white;
+        image-fit: contain;
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
 component SkinCard inherits Rectangle {
     in property <image> preview;
     in property <bool> selected: false;
@@ -344,6 +369,7 @@ export component AppWindow inherits Window {
     in-out property <string> skin-status: "";
     in-out property <bool> add-menu-open: false;
     in-out property <int> settings-tab: 0;
+    in-out property <int> selected-emote: 0;
     in-out property <int> player-skin: 0;
     in-out property <int> player-frame: 0;
     in-out property <int> player-emote-frame: -1;
@@ -377,6 +403,7 @@ export component AppWindow inherits Window {
     }
     changed theme-index => { root.save-theme-settings(); }
     changed player-skin => { root.save-theme-settings(); }
+    changed selected-emote => { root.save-theme-settings(); }
 
     background: black;
 
@@ -1747,68 +1774,75 @@ export component AppWindow inherits Window {
                     }
                 }
                 Rectangle {
-                    horizontal-stretch: 1;
+                    width: 100%;
                     vertical-stretch: 1;
-                    border-radius: 6px;
-                    background: hi-emote-ta.pressed ? #ffffff26 : (hi-emote-ta.has-hover ? #ffffff18 : #ffffff0d);
-                    border-width: 1px;
-                    border-color: hi-emote-ta.has-hover ? root.theme-color : #ffffff33;
-                    Text {
-                        text: "Hi";
-                        color: white;
-                        font-size: 17px;
-                        font-weight: 600;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    hi-emote-ta := TouchArea {
-                        clicked => {
-                            root.emote-menu-open = false;
-                            root.emote-selected(0);
-                        }
-                    }
-                }
-                Rectangle {
-                    horizontal-stretch: 1;
-                    vertical-stretch: 1;
-                    border-radius: 6px;
-                    background: clap-emote-ta.pressed ? #ffffff26 : (clap-emote-ta.has-hover ? #ffffff18 : #ffffff0d);
-                    border-width: 1px;
-                    border-color: clap-emote-ta.has-hover ? root.theme-color : #ffffff33;
-                    Text {
-                        text: "Clapping";
-                        color: white;
-                        font-size: 17px;
-                        font-weight: 600;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    clap-emote-ta := TouchArea {
-                        clicked => {
-                            root.emote-menu-open = false;
-                            root.emote-selected(1);
-                        }
-                    }
-                }
-                Rectangle {
-                    horizontal-stretch: 1;
-                    vertical-stretch: 1;
-                    border-radius: 6px;
-                    background: run-emote-ta.pressed ? #ffffff26 : (run-emote-ta.has-hover ? #ffffff18 : #ffffff0d);
-                    border-width: 1px;
-                    border-color: run-emote-ta.has-hover ? root.theme-color : #ffffff33;
-                    Text {
-                        text: "Running";
-                        color: white;
-                        font-size: 17px;
-                        font-weight: 600;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    run-emote-ta := TouchArea {
-                        clicked => {
-                            root.emote-menu-open = false;
-                            root.emote-selected(2);
+                    background: transparent;
+                    VerticalLayout {
+                        alignment: center;
+                        HorizontalLayout {
+                            width: 100%;
+                            height: 68px;
+                            spacing: 7px;
+                            EmoteButton {
+                                horizontal-stretch: 1;
+                                height: 100%;
+                                icon: @image-url("emote_stand.svg");
+                                selected: root.selected-emote == 0;
+                                accent-color: root.theme-color;
+                                clicked => {
+                                    root.selected-emote = 0;
+                                    root.emote-menu-open = false;
+                                    root.emote-selected(0);
+                                }
+                            }
+                            EmoteButton {
+                                horizontal-stretch: 1;
+                                height: 100%;
+                                icon: @image-url("emote_walk.svg");
+                                selected: root.selected-emote == 1;
+                                accent-color: root.theme-color;
+                                clicked => {
+                                    root.selected-emote = 1;
+                                    root.emote-menu-open = false;
+                                    root.emote-selected(1);
+                                }
+                            }
+                            EmoteButton {
+                                horizontal-stretch: 1;
+                                height: 100%;
+                                icon: @image-url("emote_hi.svg");
+                                selected: root.selected-emote == 2;
+                                accent-color: root.theme-color;
+                                clicked => {
+                                    root.selected-emote = 2;
+                                    root.emote-menu-open = false;
+                                    root.emote-selected(2);
+                                }
+                            }
+                            EmoteButton {
+                                horizontal-stretch: 1;
+                                height: 100%;
+                                icon: @image-url("emote_clap.svg");
+                                selected: root.selected-emote == 3;
+                                accent-color: root.theme-color;
+                                clicked => {
+                                    root.selected-emote = 3;
+                                    root.emote-menu-open = false;
+                                    root.emote-selected(3);
+                                }
+                            }
+                            EmoteButton {
+                                horizontal-stretch: 1;
+                                height: 100%;
+                                icon: @image-url("emote_run.svg");
+                                selected: root.selected-emote == 4;
+                                accent-color: root.theme-color;
+                                clicked => {
+                                    root.selected-emote = 4;
+                                    root.emote-menu-open = false;
+                                    root.emote-selected(4);
+                                }
+                            }
                         }
                     }
                 }
