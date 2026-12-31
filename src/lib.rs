@@ -653,6 +653,7 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
         ui.on_settings_requested(move || {
             let Some(ui) = weak.upgrade() else { return };
             ui.set_accounts_open(false);
+            ui.set_settings_tab(0);
             ui.set_screen(SharedString::from("settings"));
         });
     }
