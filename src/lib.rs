@@ -2,7 +2,7 @@ mod platform;
 mod store;
 
 use jni::JNIEnv;
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -145,10 +145,42 @@ fn apply_versions_to_ui(ui: &AppWindow, versions: &[store::VersionInfo], selecte
     }
 }
 
+fn account_avatar(id: &str, name: &str) -> (String, Color) {
+    const PALETTE: [(u8, u8, u8); 8] = [
+        (0, 168, 107),
+        (0, 122, 255),
+        (175, 82, 222),
+        (255, 149, 0),
+        (255, 59, 48),
+        (0, 199, 190),
+        (88, 86, 214),
+        (255, 45, 85),
+    ];
+
+    let mut initials = String::new();
+    for ch in name.chars().filter(|c| c.is_alphanumeric()) {
+        initials.extend(ch.to_uppercase());
+        if initials.chars().count() >= 2 {
+            break;
+        }
+    }
+
+    let seed = if id.is_empty() { name } else { id };
+    let mut hash: u32 = 2166136261;
+    for byte in seed.bytes() {
+        hash ^= byte as u32;
+        hash = hash.wrapping_mul(16777619);
+    }
+    let (red, green, blue) = PALETTE[(hash as usize) % PALETTE.len()];
+    (initials, Color::from_rgb_u8(red, green, blue))
+}
+
 fn refresh_accounts(ui: &AppWindow) {
     let json = platform::host_list_accounts_json().unwrap_or_else(|_| "[]".to_string());
     let parsed: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap_or_default();
     let mut active_name = String::new();
+    let mut active_initials = String::new();
+    let mut active_color = Color::from_rgb_u8(0, 122, 255);
     let items: Vec<AccountItem> = parsed
         .iter()
         .map(|value| {
@@ -166,12 +198,17 @@ fn refresh_accounts(ui: &AppWindow) {
                 .get("active")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
+            let (initials, avatar_color) = account_avatar(&id, &name);
             if active {
                 active_name = name.clone();
+                active_initials = initials.clone();
+                active_color = avatar_color;
             }
             AccountItem {
                 id: SharedString::from(id.as_str()),
                 name: SharedString::from(name.as_str()),
+                initials: SharedString::from(initials.as_str()),
+                avatar_color,
                 active,
             }
         })
@@ -179,6 +216,8 @@ fn refresh_accounts(ui: &AppWindow) {
     let model = std::rc::Rc::new(VecModel::from(items));
     ui.set_accounts(ModelRc::from(model));
     ui.set_active_account_name(SharedString::from(active_name.as_str()));
+    ui.set_active_account_initials(SharedString::from(active_initials.as_str()));
+    ui.set_active_account_color(active_color);
 }
 
 fn refresh_versions(ui: &AppWindow, preferred_selected: Option<&str>) {
