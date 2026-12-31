@@ -105,14 +105,34 @@ export component AppWindow inherits Window {
     if root.screen == "loading" : Rectangle {
         background: transparent;
         VerticalLayout {
-            alignment: center;
-            spacing: 18px;
-            Text {
-                text: "KS MCL";
-                color: root.theme-color;
-                font-size: 52px;
-                font-weight: 700;
-                horizontal-alignment: center;
+            padding: 24px;
+            spacing: 0;
+            HorizontalLayout {
+                VerticalLayout {
+                    spacing: 2px;
+                    Text {
+                        text: "KS MCL";
+                        color: root.theme-color;
+                        font-size: 52px;
+                        font-weight: 700;
+                        horizontal-alignment: left;
+                    }
+                    Text {
+                        text: "KS Warrior";
+                        color: #bbbbbb;
+                        font-size: 14px;
+                        font-weight: 600;
+                        horizontal-alignment: left;
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: transparent;
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                background: transparent;
             }
             Text {
                 text: "Loading...";
