@@ -248,6 +248,86 @@ fn refresh_versions(ui: &AppWindow, preferred_selected: Option<&str>) {
     apply_versions_to_ui(ui, &guard.versions, &guard.selected_id);
 }
 
+fn parse_pack_items(json: &str) -> Vec<PackItem> {
+    let parsed: Vec<serde_json::Value> = serde_json::from_str(json).unwrap_or_default();
+    let mut items: Vec<PackItem> = parsed
+        .iter()
+        .map(|value| {
+            let id = value
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let name = value
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Pack")
+                .to_string();
+            let version = value
+                .get("version")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let description = value
+                .get("description")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let icon_path = value
+                .get("icon")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let loaded_icon = if !icon_path.is_empty() {
+                slint::Image::load_from_path(Path::new(icon_path)).ok()
+            } else {
+                None
+            };
+            let has_icon = loaded_icon.is_some();
+            PackItem {
+                id: SharedString::from(id.as_str()),
+                name: SharedString::from(name.as_str()),
+                version: SharedString::from(version.as_str()),
+                description: SharedString::from(description.as_str()),
+                has_icon,
+                icon: loaded_icon.unwrap_or_default(),
+            }
+        })
+        .collect();
+    items.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.version.cmp(&b.version))
+    });
+    items
+}
+
+fn refresh_packs(ui: &AppWindow) {
+    let Some(st) = state() else { return };
+    let version_id = match st.lock() {
+        Ok(guard) => guard.selected_id.clone(),
+        Err(_) => return,
+    };
+    if version_id.is_empty() {
+        let empty = std::rc::Rc::new(VecModel::<PackItem>::from(Vec::<PackItem>::new()));
+        ui.set_resource_packs(ModelRc::from(empty.clone()));
+        ui.set_behavior_packs(ModelRc::from(empty));
+        return;
+    }
+    let resource_json = platform::host_list_packs_json(&version_id, "resource")
+        .unwrap_or_else(|_| "[]".to_string());
+    let behavior_json = platform::host_list_packs_json(&version_id, "behavior")
+        .unwrap_or_else(|_| "[]".to_string());
+    let resource_items = parse_pack_items(&resource_json);
+    let behavior_items = parse_pack_items(&behavior_json);
+    ui.set_resource_packs(ModelRc::from(std::rc::Rc::new(VecModel::from(
+        resource_items,
+    ))));
+    ui.set_behavior_packs(ModelRc::from(std::rc::Rc::new(VecModel::from(
+        behavior_items,
+    ))));
+}
+
 fn stop_polling() {
     POLL_GENERATION.fetch_add(1, Ordering::SeqCst);
 }
@@ -423,6 +503,35 @@ pub fn handle_host_event(kind: i32, message: String) {
                 ui.set_import_status(SharedString::from(status.as_str()));
             });
         }
+        12 => {
+            // Pack import status: "state|message"
+            let (state_part, detail) = message
+                .split_once('|')
+                .map(|(s, m)| (s.to_string(), m.to_string()))
+                .unwrap_or((message.clone(), String::new()));
+            let _ = ui_weak.upgrade_in_event_loop(move |ui| {
+                match state_part.as_str() {
+                    "busy" => {
+                        ui.set_pack_importing(true);
+                        ui.set_pack_status(SharedString::from(detail.as_str()));
+                    }
+                    "cancel" => {
+                        ui.set_pack_importing(false);
+                        ui.set_pack_status(SharedString::default());
+                    }
+                    "done" => {
+                        ui.set_pack_importing(false);
+                        ui.set_pack_status(SharedString::from(detail.as_str()));
+                        refresh_packs(&ui);
+                    }
+                    "error" => {
+                        ui.set_pack_importing(false);
+                        ui.set_pack_status(SharedString::from(detail.as_str()));
+                    }
+                    _ => {}
+                }
+            });
+        }
         3 => {
             // Info / progress message
             let _ = ui_weak.upgrade_in_event_loop(move |ui| {
@@ -438,6 +547,7 @@ pub fn handle_host_event(kind: i32, message: String) {
             let _ = ui_weak.upgrade_in_event_loop(move |ui| {
                 ui.set_installed_available(installed);
                 refresh_accounts(&ui);
+                refresh_packs(&ui);
                 if ui.get_screen() == "launching" {
                     let mut show_error = false;
                     let mut err_text = String::new();
@@ -877,6 +987,9 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
             let Some(ui) = weak.upgrade() else { return };
             ui.set_accounts_open(false);
             ui.set_library_tab(0);
+            ui.set_pack_status(SharedString::default());
+            ui.set_pack_importing(false);
+            refresh_packs(&ui);
             ui.set_screen(SharedString::from("library"));
         });
     }
@@ -891,6 +1004,29 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
                 if let Some(root) = current_files_root() {
                     save_theme_settings(&ui, &root);
                 }
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_import_pack_requested(move |kind| {
+            let Some(ui) = weak.upgrade() else { return };
+            let version_id = state()
+                .and_then(|st| match st.lock() {
+                    Ok(guard) => Some(guard.selected_id.clone()),
+                    Err(_) => None,
+                })
+                .unwrap_or_default();
+            if version_id.is_empty() {
+                ui.set_pack_status(SharedString::from("Select a Minecraft version first"));
+                return;
+            }
+            let kind_name = if kind == 1 { "behavior" } else { "resource" };
+            ui.set_pack_importing(true);
+            ui.set_pack_status(SharedString::from("Choose a pack file..."));
+            if let Err(error) = platform::host_open_pack_picker(&version_id, kind_name) {
+                ui.set_pack_importing(false);
+                ui.set_pack_status(SharedString::from(format!("Pack import failed: {error}").as_str()));
             }
         });
     }

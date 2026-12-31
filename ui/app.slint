@@ -14,6 +14,15 @@ export struct AccountItem {
     avatar-color: color,
 }
 
+export struct PackItem {
+    id: string,
+    name: string,
+    version: string,
+    description: string,
+    has-icon: bool,
+    icon: image,
+}
+
 component FlatButton inherits Rectangle {
     in property <string> label;
     in property <length> label-size: 18px;
@@ -357,6 +366,11 @@ export component AppWindow inherits Window {
     in-out property <float> import-progress: 0.0;
     in-out property <string> import-status: "";
     in-out property <bool> import-background: false;
+    in-out property <[PackItem]> resource-packs: [];
+    in-out property <[PackItem]> behavior-packs: [];
+    in-out property <bool> pack-importing: false;
+    in-out property <string> pack-status: "";
+    property <[PackItem]> visible-packs: root.library-tab == 0 ? root.resource-packs : root.behavior-packs;
     in-out property <bool> launch-failed: false;
     in-out property <bool> installed-available: false;
     in-out property <color> theme-color: #006400;
@@ -403,6 +417,7 @@ export component AppWindow inherits Window {
     callback import-installed-requested();
     callback import-cancel-requested();
     callback import-background-toggle();
+    callback import-pack-requested(int);
     callback launch-requested();
     callback delete-requested();
     callback back-requested();
@@ -1631,11 +1646,148 @@ export component AppWindow inherits Window {
                         width: 100%;
                         height: 100%;
                         spacing: 10px;
-                        Text {
-                            text: root.library-tabs[root.library-tab];
-                            color: white;
-                            font-size: 22px;
-                            font-weight: 600;
+                        HorizontalLayout {
+                            height: 36px;
+                            spacing: 10px;
+                            Text {
+                                text: root.library-tabs[root.library-tab];
+                                color: white;
+                                font-size: 22px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                horizontal-alignment: left;
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                background: transparent;
+                            }
+                            if root.library-tab == 0 || root.library-tab == 1 : FlatButton {
+                                label: root.pack-importing ? "Importing..." : "Import Pack";
+                                label-size: 13px;
+                                width: 128px;
+                                height: 34px;
+                                radius: root.button-radius * 1px;
+                                enabled: !root.pack-importing;
+                                accent-color: root.theme-color;
+                                clicked => { root.import-pack-requested(root.library-tab == 1 ? 1 : 0); }
+                            }
+                        }
+                        if (root.library-tab == 0 || root.library-tab == 1) && root.pack-status != "" : Text {
+                            width: 100%;
+                            text: root.pack-status;
+                            color: #cccccc;
+                            font-size: 13px;
+                            horizontal-alignment: left;
+                            overflow: elide;
+                        }
+                        Rectangle {
+                            width: 100%;
+                            vertical-stretch: 1;
+                            background: transparent;
+                            clip: true;
+                            if root.library-tab == 0 || root.library-tab == 1 : Flickable {
+                                width: 100%;
+                                height: 100%;
+                                content-width: self.width;
+                                VerticalLayout {
+                                    width: 100%;
+                                    padding: 4px;
+                                    spacing: 6px;
+                                    GridLayout {
+                                        width: 100%;
+                                        spacing: 8px;
+                                        for item[idx] in root.visible-packs : Rectangle {
+                                            height: 76px;
+                                            col: Math.mod(idx, 2);
+                                            row: Math.floor(idx / 2);
+                                            horizontal-stretch: 1;
+                                            border-radius: root.card-radius * 1px;
+                                            background: #00000080;
+                                            border-width: 1px;
+                                            border-color: #ffffff26;
+                                            Rectangle {
+                                                x: 10px;
+                                                y: 10px;
+                                                width: 56px;
+                                                height: 56px;
+                                                border-radius: 6px;
+                                                background: #ffffff12;
+                                                clip: true;
+                                                if item.has-icon : Image {
+                                                    x: 4px;
+                                                    y: 4px;
+                                                    width: parent.width - 8px;
+                                                    height: parent.height - 8px;
+                                                    source: item.icon;
+                                                    image-fit: contain;
+                                                }
+                                                if !item.has-icon && root.library-tab == 0 : Image {
+                                                    x: 10px;
+                                                    y: 10px;
+                                                    width: parent.width - 20px;
+                                                    height: parent.height - 20px;
+                                                    source: @image-url("resource_pack.svg");
+                                                    image-fit: contain;
+                                                }
+                                                if !item.has-icon && root.library-tab == 1 : Image {
+                                                    x: 10px;
+                                                    y: 10px;
+                                                    width: parent.width - 20px;
+                                                    height: parent.height - 20px;
+                                                    source: @image-url("behavior_pack.svg");
+                                                    image-fit: contain;
+                                                }
+                                            }
+                                            Text {
+                                                x: 76px;
+                                                y: 9px;
+                                                width: parent.width - 86px;
+                                                text: item.name;
+                                                color: white;
+                                                font-size: 15px;
+                                                font-weight: 600;
+                                                overflow: elide;
+                                            }
+                                            Text {
+                                                x: 76px;
+                                                y: 31px;
+                                                width: parent.width - 86px;
+                                                text: item.version == "" ? "Version -" : "Version " + item.version;
+                                                color: root.theme-color;
+                                                font-size: 12px;
+                                                font-weight: 600;
+                                                overflow: elide;
+                                            }
+                                            Text {
+                                                x: 76px;
+                                                y: 50px;
+                                                width: parent.width - 86px;
+                                                text: item.description;
+                                                color: #bbbbbb;
+                                                font-size: 11px;
+                                                overflow: elide;
+                                            }
+                                        }
+                                        if Math.mod(root.visible-packs.length, 2) == 1 : Rectangle {
+                                            height: 76px;
+                                            col: 1;
+                                            row: Math.floor(root.visible-packs.length / 2);
+                                            horizontal-stretch: 1;
+                                            background: transparent;
+                                        }
+                                    }
+                                }
+                            }
+                            if (root.library-tab == 0 || root.library-tab == 1) && root.visible-packs.length == 0 : Text {
+                                text: root.pack-importing
+                                    ? "Importing pack..."
+                                    : "No packs added in Minecraft yet.\nUse Import Pack to add one.";
+                                color: #bbbbbb;
+                                font-size: 16px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                            }
                         }
                     }
                 }

@@ -130,6 +130,69 @@ pub fn host_open_picker() -> Result<(), String> {
     Ok(())
 }
 
+pub fn host_open_pack_picker(version_id: &str, kind: &str) -> Result<(), String> {
+    let vm = vm()?;
+    let (mut guard, activity) = activity_and_env(vm)?;
+    let env: &mut JNIEnv = &mut guard;
+    let host_class = host_class()?;
+    let version = env
+        .new_string(version_id)
+        .map_err(|e| format!("new_string failed: {e}"))?;
+    let kind_value = env
+        .new_string(kind)
+        .map_err(|e| format!("new_string failed: {e}"))?;
+    let res = env.call_static_method(
+        host_class,
+        "openPackPicker",
+        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)V",
+        &[
+            JValue::Object(activity.as_obj()),
+            JValue::Object(&version),
+            JValue::Object(&kind_value),
+        ],
+    );
+    if res.is_err() || env.exception_check().unwrap_or(false) {
+        return Err(java_exception_text(env));
+    }
+    Ok(())
+}
+
+pub fn host_list_packs_json(version_id: &str, kind: &str) -> Result<String, String> {
+    let vm = vm()?;
+    let (mut guard, activity) = activity_and_env(vm)?;
+    let env: &mut JNIEnv = &mut guard;
+    let host_class = host_class()?;
+    let version = env
+        .new_string(version_id)
+        .map_err(|e| format!("new_string failed: {e}"))?;
+    let kind_value = env
+        .new_string(kind)
+        .map_err(|e| format!("new_string failed: {e}"))?;
+    let res = env.call_static_method(
+        host_class,
+        "listPacksJson",
+        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+        &[
+            JValue::Object(activity.as_obj()),
+            JValue::Object(&version),
+            JValue::Object(&kind_value),
+        ],
+    );
+    if res.is_err() || env.exception_check().unwrap_or(false) {
+        return Err(java_exception_text(env));
+    }
+    match res.map_err(|e| format!("listPacksJson failed: {e}"))? {
+        JValueOwned::Object(o) if !o.is_null() => {
+            let s = JString::from(o);
+            Ok(env
+                .get_string(&s)
+                .map(|v| v.to_string_lossy().into_owned())
+                .unwrap_or_else(|_| "[]".to_string()))
+        }
+        _ => Ok("[]".to_string()),
+    }
+}
+
 pub fn host_open_skin_picker() -> Result<(), String> {
     let vm = vm()?;
     let (mut guard, activity) = activity_and_env(vm)?;

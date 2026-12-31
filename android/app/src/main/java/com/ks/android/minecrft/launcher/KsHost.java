@@ -36,6 +36,7 @@ import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.zip.ZipEntry;
@@ -53,6 +54,10 @@ public final class KsHost {
     private static volatile boolean IMPORT_CANCELLED = false;
     private static volatile int LAST_IMPORT_PROGRESS = -1;
     private static volatile String LAST_IMPORT_STATUS = "";
+    private static final Object PACK_IMPORT_LOCK = new Object();
+    private static volatile int PACK_PICKER_KIND = 0;
+    private static volatile String PACK_PICKER_VERSION_ID = "";
+    private static volatile int PACK_IMPORT_SEQUENCE = 0;
 
     private static final class ImportCancelledException extends IOException {
         ImportCancelledException() {
@@ -977,6 +982,521 @@ public final class KsHost {
             total += count;
         }
         return total;
+    }
+
+    public static void openPackPicker(Context context, String versionId, String kind) {
+        if (!(context instanceof Activity)) {
+            throw new IllegalArgumentException("Pack picker requires an Activity context");
+        }
+        PACK_PICKER_VERSION_ID = versionId == null ? "" : versionId;
+        PACK_PICKER_KIND = "behavior".equals(kind) ? 1 : 0;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        ((Activity) context).startActivityForResult(intent, KsNativeActivity.REQUEST_PICK_PACK);
+    }
+
+    public static void onPackPickerResult(Context context, int resultCode, Intent data) {
+        if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
+            emit(12, "cancel|");
+            return;
+        }
+        final Uri uri = data.getData();
+        final Context appContext = context.getApplicationContext();
+        final String versionId = PACK_PICKER_VERSION_ID;
+        final int defaultKind = PACK_PICKER_KIND;
+        Thread thread = new Thread(() -> {
+            synchronized (PACK_IMPORT_LOCK) {
+                importPackFromUri(appContext, uri, versionId, defaultKind);
+            }
+        }, "ks-import-pack");
+        thread.start();
+    }
+
+    public static String listPacksJson(Context context, String versionId, String kind) {
+        JSONArray array = new JSONArray();
+        try {
+            String packKind = "behavior".equals(kind) ? "behavior" : "resource";
+            if (versionId == null || versionId.trim().isEmpty()) {
+                return array.toString();
+            }
+            Set<String> seenPaths = new HashSet<>();
+            for (File root : candidatePackRoots(context, versionId, packKind)) {
+                File[] children = root.listFiles();
+                if (children == null) {
+                    continue;
+                }
+                for (File child : children) {
+                    if (child == null || !child.isDirectory()
+                            || child.getName().startsWith(".")) {
+                        continue;
+                    }
+                    String canonical;
+                    try {
+                        canonical = child.getCanonicalPath();
+                    } catch (IOException ignored) {
+                        canonical = child.getAbsolutePath();
+                    }
+                    if (!seenPaths.add(canonical)) {
+                        continue;
+                    }
+                    JSONObject manifest = readPackManifest(child);
+                    if (manifest == null) {
+                        continue;
+                    }
+                    JSONObject header = manifest.optJSONObject("header");
+                    if (header == null) {
+                        header = new JSONObject();
+                    }
+                    String name = header.optString("name", "").trim();
+                    if (name.isEmpty()) {
+                        name = child.getName();
+                    }
+                    String description = header.optString("description", "");
+                    String version = formatPackVersion(header.opt("version"));
+                    String icon = findPackIcon(child);
+                    String uuid = header.optString("uuid", "");
+                    JSONObject item = new JSONObject();
+                    item.put("id", uuid.isEmpty() ? child.getName() : uuid);
+                    item.put("name", name);
+                    item.put("version", version);
+                    item.put("description", description);
+                    item.put("icon", icon);
+                    item.put("path", child.getAbsolutePath());
+                    array.put(item);
+                }
+            }
+        } catch (Throwable error) {
+            Log.w(TAG, "Unable to list packs", error);
+        }
+        return array.toString();
+    }
+
+    private static File externalRootForVersion(Context context, String versionId) {
+        File externalRoot = context.getExternalFilesDir(null);
+        if (externalRoot == null) {
+            externalRoot = new File(context.getFilesDir(), "external_fallback");
+        }
+        return new File(new File(externalRoot, "ksmcl"), versionId);
+    }
+
+    private static File versionDirForId(Context context, String versionId) {
+        return new File(new File(new File(context.getFilesDir(), "ksmcl"), "versions"),
+                versionId);
+    }
+
+    private static List<File> candidatePackRoots(
+            Context context, String versionId, String kind) {
+        String folder = "behavior".equals(kind) ? "behavior_packs" : "resource_packs";
+        List<File> roots = new ArrayList<>();
+        File externalDir = externalRootForVersion(context, versionId);
+        File versionDir = versionDirForId(context, versionId);
+        roots.add(new File(new File(new File(externalDir, "games"), "com.mojang"), folder));
+        roots.add(new File(externalDir, folder));
+        roots.add(new File(new File(new File(new File(versionDir, "game_files"), "games"),
+                "com.mojang"), folder));
+        roots.add(new File(new File(versionDir, "game_files"), folder));
+        roots.add(new File(versionDir, folder));
+        return roots;
+    }
+
+    private static File primaryPackRoot(
+            Context context, String versionId, int kind) {
+        String kindName = kind == 1 ? "behavior" : "resource";
+        return candidatePackRoots(context, versionId, kindName).get(0);
+    }
+
+    private static JSONObject readPackManifest(File packDir) {
+        File manifestFile = new File(packDir, "manifest.json");
+        if (!manifestFile.isFile()) {
+            return null;
+        }
+        try {
+            byte[] raw = readAllBytes(manifestFile);
+            String text = new String(raw, StandardCharsets.UTF_8);
+            if (!text.isEmpty() && text.charAt(0) == '\ufeff') {
+                text = text.substring(1);
+            }
+            try {
+                return new JSONObject(text);
+            } catch (Throwable ignored) {
+                String cleaned = text
+                        .replaceAll("(?s)/\\*.*?\\*/", "")
+                        .replaceAll("(?m)//.*$", "");
+                return new JSONObject(cleaned);
+            }
+        } catch (Throwable error) {
+            return null;
+        }
+    }
+
+    private static byte[] readAllBytes(File file) throws IOException {
+        try (InputStream input = new BufferedInputStream(new FileInputStream(file));
+             java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream()) {
+            byte[] buffer = new byte[16 * 1024];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                output.write(buffer, 0, count);
+            }
+            return output.toByteArray();
+        }
+    }
+
+    private static String formatPackVersion(Object value) {
+        if (value == null) {
+            return "";
+        }
+        if (value instanceof JSONArray) {
+            JSONArray array = (JSONArray) value;
+            StringBuilder builder = new StringBuilder();
+            for (int i = 0; i < array.length(); i++) {
+                if (i > 0) {
+                    builder.append('.');
+                }
+                builder.append(array.opt(i));
+            }
+            return builder.toString();
+        }
+        return String.valueOf(value);
+    }
+
+    private static String findPackIcon(File packDir) {
+        File[] files = packDir.listFiles();
+        if (files == null) {
+            return "";
+        }
+        File fallback = null;
+        for (File file : files) {
+            if (file == null || !file.isFile()) {
+                continue;
+            }
+            String lower = file.getName().toLowerCase(Locale.US);
+            if (lower.equals("pack_icon.png")) {
+                return file.getAbsolutePath();
+            }
+            if (fallback == null && lower.startsWith("pack_icon")) {
+                fallback = file;
+            }
+        }
+        return fallback == null ? "" : fallback.getAbsolutePath();
+    }
+
+    private static void emitPackStatus(String state, String message) {
+        emit(12, state + "|" + (message == null ? "" : message));
+    }
+
+    private static void importPackFromUri(
+            Context context, Uri uri, String versionId, int defaultKind) {
+        if (versionId == null || versionId.trim().isEmpty()) {
+            emitPackStatus("error", "Select a Minecraft version first");
+            return;
+        }
+        emitPackStatus("busy", "Importing pack...");
+        File workRoot = new File(new File(context.getFilesDir(), "ksmcl"),
+                "pack_import_" + UUID.randomUUID());
+        int imported = 0;
+        try {
+            if (!workRoot.mkdirs()) {
+                throw new IOException("Could not create import folder");
+            }
+            File archive = new File(workRoot, "input.pack");
+            InputStream raw = context.getContentResolver().openInputStream(uri);
+            if (raw == null) {
+                throw new IOException("Selected file could not be opened");
+            }
+            try (InputStream input = new BufferedInputStream(raw);
+                 OutputStream output = new BufferedOutputStream(
+                         new FileOutputStream(archive), 256 * 1024)) {
+                copyStream(input, output);
+            }
+            if (archive.length() <= 0) {
+                throw new IOException("Selected file is empty");
+            }
+            imported = processPackArchive(
+                    context, versionId, archive, defaultKind, workRoot, 0);
+            if (imported <= 0) {
+                throw new IOException("No valid Minecraft pack found in this file");
+            }
+            emitPackStatus("done", "Imported " + imported + " pack"
+                    + (imported == 1 ? "" : "s"));
+        } catch (Throwable error) {
+            emitPackStatus("error", "Pack import failed: " + describe(error));
+        } finally {
+            deleteRecursively(workRoot);
+        }
+    }
+
+    private static int processPackArchive(
+            Context context,
+            String versionId,
+            File archive,
+            int defaultKind,
+            File workRoot,
+            int depth) throws IOException {
+        if (depth > 4) {
+            throw new IOException("Pack archive is nested too deeply");
+        }
+        File unpackDir = new File(workRoot, "unpack_" + (PACK_IMPORT_SEQUENCE++));
+        if (!unpackDir.mkdirs()) {
+            throw new IOException("Could not create extraction folder");
+        }
+        extractZip(archive, unpackDir);
+        List<File> packRoots = new ArrayList<>();
+        List<File> nestedArchives = new ArrayList<>();
+        findPackRoots(unpackDir, packRoots, nestedArchives);
+        int imported = 0;
+        IOException lastError = null;
+        for (File packRoot : packRoots) {
+            try {
+                imported += installPackDirectory(
+                        context, versionId, packRoot, defaultKind);
+            } catch (IOException error) {
+                lastError = error;
+            }
+        }
+        for (File nested : nestedArchives) {
+            try {
+                imported += processPackArchive(
+                        context, versionId, nested, defaultKind, workRoot, depth + 1);
+            } catch (IOException error) {
+                lastError = error;
+            }
+        }
+        if (imported == 0 && lastError != null) {
+            throw lastError;
+        }
+        return imported;
+    }
+
+    private static void extractZip(File archive, File destDir) throws IOException {
+        String destPrefix = destDir.getCanonicalPath() + File.separator;
+        try (ZipFile zip = new ZipFile(archive)) {
+            Enumeration<? extends ZipEntry> entries = zip.entries();
+            boolean any = false;
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                String name = entry.getName();
+                if (name == null || name.isEmpty()) {
+                    continue;
+                }
+                File target = new File(destDir, name);
+                String canonical = target.getCanonicalPath();
+                if (!canonical.startsWith(destPrefix)) {
+                    throw new IOException("Unsafe path in pack archive");
+                }
+                if (entry.isDirectory()) {
+                    if (!target.isDirectory() && !target.mkdirs()) {
+                        throw new IOException("Could not create archive directory");
+                    }
+                    continue;
+                }
+                any = true;
+                File parent = target.getParentFile();
+                if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+                    throw new IOException("Could not create archive directory");
+                }
+                try (InputStream input = new BufferedInputStream(zip.getInputStream(entry));
+                     OutputStream output = new BufferedOutputStream(
+                             new FileOutputStream(target), 256 * 1024)) {
+                    copyStream(input, output);
+                }
+            }
+            if (!any) {
+                throw new IOException("Pack archive is empty");
+            }
+        }
+    }
+
+    private static void findPackRoots(
+            File dir, List<File> packRoots, List<File> nestedArchives) {
+        if (dir == null || !dir.isDirectory()) {
+            return;
+        }
+        if (new File(dir, "manifest.json").isFile()) {
+            packRoots.add(dir);
+            return;
+        }
+        File[] files = dir.listFiles();
+        if (files == null) {
+            return;
+        }
+        for (File file : files) {
+            if (file == null) {
+                continue;
+            }
+            if (file.isDirectory()) {
+                findPackRoots(file, packRoots, nestedArchives);
+            } else {
+                String lower = file.getName().toLowerCase(Locale.US);
+                if (lower.endsWith(".mcpack") || lower.endsWith(".mcaddon")
+                        || lower.endsWith(".zip")) {
+                    nestedArchives.add(file);
+                }
+            }
+        }
+    }
+
+    private static int installPackDirectory(
+            Context context, String versionId, File packRoot, int defaultKind)
+            throws IOException {
+        JSONObject manifest = readPackManifest(packRoot);
+        if (manifest == null) {
+            throw new IOException("Pack manifest.json is missing or invalid");
+        }
+        JSONObject header = manifest.optJSONObject("header");
+        if (header == null) {
+            header = new JSONObject();
+        }
+        String uuid = header.optString("uuid", "").trim();
+        String name = header.optString("name", "").trim();
+
+        List<Integer> kinds = new ArrayList<>();
+        boolean hasResource = false;
+        boolean hasBehavior = false;
+        JSONArray modules = manifest.optJSONArray("modules");
+        if (modules != null) {
+            for (int i = 0; i < modules.length(); i++) {
+                JSONObject module = modules.optJSONObject(i);
+                if (module == null) {
+                    continue;
+                }
+                String type = module.optString("type", "").toLowerCase(Locale.US);
+                if (type.equals("resources")) {
+                    hasResource = true;
+                } else if (type.equals("data")) {
+                    hasBehavior = true;
+                }
+            }
+        }
+        if (hasResource) {
+            kinds.add(0);
+        }
+        if (hasBehavior) {
+            kinds.add(1);
+        }
+        if (kinds.isEmpty()) {
+            kinds.add(defaultKind == 1 ? 1 : 0);
+        }
+
+        int installed = 0;
+        for (int kind : kinds) {
+            File packRootDir = primaryPackRoot(context, versionId, kind);
+            if (!packRootDir.isDirectory() && !packRootDir.mkdirs()
+                    && !packRootDir.isDirectory()) {
+                throw new IOException("Could not create Minecraft pack folder");
+            }
+            File existing = findPackByUuid(packRootDir, uuid, name, kind);
+            File tempTarget = new File(packRootDir,
+                    ".import-" + UUID.randomUUID());
+            if (!tempTarget.mkdirs()) {
+                throw new IOException("Could not create pack staging folder");
+            }
+            try {
+                copyDirectory(packRoot, tempTarget);
+                File finalTarget;
+                if (existing != null) {
+                    finalTarget = existing;
+                } else {
+                    finalTarget = new File(packRootDir,
+                            makePackFolderName(packRootDir, name, uuid, kind));
+                }
+                if (finalTarget.exists() && finalTarget.isDirectory()) {
+                    deleteRecursively(finalTarget);
+                }
+                if (!tempTarget.renameTo(finalTarget)) {
+                    copyDirectory(tempTarget, finalTarget);
+                }
+                deleteRecursively(tempTarget);
+                installed++;
+            } catch (Throwable error) {
+                deleteRecursively(tempTarget);
+                if (error instanceof IOException) {
+                    throw (IOException) error;
+                }
+                throw new IOException(describe(error));
+            }
+        }
+        return installed;
+    }
+
+    private static File findPackByUuid(
+            File packRootDir, String uuid, String name, int kind) {
+        if (uuid == null || uuid.trim().isEmpty()) {
+            return null;
+        }
+        File[] children = packRootDir.listFiles();
+        if (children == null) {
+            return null;
+        }
+        for (File child : children) {
+            if (child == null || !child.isDirectory() || child.getName().startsWith(".")) {
+                continue;
+            }
+            JSONObject manifest = readPackManifest(child);
+            if (manifest == null) {
+                continue;
+            }
+            JSONObject header = manifest.optJSONObject("header");
+            if (header != null && uuid.equals(header.optString("uuid", "").trim())) {
+                return child;
+            }
+        }
+        return null;
+    }
+
+    private static String makePackFolderName(
+            File packRootDir, String name, String uuid, int kind) {
+        String base = sanitizeFileName(name == null ? "" : name.trim());
+        base = base.replaceAll("[^A-Za-z0-9._-]+", "_");
+        base = base.replaceAll("_+", "_");
+        while (base.startsWith(".") || base.startsWith("_")) {
+            base = base.substring(1);
+        }
+        if (base.isEmpty()) {
+            base = kind == 1 ? "behavior_pack" : "resource_pack";
+        }
+        if (base.length() > 40) {
+            base = base.substring(0, 40);
+        }
+        String suffix = "";
+        if (uuid != null && !uuid.trim().isEmpty()) {
+            String cleanUuid = uuid.trim().replace("-", "");
+            if (cleanUuid.length() > 8) {
+                cleanUuid = cleanUuid.substring(0, 8);
+            }
+            suffix = "_" + cleanUuid;
+        }
+        String candidate = base + suffix;
+        File target = new File(packRootDir, candidate);
+        int counter = 2;
+        while (target.exists()) {
+            candidate = base + suffix + "_" + counter++;
+            target = new File(packRootDir, candidate);
+        }
+        return candidate;
+    }
+
+    private static void copyDirectory(File source, File destination) throws IOException {
+        if (!destination.isDirectory() && !destination.mkdirs()
+                && !destination.isDirectory()) {
+            throw new IOException("Could not create directory: " + destination);
+        }
+        File[] files = source.listFiles();
+        if (files == null) {
+            return;
+        }
+        for (File file : files) {
+            if (file == null) {
+                continue;
+            }
+            File target = new File(destination, file.getName());
+            if (file.isDirectory()) {
+                copyDirectory(file, target);
+            } else if (file.isFile()) {
+                copyFile(file, target);
+            }
+        }
     }
 
     private static void copyFile(File source, File destination) throws IOException {
