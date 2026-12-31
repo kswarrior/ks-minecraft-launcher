@@ -601,7 +601,9 @@ public final class KsHost {
             intent.putExtra(GameHostActivity.EXTRA_OBB_DIR, obbDir.getAbsolutePath());
             intent.putExtra(GameHostActivity.EXTRA_STATUS_FILE,
                     statusFile == null ? "" : statusFile);
-            intent.putExtra(GameHostActivity.EXTRA_THEME_COLOR, readThemeColor(filesRoot));
+            int appTheme = readThemeColor(filesRoot, "theme_color", 0xFF006400);
+            int menuTheme = readThemeColor(filesRoot, "menu_theme_color", appTheme);
+            intent.putExtra(GameHostActivity.EXTRA_THEME_COLOR, menuTheme);
             intent.putExtra(GameHostActivity.EXTRA_MENU_BLUR,
                     readThemeFloat(filesRoot, "menu_blur", 18f));
             intent.putExtra(GameHostActivity.EXTRA_MENU_OPACITY,
@@ -616,18 +618,18 @@ public final class KsHost {
         }
     }
 
-    private static int readThemeColor(File filesRoot) {
-        final int fallback = 0xFF006400;
+    private static int readThemeColor(File filesRoot, String key, int fallback) {
         try {
             File file = new File(new File(filesRoot, "ksmcl"), "theme.properties");
             if (!file.isFile()) {
                 return fallback;
             }
             String raw = new String(readAllBytes(file), StandardCharsets.UTF_8);
+            String prefix = key + "=";
             for (String line : raw.split("\r?\n")) {
                 String trimmed = line.trim();
-                if (trimmed.startsWith("theme_color=")) {
-                    String hex = trimmed.substring("theme_color=".length()).trim();
+                if (trimmed.startsWith(prefix)) {
+                    String hex = trimmed.substring(prefix.length()).trim();
                     if (hex.startsWith("#")) {
                         hex = hex.substring(1);
                     }

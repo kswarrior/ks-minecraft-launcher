@@ -866,6 +866,25 @@ fn load_theme_settings(ui: &AppWindow, files_root: &Path) {
     if let Some(hex) = props.get("custom_hex") {
         ui.set_custom_hex(SharedString::from(hex.as_str()));
     }
+    if let Some(index) = props
+        .get("menu_theme_index")
+        .and_then(|v| v.parse::<i32>().ok())
+    {
+        ui.set_menu_theme_index(index);
+    }
+    if let Some(color) = props
+        .get("menu_theme_color")
+        .and_then(|v| parse_hex_color(v))
+    {
+        ui.set_menu_theme_color(color);
+    } else {
+        ui.set_menu_theme_color(ui.get_theme_color());
+    }
+    if let Some(hex) = props.get("menu_custom_hex") {
+        ui.set_menu_custom_hex(SharedString::from(hex.as_str()));
+    } else {
+        ui.set_menu_custom_hex(SharedString::from(ui.get_custom_hex().as_str()));
+    }
     if let Some(blur) = props.get("card_blur").and_then(|v| v.parse::<f32>().ok()) {
         ui.set_card_blur(blur.clamp(0.0, 40.0));
     }
@@ -915,13 +934,23 @@ fn save_theme_settings(ui: &AppWindow, files_root: &Path) {
         .get_custom_hex()
         .replace('\n', "")
         .replace('\r', "");
+    let menu_color = ui.get_menu_theme_color();
+    let menu_custom_hex = ui
+        .get_menu_custom_hex()
+        .replace('\n', "")
+        .replace('\r', "");
     let content = format!(
-        "theme_color=#{:02x}{:02x}{:02x}\ntheme_index={}\ncustom_hex={}\ncard_blur={}\nbackground_blur={}\nbutton_bar_blur={}\nmenu_blur={}\nmenu_opacity={}\ncard_radius={}\nbutton_radius={}\nplayer_skin={}\nselected_emote={}\n",
+        "theme_color=#{:02x}{:02x}{:02x}\ntheme_index={}\ncustom_hex={}\nmenu_theme_color=#{:02x}{:02x}{:02x}\nmenu_theme_index={}\nmenu_custom_hex={}\ncard_blur={}\nbackground_blur={}\nbutton_bar_blur={}\nmenu_blur={}\nmenu_opacity={}\ncard_radius={}\nbutton_radius={}\nplayer_skin={}\nselected_emote={}\n",
         color.red(),
         color.green(),
         color.blue(),
         ui.get_theme_index(),
         custom_hex,
+        menu_color.red(),
+        menu_color.green(),
+        menu_color.blue(),
+        ui.get_menu_theme_index(),
+        menu_custom_hex,
         ui.get_card_blur(),
         ui.get_background_blur(),
         ui.get_button_bar_blur(),
@@ -1162,6 +1191,20 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
             if let Some(color) = parse_hex_color(&value) {
                 ui.set_theme_color(color);
                 ui.set_theme_index(100);
+                if let Some(root) = current_files_root() {
+                    save_theme_settings(&ui, &root);
+                }
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_apply_menu_custom_color(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let value = ui.get_menu_custom_hex().to_string();
+            if let Some(color) = parse_hex_color(&value) {
+                ui.set_menu_theme_color(color);
+                ui.set_menu_theme_index(100);
                 if let Some(root) = current_files_root() {
                     save_theme_settings(&ui, &root);
                 }

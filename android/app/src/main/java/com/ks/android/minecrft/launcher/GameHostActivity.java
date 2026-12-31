@@ -2823,54 +2823,114 @@ public class GameHostActivity extends MainActivity {
         }
     }
 
-    private LinearLayout menuTabsRow() {
+    private static final class BottomBorderDrawable extends Drawable {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int borderHeightPx;
+
+        BottomBorderDrawable(int color, int borderHeightPx) {
+            this.borderHeightPx = borderHeightPx;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(color);
+        }
+
+        void setBorderColor(int color) {
+            paint.setColor(color);
+            invalidateSelf();
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect bounds = getBounds();
+            canvas.drawRect(
+                    bounds.left,
+                    Math.max(bounds.top, bounds.bottom - borderHeightPx),
+                    bounds.right,
+                    bounds.bottom,
+                    paint);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            paint.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter colorFilter) {
+            paint.setColorFilter(colorFilter);
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    private static final class MenuTabItem {
+        final LinearLayout view;
+        final TextView label;
+        final BottomBorderDrawable border;
+
+        MenuTabItem(LinearLayout view, TextView label, BottomBorderDrawable border) {
+            this.view = view;
+            this.label = label;
+            this.border = border;
+        }
+    }
+
+    private final ArrayList<MenuTabItem> leftMenuTabs = new ArrayList<>();
+    private final ArrayList<MenuTabItem> rightMenuTabs = new ArrayList<>();
+
+    private LinearLayout menuTabsRow(boolean left) {
+        ArrayList<MenuTabItem> tabs = left ? leftMenuTabs : rightMenuTabs;
+        tabs.clear();
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         for (int i = 1; i <= 5; i++) {
-            final String label = "Tap-" + i;
+            final int index = i - 1;
+            final String labelText = "Tap-" + i;
             LinearLayout tab = new LinearLayout(this);
             tab.setOrientation(LinearLayout.VERTICAL);
             tab.setGravity(Gravity.CENTER);
-            tab.setPadding(dp(2), dp(6), dp(2), dp(6));
-            tab.setBackground(pressableBackground(0x26FFFFFF, dp(8), 0, 0));
+            tab.setPadding(dp(2), dp(10), dp(2), dp(10));
             tab.setClickable(true);
             tab.setFocusable(true);
-            tab.setContentDescription(label);
+            tab.setContentDescription(labelText);
 
-            ImageView icon = new ImageView(this);
-            icon.setImageResource(R.drawable.ic_menu_tab_plus);
-            icon.setColorFilter(0xFFF2F4F7);
-            LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(16), dp(16));
-            iconParams.gravity = Gravity.CENTER_HORIZONTAL;
-            tab.addView(icon, iconParams);
+            BottomBorderDrawable border = new BottomBorderDrawable(0xFF6B7280, dp(2));
+            tab.setBackground(border);
 
-            TextView text = new TextView(this);
-            text.setText(label);
-            text.setTextColor(0xFFF2F4F7);
-            text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
-            text.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-            text.setGravity(Gravity.CENTER);
-            text.setSingleLine(true);
-            LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-            textParams.topMargin = dp(2);
-            tab.addView(text, textParams);
+            TextView label = new TextView(this);
+            label.setText(labelText);
+            label.setTextColor(0xFFB0B7C3);
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            label.setGravity(Gravity.CENTER);
+            label.setSingleLine(true);
+            tab.addView(label, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
 
-            tab.setOnClickListener(v -> Toast.makeText(
-                    GameHostActivity.this,
-                    label + " - coming soon",
-                    Toast.LENGTH_SHORT).show());
+            tabs.add(new MenuTabItem(tab, label, border));
+            tab.setOnClickListener(v -> updateMenuTabSelection(left, index));
 
             LinearLayout.LayoutParams tabParams = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i > 1) {
-                tabParams.leftMargin = dp(4);
-            }
             row.addView(tab, tabParams);
         }
+        updateMenuTabSelection(left, 0);
         return row;
+    }
+
+    private void updateMenuTabSelection(boolean left, int selectedIndex) {
+        ArrayList<MenuTabItem> tabs = left ? leftMenuTabs : rightMenuTabs;
+        int accent = overlayAccent | 0xFF000000;
+        for (int i = 0; i < tabs.size(); i++) {
+            MenuTabItem item = tabs.get(i);
+            boolean selected = i == selectedIndex;
+            item.border.setBorderColor(selected ? accent : 0xFF6B7280);
+            item.label.setTextColor(selected ? 0xFFFFFFFF : 0xFFB0B7C3);
+        }
     }
 
     private LinearLayout menuFullbrightToggle() {
@@ -2951,7 +3011,7 @@ public class GameHostActivity extends MainActivity {
         LinearLayout.LayoutParams leftTabParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         leftTabParams.bottomMargin = dp(10);
-        leftSidebar.addView(menuTabsRow(), leftTabParams);
+        leftSidebar.addView(menuTabsRow(true), leftTabParams);
 
         LinearLayout rightSidebar = new LinearLayout(this);
         rightSidebar.setOrientation(LinearLayout.VERTICAL);
@@ -2964,7 +3024,7 @@ public class GameHostActivity extends MainActivity {
         LinearLayout.LayoutParams rightTabParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rightTabParams.bottomMargin = dp(10);
-        rightSidebar.addView(menuTabsRow(), rightTabParams);
+        rightSidebar.addView(menuTabsRow(false), rightTabParams);
 
         ArrayList<String> leftBuiltins = new ArrayList<>();
         ArrayList<String> rightBuiltins = new ArrayList<>(Arrays.asList(

@@ -401,6 +401,9 @@ export component AppWindow inherits Window {
     in-out property <bool> installed-available: false;
     in-out property <color> theme-color: #006400;
     in-out property <int> theme-index: 0;
+    in-out property <color> menu-theme-color: #006400;
+    in-out property <int> menu-theme-index: 0;
+    in-out property <string> menu-custom-hex: "#006400";
     in-out property <float> card-blur: 18;
     in-out property <float> background-blur: 12;
     in-out property <float> button-bar-blur: 12;
@@ -459,6 +462,7 @@ export component AppWindow inherits Window {
     callback plugin-toggle-requested(string);
     callback plugin-delete-requested(string);
     callback apply-custom-color();
+    callback apply-menu-custom-color();
     callback save-theme-settings();
     callback version-selected(int);
     callback accounts-requested();
@@ -476,6 +480,8 @@ export component AppWindow inherits Window {
         root.skin-menu-open = false;
     }
     changed theme-index => { root.save-theme-settings(); }
+    changed menu-theme-color => { root.save-theme-settings(); }
+    changed menu-theme-index => { root.save-theme-settings(); }
     changed player-skin => { root.save-theme-settings(); }
     changed selected-emote => { root.save-theme-settings(); }
 
