@@ -22,6 +22,10 @@
   - `./gradlew :app:compileReleaseJavaWithJavac` passes.
   - `./gradlew :app:assembleRelease` passes.
   - Built APK: `android/app/build/outputs/apk/release/app-release.apk`.
+- **Fixed (runtime crash report)**:
+  - `Microsoft sign-in could not be opened. Attempt to invoke virtual method 'android.view.WindowInsetsController com.android.internal.policy.DecorView.getWindowInsetsController()' on a null object reference`
+  - Cause: `AccountLoginActivity.onCreate` called `SystemUi.hideSystemBars(this)` before `setContentView()`. On API 30+ `PhoneWindow.getInsetsController()` dereferences `mDecor`, which is still null before the decor view exists, so the call threw and the fallback error screen was shown.
+  - Fix: `SystemUi.hideSystemBars` now forces decor creation via `window.getDecorView()` and swallows non-fatal system UI errors; `AccountLoginActivity.onCreate` builds the UI before hiding system bars; added `LoginTheme` in `values-v35/themes.xml` with `windowOptOutEdgeToEdgeEnforcement` for Android 15+.
 - **Not yet verified at runtime**:
   - No ARM Android device / Minecraft APK available in this environment, so an end-to-end Microsoft sign-in and in-game auto-login still needs a manual device test.
 
