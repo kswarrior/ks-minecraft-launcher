@@ -1561,30 +1561,13 @@ export component AppWindow inherits Window {
                     clip: true;
                     VerticalLayout {
                         width: 100%;
+                        height: 100%;
                         spacing: 10px;
                         Text {
                             text: root.library-tabs[root.library-tab];
                             color: white;
                             font-size: 22px;
                             font-weight: 600;
-                        }
-                        Rectangle {
-                            width: 100%;
-                            vertical-stretch: 1;
-                            background: @linear-gradient(155deg, #000000b8 0%, #00000066 100%);
-                            backdrop-blur: root.card-blur * 1px;
-                            border-width: 1px;
-                            border-color: #ffffff26;
-                            border-radius: root.card-radius * 1px;
-                            Text {
-                                width: 100%;
-                                height: 100%;
-                                text: "Nothing here yet";
-                                color: #ffffff80;
-                                font-size: 14px;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
                         }
                     }
                 }
