@@ -56,7 +56,7 @@ Completion notes:
 ---
 
 ## Part 3 — Texture & Resource Pack Inspection Engine
-**Status:** PENDING
+**Status:** COMPLETE
 
 Tasks:
 - Scan Minecraft version content roots for resource packs, behavior packs, skin packs, worlds, and game files.
@@ -75,12 +75,18 @@ Tasks:
 - Return structured JSON and optionally show concise toast results.
 
 Completion notes:
-- Pending.
+- COMPLETE: Added content root scanning for resource packs, development resource packs, behavior packs, skin packs, worlds, and game files under both `game_files` and external storage roots.
+- COMPLETE: Added pack metadata inspection (manifest presence/validity, UUID, version, icon, texture count) via `readPackManifestInfo` and `listPacksJson`.
+- COMPLETE: Added texture inspection (`inspectTextureFile`, `inspectPngBytes`) with PNG signature/chunk/CRC validation, dimensions, bit depth, color type, alpha/tRNS detection, chunk count, format detection (PNG/JPEG/WEBP/BMP/TGA), file size, SHA-256, and error reasons.
+- COMPLETE: Added pack texture reports with totals, valid/invalid counts, invalid details, format and resolution summaries, and truncation limits.
+- COMPLETE: Exposed JS bridge APIs: `ks.listPacks(kind)`, `ks.listResourcePacks()`, `ks.listBehaviorPacks()`, `ks.listTextures(pack, filter)`, `ks.checkTexture(pack, path)`, `ks.textureCheck`, `ks.textureReport(pack)`, `ks.scanTextures`, `ks.listGameFiles(filter)`, `ks.getGamePaths()`.
+- COMPLETE: Added JSON actions: `check_texture`/`inspect_texture`, `texture_report`/`scan_textures`, `list_textures`, `list_packs`, `list_game_files` with background scanning and Toast summaries.
+- COMPLETE: Java release compile succeeded after adding `List` and `CRC32` imports.
 
 ---
 
 ## Part 4 — Plugin Packages, Validation & Import Upgrade
-**Status:** PENDING
+**Status:** COMPLETE
 
 Tasks:
 - Keep direct `.json` plugin imports.
@@ -90,12 +96,16 @@ Tasks:
 - Return clear import errors for invalid or unsupported packages.
 
 Completion notes:
-- Pending.
+- COMPLETE: Direct `.json` plugins remain supported.
+- COMPLETE: Added `.zip` / `.levipack` / `.mcmod` package extraction in `KsHost.extractPluginJsonFromPackage`: selects `plugin.json`, then `manifest.json`, then fallback JSON, caps package at 64 MB and extracted JSON at 256 KB, and rejects empty archives.
+- COMPLETE: Updated plugin picker message to mention JSON, `.zip`, `.levipack`, and `.mcmod` files.
+- COMPLETE: Improved Rust plugin validation for scripts/handlers/action code and added test coverage for handler preservation and oversized script rejection.
+- COMPLETE: Existing full raw JSON preservation through install/toggle/load remains intact.
 
 ---
 
 ## Part 5 — Build, Verification & Release APK
-**Status:** PENDING
+**Status:** COMPLETE
 
 Tasks:
 - Compile Rust and Java changes.
@@ -106,7 +116,11 @@ Tasks:
 - Update `plan1.md` with results and remaining next steps.
 
 Completion notes:
-- Pending.
+- COMPLETE: Rust Android build succeeded inside Gradle ; Java release compile succeeded.
+- COMPLETE: Rebuilt release APK and copied to `release/KS-MCL-1.0.0-release.apk`.
+- COMPLETE: APK Signature Scheme v2 verification passed (`Verified using v2 scheme: true`).
+- COMPLETE: Verified dex contains `PluginJsBridge`, dynamic feature APIs (`addFeature`, `addFunction`, `removeFeature`, `listFeatures`), texture APIs (`listPacks`, `listTextures`, `checkTexture`, `textureReport`, `listGameFiles`), plugin engine actions, and package extraction helper.
+- NOTE: Runtime testing against an Android device with Minecraft `libminecraftpe.so` is still required to validate in-game Fullbright, Mode Menu UI, WebView scripts, and pack paths on real storage.
 
 ---
 
