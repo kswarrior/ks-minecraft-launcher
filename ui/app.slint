@@ -47,8 +47,17 @@ export component AppWindow inherits Window {
 
     background: black;
 
+    Image {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        source: @image-url("file_0000000083f89246903129f6b68a45d5.png");
+        fit: cover;
+    }
+
     if root.screen == "loading" : Rectangle {
-        background: black;
+        background: transparent;
         VerticalLayout {
             alignment: center;
             spacing: 18px;
@@ -69,7 +78,7 @@ export component AppWindow inherits Window {
     }
 
     if root.screen == "home" : Rectangle {
-        background: black;
+        background: transparent;
         VerticalLayout {
             padding: 24px;
             spacing: 14px;
@@ -177,7 +186,7 @@ export component AppWindow inherits Window {
     }
 
     if root.screen == "launching" : Rectangle {
-        background: black;
+        background: transparent;
         VerticalLayout {
             padding: 16px;
             alignment: center;
