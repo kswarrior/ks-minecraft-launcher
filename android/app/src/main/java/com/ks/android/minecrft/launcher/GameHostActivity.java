@@ -253,7 +253,16 @@ public class GameHostActivity extends MainActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        SystemUi.hideSystemBars(this);
         Log.i(TAG, "GameHostActivity.onResume");
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            SystemUi.hideSystemBars(this);
+        }
     }
 
     @Override
