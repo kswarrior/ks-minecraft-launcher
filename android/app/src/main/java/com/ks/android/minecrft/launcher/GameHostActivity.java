@@ -39,6 +39,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -127,7 +128,8 @@ public class GameHostActivity extends MainActivity {
     private View modeMenuLeft;
     private View modeMenuRight;
     private ImageView modeMenuButton;
-    private TextView fullbrightButton;
+    private LinearLayout fullbrightButton;
+    private Switch fullbrightSwitch;
     private boolean modeMenuOpen;
     private int menuCaptureToken;
     private boolean fullbrightEnabled;
@@ -299,6 +301,46 @@ public class GameHostActivity extends MainActivity {
         return button;
     }
 
+    private LinearLayout menuFullbrightToggle() {
+        int accent = overlayAccent | 0xFF000000;
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), 0, dp(8), 0);
+        row.setBackground(pressableBackground(
+                0xFF242A32, dp(10), 0, 0));
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setContentDescription("Fullbright");
+
+        TextView label = new TextView(this);
+        label.setText("Fullbright");
+        label.setTextColor(0xFFF2F4F7);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        label.setSingleLine(true);
+        label.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(label, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Switch toggle = new Switch(this);
+        toggle.setShowText(false);
+        toggle.setChecked(false);
+        toggle.setClickable(false);
+        toggle.setFocusable(false);
+        toggle.setThumbTintList(new ColorStateList(
+                new int[][] {new int[] {android.R.attr.state_checked}, new int[] {}},
+                new int[] {0xFFFFFFFF, 0xFFB0B7C3}));
+        toggle.setTrackTintList(new ColorStateList(
+                new int[][] {new int[] {android.R.attr.state_checked}, new int[] {}},
+                new int[] {accent, 0xFF3A424E}));
+        row.addView(toggle, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        fullbrightSwitch = toggle;
+        return row;
+    }
+
     private void attachModeMenuOverlay() {
         if (modeMenuOverlay != null) {
             return;
@@ -389,16 +431,18 @@ public class GameHostActivity extends MainActivity {
             leftList.addView(feature, featureParams);
         }
         for (int i = 0; i < rightFeatures.size(); i++) {
-            TextView feature = menuFeatureButton(rightFeatures.get(i));
-            if (i == 0) {
-                fullbrightButton = feature;
-                feature.setOnClickListener(v -> toggleFullbright());
-            }
             LinearLayout.LayoutParams featureParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
             if (i > 0) {
                 featureParams.topMargin = dp(9);
             }
+            if (i == 0) {
+                fullbrightButton = menuFullbrightToggle();
+                fullbrightButton.setOnClickListener(v -> toggleFullbright());
+                rightList.addView(fullbrightButton, featureParams);
+                continue;
+            }
+            TextView feature = menuFeatureButton(rightFeatures.get(i));
             rightList.addView(feature, featureParams);
         }
 
@@ -502,15 +546,15 @@ public class GameHostActivity extends MainActivity {
         if (fullbrightButton == null) {
             return;
         }
-        fullbrightButton.setText(fullbrightEnabled ? "Fullbright: ON" : "Fullbright");
+        if (fullbrightSwitch != null) {
+            fullbrightSwitch.setChecked(fullbrightEnabled);
+        }
         if (fullbrightEnabled) {
-            fullbrightButton.setTextColor(0xFFFFFFFF);
             fullbrightButton.setBackground(pressableBackground(
-                    overlayAccent | 0xFF000000, dp(10), 0x99FFFFFF, dp(1)));
+                    overlayAccent | 0xFF000000, dp(10), 0, 0));
         } else {
-            fullbrightButton.setTextColor(0xFFF2F4F7);
             fullbrightButton.setBackground(pressableBackground(
-                    0xFF242A32, dp(10), 0x40FFFFFF, dp(1)));
+                    0xFF242A32, dp(10), 0, 0));
         }
     }
 
