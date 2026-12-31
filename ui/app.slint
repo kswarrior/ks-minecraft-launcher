@@ -707,7 +707,7 @@ export component AppWindow inherits Window {
                             horizontal-stretch: 1;
                             background: version-ta.pressed ? #bbbbbb : (version-ta.has-hover ? #e0e0e0 : root.theme-color);
                             Text {
-                                text: "Version";
+                                text: root.selected-title == "" ? "Version" : root.selected-title;
                                 x: 0;
                                 y: 0;
                                 width: parent.width;
@@ -717,6 +717,7 @@ export component AppWindow inherits Window {
                                 font-weight: 600;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
+                                overflow: elide;
                             }
                             version-ta := TouchArea {
                                 enabled: !root.busy;
