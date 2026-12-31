@@ -1253,8 +1253,7 @@ public class GameHostActivity extends MainActivity {
             if (body != null && !body.isEmpty()
                     && !verb.equals("GET") && !verb.equals("HEAD")) {
                 connection.setDoOutput(true);
-                try (FileOutputStream out = new FileOutputStream(
-                        connection.getOutputStream())) {
+                try (java.io.OutputStream out = connection.getOutputStream()) {
                     out.write(body.getBytes(StandardCharsets.UTF_8));
                 }
             }
