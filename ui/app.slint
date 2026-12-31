@@ -4,6 +4,12 @@ export struct VersionItem {
     subtitle: string,
 }
 
+export struct AccountItem {
+    id: string,
+    name: string,
+    active: bool,
+}
+
 component FlatButton inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
@@ -66,6 +72,9 @@ export component AppWindow inherits Window {
     in-out property <color> theme-color: white;
     in-out property <int> theme-index: 0;
     in-out property <string> custom-hex: "#FFFFFF";
+    in-out property <[AccountItem]> accounts: [];
+    in-out property <bool> accounts-open: false;
+    in-out property <string> active-account-name: "";
 
     callback import-requested();
     callback import-installed-requested();
@@ -76,6 +85,10 @@ export component AppWindow inherits Window {
     callback settings-requested();
     callback apply-custom-color();
     callback version-selected(int);
+    callback accounts-requested();
+    callback accounts-refresh-requested();
+    callback account-selected(int);
+    callback add-account-requested();
 
     background: black;
 
@@ -116,6 +129,7 @@ export component AppWindow inherits Window {
             spacing: 12px;
             HorizontalLayout {
                 height: 44px;
+                spacing: 10px;
                 Rectangle {
                     width: 44px;
                     height: 44px;
@@ -135,6 +149,48 @@ export component AppWindow inherits Window {
                     }
                 }
                 Rectangle {
+                    width: 210px;
+                    height: 44px;
+                    border-width: 1px;
+                    border-color: root.theme-color;
+                    border-radius: 5px;
+                    background: account-ta.pressed ? #bbbbbb : (account-ta.has-hover ? #e0e0e0 : root.theme-color);
+                    Image {
+                        x: 12px;
+                        y: (parent.height - self.height) / 2;
+                        width: 23px;
+                        height: 23px;
+                        source: @image-url("account.svg");
+                    }
+                    Text {
+                        x: 43px;
+                        y: 0;
+                        width: parent.width - 68px;
+                        height: parent.height;
+                        text: root.active-account-name == "" ? "Account" : root.active-account-name;
+                        color: black;
+                        font-size: 16px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        horizontal-alignment: left;
+                        overflow: elide;
+                    }
+                    Text {
+                        x: parent.width - 26px;
+                        y: 0;
+                        width: 16px;
+                        height: parent.height;
+                        text: "v";
+                        color: black;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                        horizontal-alignment: center;
+                    }
+                    account-ta := TouchArea {
+                        clicked => { root.accounts-requested(); }
+                    }
+                }
+                Rectangle {
                     horizontal-stretch: 1;
                     background: transparent;
                 }
@@ -149,7 +205,7 @@ export component AppWindow inherits Window {
                     background: transparent;
                 }
                 Rectangle {
-                    width: 340px;
+                    width: 300px;
                     height: 54px;
                     border-width: 1px;
                     border-color: root.theme-color;
@@ -160,31 +216,26 @@ export component AppWindow inherits Window {
                         Rectangle {
                             horizontal-stretch: 1;
                             background: version-ta.pressed ? #bbbbbb : (version-ta.has-hover ? #e0e0e0 : root.theme-color);
-                            Text {
-                                text: "Version";
-                                x: 14px;
-                                y: 7px;
-                                color: #333333;
-                                font-size: 12px;
-                            }
                             if root.selected-title == "" : Text {
                                 text: "Not selected";
                                 x: 14px;
-                                y: 24px;
                                 width: parent.width - 28px;
+                                height: parent.height;
                                 color: black;
                                 font-size: 16px;
                                 font-weight: 600;
+                                vertical-alignment: center;
                                 overflow: elide;
                             }
                             if root.selected-title != "" : Text {
                                 text: root.selected-title;
                                 x: 14px;
-                                y: 24px;
                                 width: parent.width - 28px;
+                                height: parent.height;
                                 color: black;
                                 font-size: 16px;
                                 font-weight: 600;
+                                vertical-alignment: center;
                                 overflow: elide;
                             }
                             version-ta := TouchArea {
@@ -197,7 +248,7 @@ export component AppWindow inherits Window {
                             background: root.theme-color;
                         }
                         Rectangle {
-                            width: 140px;
+                            width: 130px;
                             background: !root.busy && root.selected-index >= 0
                                 ? (launch-ta.pressed ? #bbbbbb : (launch-ta.has-hover ? #e0e0e0 : root.theme-color))
                                 : #333333;

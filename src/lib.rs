@@ -2,7 +2,7 @@ mod platform;
 mod store;
 
 use jni::JNIEnv;
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -70,6 +70,42 @@ fn apply_versions_to_ui(ui: &AppWindow, versions: &[store::VersionInfo], selecte
         ui.set_selected_id(SharedString::default());
         ui.set_selected_title(SharedString::default());
     }
+}
+
+fn refresh_accounts(ui: &AppWindow) {
+    let json = platform::host_list_accounts_json().unwrap_or_else(|_| "[]".to_string());
+    let parsed: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap_or_default();
+    let mut active_name = String::new();
+    let items: Vec<AccountItem> = parsed
+        .iter()
+        .map(|value| {
+            let id = value
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let name = value
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Account")
+                .to_string();
+            let active = value
+                .get("active")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            if active {
+                active_name = name.clone();
+            }
+            AccountItem {
+                id: SharedString::from(id.as_str()),
+                name: SharedString::from(name.as_str()),
+                active,
+            }
+        })
+        .collect();
+    let model = std::rc::Rc::new(VecModel::from(items));
+    ui.set_accounts(ModelRc::from(model));
+    ui.set_active_account_name(SharedString::from(active_name.as_str()));
 }
 
 fn refresh_versions(ui: &AppWindow, preferred_selected: Option<&str>) {
@@ -272,6 +308,13 @@ pub fn handle_host_event(kind: i32, message: String) {
                 }
             });
         }
+        5 => {
+            // Account added
+            let _ = ui_weak.upgrade_in_event_loop(move |ui| {
+                refresh_accounts(&ui);
+                ui.set_accounts_open(true);
+            });
+        }
         _ => {}
     }
 }
@@ -321,7 +364,44 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
     ui.set_busy(false);
     let installed = platform::host_is_installed().unwrap_or(false);
     ui.set_installed_available(installed);
+    refresh_accounts(ui);
+    ui.set_accounts_open(false);
 
+    {
+        let weak = ui.as_weak();
+        ui.on_accounts_refresh_requested(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            refresh_accounts(&ui);
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_account_selected(move |idx| {
+            let Some(ui) = weak.upgrade() else { return };
+            let account_id = ui
+                .get_accounts()
+                .row_data(idx as usize)
+                .map(|item| item.id.to_string())
+                .unwrap_or_default();
+            if account_id.is_empty() {
+                return;
+            }
+            if let Err(error) = platform::host_select_account(&account_id) {
+                ui.set_message(SharedString::from(error.as_str()));
+            }
+            refresh_accounts(&ui);
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_add_account_requested(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            ui.set_accounts_open(false);
+            if let Err(error) = platform::host_open_account_login() {
+                ui.set_message(SharedString::from(error.as_str()));
+            }
+        });
+    }
     {
         let weak = ui.as_weak();
         ui.on_version_selected(move |idx| {
@@ -344,6 +424,7 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
         let weak = ui.as_weak();
         ui.on_versions_requested(move || {
             let Some(ui) = weak.upgrade() else { return };
+            ui.set_accounts_open(false);
             refresh_versions(&ui, None);
             ui.set_screen(SharedString::from("version"));
         });
@@ -352,6 +433,7 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
         let weak = ui.as_weak();
         ui.on_settings_requested(move || {
             let Some(ui) = weak.upgrade() else { return };
+            ui.set_accounts_open(false);
             ui.set_screen(SharedString::from("settings"));
         });
     }
