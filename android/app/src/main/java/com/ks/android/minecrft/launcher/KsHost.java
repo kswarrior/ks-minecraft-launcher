@@ -411,20 +411,6 @@ public final class KsHost {
             if (total <= 0) {
                 throw new IOException("Plugin JSON inside package is empty");
             }
-            try {
-                String extracted = new String(readAllBytes(destination), StandardCharsets.UTF_8);
-                JSONObject manifest = new JSONObject(extracted);
-                String type = manifest.optString("type", "").trim();
-                String entry = manifest.optString("entry", "").trim();
-                boolean hasFeatures = manifest.has("features");
-                if (type.equals("preload-native")
-                        || (entry.toLowerCase(Locale.ROOT).endsWith(".so") && !hasFeatures)) {
-                    throw new IOException(
-                            "LeviLauncher native .levipack/.mcmod mods require preload-native .so loading, which is not supported by the KS MCL plugin runtime yet");
-                }
-            } catch (org.json.JSONException ignored) {
-                // Let the Rust plugin importer report JSON syntax errors.
-            }
         } catch (IOException error) {
             if (destination.exists()) {
                 destination.delete();
