@@ -648,17 +648,20 @@ public class SlintAndroidJavaHelper {
     // Uses dark system bar icons when `light` is true, light ones otherwise.
     public void set_light_system_bars(boolean light) {
         mActivity.runOnUiThread(() -> {
+            View decorView = mActivity.getWindow().getDecorView();
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                         | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                mActivity.getWindow().getInsetsController().setSystemBarsAppearance(light ? mask : 0, mask);
+                WindowInsetsController controller = decorView.getWindowInsetsController();
+                if (controller != null) {
+                    controller.setSystemBarsAppearance(light ? mask : 0, mask);
+                }
                 return;
             }
             int flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
             }
-            View decorView = mActivity.getWindow().getDecorView();
             int visibility = decorView.getSystemUiVisibility();
             decorView.setSystemUiVisibility(light ? visibility | flags : visibility & ~flags);
         });

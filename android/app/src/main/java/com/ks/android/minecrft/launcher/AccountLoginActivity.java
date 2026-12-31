@@ -53,8 +53,8 @@ public class AccountLoginActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         try {
-            SystemUi.hideSystemBars(this);
             buildUi();
+            SystemUi.hideSystemBars(this);
             startWebLogin();
         } catch (Throwable error) {
             showFallback(error);

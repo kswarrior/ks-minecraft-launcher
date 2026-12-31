@@ -25,7 +25,8 @@
 - **Fixed (runtime crash report)**:
   - `Microsoft sign-in could not be opened. Attempt to invoke virtual method 'android.view.WindowInsetsController com.android.internal.policy.DecorView.getWindowInsetsController()' on a null object reference`
   - Cause: `AccountLoginActivity.onCreate` called `SystemUi.hideSystemBars(this)` before `setContentView()`. On API 30+ `PhoneWindow.getInsetsController()` dereferences `mDecor`, which is still null before the decor view exists, so the call threw and the fallback error screen was shown.
-  - Fix: `SystemUi.hideSystemBars` now forces decor creation via `window.getDecorView()` and swallows non-fatal system UI errors; `AccountLoginActivity.onCreate` builds the UI before hiding system bars; added `LoginTheme` in `values-v35/themes.xml` with `windowOptOutEdgeToEdgeEnforcement` for Android 15+.
+  - Fix (matches LeviLauncher `BaseActivity.hideSystemUI()`): obtain `View decorView = window.getDecorView()` first and call `decorView.getWindowInsetsController()` directly instead of `window.getInsetsController()`, which dereferences `PhoneWindow.mDecor`; null-check the controller and catch system UI failures. `AccountLoginActivity.onCreate` builds the UI before hiding system bars. `SlintAndroidJavaHelper.set_light_system_bars` uses the same decor-based null-safe lookup. Added `LoginTheme` in `values-v35/themes.xml` with `windowOptOutEdgeToEdgeEnforcement` for Android 15+.
+  - Reference checked: cloned `https://github.com/LiteLDev/LeviLauncher-Android`; its `BaseActivity.hideSystemUI()` and `MsftLoginActivity` use the decor-view insets controller API with a null check.
 - **Not yet verified at runtime**:
   - No ARM Android device / Minecraft APK available in this environment, so an end-to-end Microsoft sign-in and in-game auto-login still needs a manual device test.
 
