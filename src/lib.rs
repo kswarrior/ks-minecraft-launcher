@@ -311,20 +311,34 @@ fn refresh_packs(ui: &AppWindow) {
     if version_id.is_empty() {
         let empty = std::rc::Rc::new(VecModel::<PackItem>::from(Vec::<PackItem>::new()));
         ui.set_resource_packs(ModelRc::from(empty.clone()));
-        ui.set_behavior_packs(ModelRc::from(empty));
+        ui.set_behavior_packs(ModelRc::from(empty.clone()));
+        ui.set_skin_packs(ModelRc::from(empty.clone()));
+        ui.set_worlds(ModelRc::from(empty));
         return;
     }
     let resource_json = platform::host_list_packs_json(&version_id, "resource")
         .unwrap_or_else(|_| "[]".to_string());
     let behavior_json = platform::host_list_packs_json(&version_id, "behavior")
         .unwrap_or_else(|_| "[]".to_string());
+    let skin_json = platform::host_list_packs_json(&version_id, "skin")
+        .unwrap_or_else(|_| "[]".to_string());
+    let worlds_json = platform::host_list_worlds_json(&version_id)
+        .unwrap_or_else(|_| "[]".to_string());
     let resource_items = parse_pack_items(&resource_json);
     let behavior_items = parse_pack_items(&behavior_json);
+    let skin_items = parse_pack_items(&skin_json);
+    let world_items = parse_pack_items(&worlds_json);
     ui.set_resource_packs(ModelRc::from(std::rc::Rc::new(VecModel::from(
         resource_items,
     ))));
     ui.set_behavior_packs(ModelRc::from(std::rc::Rc::new(VecModel::from(
         behavior_items,
+    ))));
+    ui.set_skin_packs(ModelRc::from(std::rc::Rc::new(VecModel::from(
+        skin_items,
+    ))));
+    ui.set_worlds(ModelRc::from(std::rc::Rc::new(VecModel::from(
+        world_items,
     ))));
 }
 
@@ -1019,9 +1033,21 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
                 ui.set_pack_status(SharedString::from("Select a Minecraft version first"));
                 return;
             }
-            let kind_name = if kind == 1 { "behavior" } else { "resource" };
+            let kind_name = match kind {
+                1 => "behavior",
+                2 => "world",
+                3 => "skin",
+                _ => "resource",
+            };
+            let prompt = if kind == 2 {
+                "Choose a world file..."
+            } else if kind == 3 {
+                "Choose a skin pack file..."
+            } else {
+                "Choose a pack file..."
+            };
             ui.set_pack_importing(true);
-            ui.set_pack_status(SharedString::from("Choose a pack file..."));
+            ui.set_pack_status(SharedString::from(prompt));
             if let Err(error) = platform::host_open_pack_picker(&version_id, kind_name) {
                 ui.set_pack_importing(false);
                 ui.set_pack_status(SharedString::from(format!("Pack import failed: {error}").as_str()));

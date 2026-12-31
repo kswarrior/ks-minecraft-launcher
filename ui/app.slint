@@ -368,9 +368,15 @@ export component AppWindow inherits Window {
     in-out property <bool> import-background: false;
     in-out property <[PackItem]> resource-packs: [];
     in-out property <[PackItem]> behavior-packs: [];
+    in-out property <[PackItem]> skin-packs: [];
+    in-out property <[PackItem]> worlds: [];
     in-out property <bool> pack-importing: false;
     in-out property <string> pack-status: "";
-    property <[PackItem]> visible-packs: root.library-tab == 0 ? root.resource-packs : root.behavior-packs;
+    property <[PackItem]> visible-packs: root.library-tab == 2
+        ? root.worlds
+        : (root.library-tab == 3
+            ? root.skin-packs
+            : (root.library-tab == 1 ? root.behavior-packs : root.resource-packs));
     in-out property <bool> launch-failed: false;
     in-out property <bool> installed-available: false;
     in-out property <color> theme-color: #006400;
@@ -1661,18 +1667,20 @@ export component AppWindow inherits Window {
                                 horizontal-stretch: 1;
                                 background: transparent;
                             }
-                            if root.library-tab == 0 || root.library-tab == 1 : FlatButton {
-                                label: root.pack-importing ? "Importing..." : "Import Pack";
+                            if root.library-tab == 0 || root.library-tab == 1 || root.library-tab == 2 || root.library-tab == 3 : FlatButton {
+                                label: root.pack-importing
+                                    ? "Importing..."
+                                    : (root.library-tab == 2 ? "Import World" : "Import Pack");
                                 label-size: 13px;
-                                width: 128px;
+                                width: 140px;
                                 height: 34px;
                                 radius: root.button-radius * 1px;
                                 enabled: !root.pack-importing;
                                 accent-color: root.theme-color;
-                                clicked => { root.import-pack-requested(root.library-tab == 1 ? 1 : 0); }
+                                clicked => { root.import-pack-requested(root.library-tab); }
                             }
                         }
-                        if (root.library-tab == 0 || root.library-tab == 1) && root.pack-status != "" : Text {
+                        if (root.library-tab == 0 || root.library-tab == 1 || root.library-tab == 2 || root.library-tab == 3) && root.pack-status != "" : Text {
                             width: 100%;
                             text: root.pack-status;
                             color: #cccccc;
@@ -1685,7 +1693,7 @@ export component AppWindow inherits Window {
                             vertical-stretch: 1;
                             background: transparent;
                             clip: true;
-                            if root.library-tab == 0 || root.library-tab == 1 : Flickable {
+                            if root.library-tab == 0 || root.library-tab == 1 || root.library-tab == 2 || root.library-tab == 3 : Flickable {
                                 width: 100%;
                                 height: 100%;
                                 content-width: self.width;
@@ -1737,6 +1745,22 @@ export component AppWindow inherits Window {
                                                     source: @image-url("behavior_pack.svg");
                                                     image-fit: contain;
                                                 }
+                                                if !item.has-icon && root.library-tab == 2 : Image {
+                                                    x: 10px;
+                                                    y: 10px;
+                                                    width: parent.width - 20px;
+                                                    height: parent.height - 20px;
+                                                    source: @image-url("world.svg");
+                                                    image-fit: contain;
+                                                }
+                                                if !item.has-icon && root.library-tab == 3 : Image {
+                                                    x: 10px;
+                                                    y: 10px;
+                                                    width: parent.width - 20px;
+                                                    height: parent.height - 20px;
+                                                    source: @image-url("skin_pack.svg");
+                                                    image-fit: contain;
+                                                }
                                             }
                                             Text {
                                                 x: 76px;
@@ -1778,7 +1802,7 @@ export component AppWindow inherits Window {
                                     }
                                 }
                             }
-                            if (root.library-tab == 0 || root.library-tab == 1) && root.visible-packs.length == 0 : Text {
+                            if (root.library-tab == 0 || root.library-tab == 1 || root.library-tab == 2 || root.library-tab == 3) && root.visible-packs.length == 0 : Text {
                                 text: root.pack-importing
                                     ? "Importing pack..."
                                     : "No packs added in Minecraft yet.\nUse Import Pack to add one.";

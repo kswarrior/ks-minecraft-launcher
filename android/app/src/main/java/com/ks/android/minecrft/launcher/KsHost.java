@@ -23,6 +23,7 @@ import org.levimc.launcher.util.NativeImageGuard;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
+import java.io.DataInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -39,6 +40,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.zip.GZIPInputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -989,7 +991,15 @@ public final class KsHost {
             throw new IllegalArgumentException("Pack picker requires an Activity context");
         }
         PACK_PICKER_VERSION_ID = versionId == null ? "" : versionId;
-        PACK_PICKER_KIND = "behavior".equals(kind) ? 1 : 0;
+        if ("behavior".equals(kind)) {
+            PACK_PICKER_KIND = 1;
+        } else if ("world".equals(kind)) {
+            PACK_PICKER_KIND = 2;
+        } else if ("skin".equals(kind)) {
+            PACK_PICKER_KIND = 3;
+        } else {
+            PACK_PICKER_KIND = 0;
+        }
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
@@ -1017,7 +1027,14 @@ public final class KsHost {
     public static String listPacksJson(Context context, String versionId, String kind) {
         JSONArray array = new JSONArray();
         try {
-            String packKind = "behavior".equals(kind) ? "behavior" : "resource";
+            String packKind;
+            if ("behavior".equals(kind)) {
+                packKind = "behavior";
+            } else if ("skin".equals(kind)) {
+                packKind = "skin";
+            } else {
+                packKind = "resource";
+            }
             if (versionId == null || versionId.trim().isEmpty()) {
                 return array.toString();
             }
@@ -1086,9 +1103,19 @@ public final class KsHost {
                 versionId);
     }
 
+    private static String packFolderForKind(String kind) {
+        if ("behavior".equals(kind)) {
+            return "behavior_packs";
+        }
+        if ("skin".equals(kind)) {
+            return "skin_packs";
+        }
+        return "resource_packs";
+    }
+
     private static List<File> candidatePackRoots(
             Context context, String versionId, String kind) {
-        String folder = "behavior".equals(kind) ? "behavior_packs" : "resource_packs";
+        String folder = packFolderForKind(kind);
         List<File> roots = new ArrayList<>();
         File externalDir = externalRootForVersion(context, versionId);
         File versionDir = versionDirForId(context, versionId);
@@ -1101,10 +1128,24 @@ public final class KsHost {
         return roots;
     }
 
-    private static File primaryPackRoot(
-            Context context, String versionId, int kind) {
-        String kindName = kind == 1 ? "behavior" : "resource";
-        List<File> roots = candidatePackRoots(context, versionId, kindName);
+    private static List<File> candidateWorldRoots(Context context, String versionId) {
+        List<File> roots = new ArrayList<>();
+        File externalDir = externalRootForVersion(context, versionId);
+        File versionDir = versionDirForId(context, versionId);
+        File externalMojang = new File(new File(externalDir, "games"), "com.mojang");
+        File internalMojang = new File(new File(new File(versionDir, "game_files"),
+                "games"), "com.mojang");
+        for (String folder : new String[] { "minecraftWorlds", "worlds" }) {
+            roots.add(new File(externalMojang, folder));
+            roots.add(new File(externalDir, folder));
+            roots.add(new File(internalMojang, folder));
+            roots.add(new File(new File(versionDir, "game_files"), folder));
+            roots.add(new File(versionDir, folder));
+        }
+        return roots;
+    }
+
+    private static File chooseExistingRoot(List<File> roots) {
         File existingEmpty = null;
         for (File root : roots) {
             if (!root.isDirectory()) {
@@ -1119,6 +1160,266 @@ public final class KsHost {
             }
         }
         return existingEmpty != null ? existingEmpty : roots.get(0);
+    }
+
+    private static File primaryPackRoot(
+            Context context, String versionId, int kind) {
+        String kindName;
+        if (kind == 1) {
+            kindName = "behavior";
+        } else if (kind == 3) {
+            kindName = "skin";
+        } else {
+            kindName = "resource";
+        }
+        return chooseExistingRoot(candidatePackRoots(context, versionId, kindName));
+    }
+
+    private static File primaryWorldRoot(Context context, String versionId) {
+        return chooseExistingRoot(candidateWorldRoots(context, versionId));
+    }
+
+    public static String listWorldsJson(Context context, String versionId) {
+        JSONArray array = new JSONArray();
+        try {
+            if (versionId == null || versionId.trim().isEmpty()) {
+                return array.toString();
+            }
+            Set<String> seenPaths = new HashSet<>();
+            for (File root : candidateWorldRoots(context, versionId)) {
+                File[] children = root.listFiles();
+                if (children == null) {
+                    continue;
+                }
+                for (File child : children) {
+                    if (child == null || !child.isDirectory()
+                            || child.getName().startsWith(".")) {
+                        continue;
+                    }
+                    if (!new File(child, "level.dat").isFile()) {
+                        continue;
+                    }
+                    String canonical;
+                    try {
+                        canonical = child.getCanonicalPath();
+                    } catch (IOException ignored) {
+                        canonical = child.getAbsolutePath();
+                    }
+                    if (!seenPaths.add(canonical)) {
+                        continue;
+                    }
+                    String name = readWorldName(child);
+                    if (name.isEmpty()) {
+                        name = child.getName();
+                    }
+                    String version = readWorldVersion(new File(child, "level.dat"));
+                    String icon = findWorldIcon(child);
+                    JSONObject item = new JSONObject();
+                    item.put("id", child.getName());
+                    item.put("name", name);
+                    item.put("version", version);
+                    item.put("description", "Minecraft Bedrock World");
+                    item.put("icon", icon);
+                    item.put("path", child.getAbsolutePath());
+                    array.put(item);
+                }
+            }
+        } catch (Throwable error) {
+            Log.w(TAG, "Unable to list worlds", error);
+        }
+        return array.toString();
+    }
+
+    private static String readWorldName(File worldDir) {
+        File levelName = new File(worldDir, "levelname.txt");
+        if (!levelName.isFile()) {
+            return "";
+        }
+        try {
+            String text = new String(readAllBytes(levelName), StandardCharsets.UTF_8);
+            if (!text.isEmpty() && text.charAt(0) == '\ufeff') {
+                text = text.substring(1);
+            }
+            return cleanValue(text);
+        } catch (Throwable error) {
+            return "";
+        }
+    }
+
+    private static String findWorldIcon(File worldDir) {
+        File[] files = worldDir.listFiles();
+        if (files == null) {
+            return "";
+        }
+        File fallback = null;
+        for (File file : files) {
+            if (file == null || !file.isFile()) {
+                continue;
+            }
+            String lower = file.getName().toLowerCase(Locale.US);
+            if (lower.equals("world_icon.jpeg")) {
+                return file.getAbsolutePath();
+            }
+            if (fallback == null && lower.startsWith("world_icon")) {
+                fallback = file;
+            }
+        }
+        return fallback == null ? "" : fallback.getAbsolutePath();
+    }
+
+    private static String readWorldVersion(File levelDat) {
+        if (!levelDat.isFile()) {
+            return "";
+        }
+        try {
+            byte[] raw = readAllBytes(levelDat);
+            if (raw.length < 3) {
+                return "";
+            }
+            InputStream source = new java.io.ByteArrayInputStream(raw);
+            if ((raw[0] & 0xff) == 0x1f && (raw[1] & 0xff) == 0x8b) {
+                source = new GZIPInputStream(source);
+            }
+            DataInputStream input = new DataInputStream(source);
+            int rootType = input.readUnsignedByte();
+            if (rootType != 10) {
+                return "";
+            }
+            readNbtString(input);
+            while (true) {
+                int type = input.readUnsignedByte();
+                if (type == 0) {
+                    break;
+                }
+                String key = readNbtString(input);
+                if ("lastOpenedWithVersion".equals(key) && type == 9) {
+                    int elementType = input.readUnsignedByte();
+                    int length = input.readInt();
+                    if (elementType == 3 && length > 0 && length <= 16) {
+                        StringBuilder builder = new StringBuilder();
+                        for (int i = 0; i < length; i++) {
+                            if (i > 0) {
+                                builder.append('.');
+                            }
+                            builder.append(input.readInt());
+                        }
+                        return builder.toString();
+                    }
+                    skipNbtListBody(input, elementType, length, 1);
+                } else {
+                    skipNbtPayload(input, type, 1);
+                }
+            }
+        } catch (Throwable error) {
+            return "";
+        }
+        return "";
+    }
+
+    private static String readNbtString(DataInputStream input) throws IOException {
+        int length = input.readUnsignedShort();
+        byte[] bytes = new byte[length];
+        input.readFully(bytes);
+        return new String(bytes, StandardCharsets.UTF_8);
+    }
+
+    private static void skipNbtPayload(DataInputStream input, int type, int depth)
+            throws IOException {
+        if (depth > 64) {
+            throw new IOException("NBT data is too deeply nested");
+        }
+        switch (type) {
+            case 1:
+                input.readByte();
+                break;
+            case 2:
+                input.readShort();
+                break;
+            case 3:
+                input.readInt();
+                break;
+            case 4:
+                input.readLong();
+                break;
+            case 5:
+                input.readFloat();
+                break;
+            case 6:
+                input.readDouble();
+                break;
+            case 7: {
+                int length = input.readInt();
+                if (length < 0 || length > 64 * 1024 * 1024) {
+                    throw new IOException("Invalid NBT byte array");
+                }
+                skipFully(input, length);
+                break;
+            }
+            case 8:
+                readNbtString(input);
+                break;
+            case 9: {
+                int elementType = input.readUnsignedByte();
+                int length = input.readInt();
+                skipNbtListBody(input, elementType, length, depth);
+                break;
+            }
+            case 10:
+                while (true) {
+                    int childType = input.readUnsignedByte();
+                    if (childType == 0) {
+                        break;
+                    }
+                    readNbtString(input);
+                    skipNbtPayload(input, childType, depth + 1);
+                }
+                break;
+            case 11: {
+                int length = input.readInt();
+                if (length < 0 || length > 16 * 1024 * 1024) {
+                    throw new IOException("Invalid NBT int array");
+                }
+                for (int i = 0; i < length; i++) {
+                    input.readInt();
+                }
+                break;
+            }
+            case 12: {
+                long length = input.readLong();
+                if (length < 0 || length > 64L * 1024L * 1024L) {
+                    throw new IOException("Invalid NBT long array");
+                }
+                for (long i = 0; i < length; i++) {
+                    input.readLong();
+                }
+                break;
+            }
+            default:
+                throw new IOException("Unknown NBT type " + type);
+        }
+    }
+
+    private static void skipNbtListBody(
+            DataInputStream input, int elementType, int length, int depth)
+            throws IOException {
+        if (length < 0 || length > 16 * 1024 * 1024) {
+            throw new IOException("Invalid NBT list");
+        }
+        for (int i = 0; i < length; i++) {
+            skipNbtPayload(input, elementType, depth + 1);
+        }
+    }
+
+    private static void skipFully(DataInputStream input, int length) throws IOException {
+        int remaining = length;
+        while (remaining > 0) {
+            int skipped = input.skipBytes(remaining);
+            if (skipped <= 0) {
+                input.readByte();
+                skipped = 1;
+            }
+            remaining -= skipped;
+        }
     }
 
     private static JSONObject readPackManifest(File packDir) {
@@ -1196,6 +1497,102 @@ public final class KsHost {
         return fallback == null ? "" : fallback.getAbsolutePath();
     }
 
+    private static void importWorldFromUri(Context context, Uri uri, String versionId) {
+        emitPackStatus("busy", "Importing world...");
+        File workRoot = new File(new File(context.getFilesDir(), "ksmcl"),
+                "world_import_" + UUID.randomUUID());
+        int imported = 0;
+        try {
+            if (!workRoot.mkdirs()) {
+                throw new IOException("Could not create import folder");
+            }
+            File archive = new File(workRoot, "world.mcworld");
+            InputStream raw = context.getContentResolver().openInputStream(uri);
+            if (raw == null) {
+                throw new IOException("Selected file could not be opened");
+            }
+            try (InputStream input = new BufferedInputStream(raw);
+                 OutputStream output = new BufferedOutputStream(
+                         new FileOutputStream(archive), 256 * 1024)) {
+                copyStream(input, output);
+            }
+            if (archive.length() <= 0) {
+                throw new IOException("Selected file is empty");
+            }
+            File unpackDir = new File(workRoot, "unpacked");
+            if (!unpackDir.mkdirs()) {
+                throw new IOException("Could not create extraction folder");
+            }
+            extractZip(archive, unpackDir);
+            List<File> worldRoots = new ArrayList<>();
+            findWorldRoots(unpackDir, worldRoots, 0);
+            if (worldRoots.isEmpty()) {
+                throw new IOException("No Minecraft world found in this file");
+            }
+            for (File sourceRoot : worldRoots) {
+                installWorldDirectory(context, versionId, sourceRoot);
+                imported++;
+            }
+            emitPackStatus("done", "Imported " + imported + " world"
+                    + (imported == 1 ? "" : "s"));
+        } catch (Throwable error) {
+            emitPackStatus("error", "World import failed: " + describe(error));
+        } finally {
+            deleteRecursively(workRoot);
+        }
+    }
+
+    private static void findWorldRoots(File dir, List<File> worldRoots, int depth) {
+        if (dir == null || !dir.isDirectory() || depth > 4) {
+            return;
+        }
+        if (new File(dir, "level.dat").isFile()) {
+            worldRoots.add(dir);
+            return;
+        }
+        File[] files = dir.listFiles();
+        if (files == null) {
+            return;
+        }
+        for (File file : files) {
+            if (file != null && file.isDirectory()) {
+                findWorldRoots(file, worldRoots, depth + 1);
+            }
+        }
+    }
+
+    private static void installWorldDirectory(
+            Context context, String versionId, File sourceRoot) throws IOException {
+        File worldsRoot = primaryWorldRoot(context, versionId);
+        if (!worldsRoot.isDirectory() && !worldsRoot.mkdirs()
+                && !worldsRoot.isDirectory()) {
+            throw new IOException("Could not create Minecraft worlds folder");
+        }
+        File tempTarget = new File(worldsRoot, ".import-" + UUID.randomUUID());
+        if (!tempTarget.mkdirs()) {
+            throw new IOException("Could not create world staging folder");
+        }
+        try {
+            copyDirectory(sourceRoot, tempTarget);
+            String baseName = Long.toString(System.currentTimeMillis());
+            File finalTarget = new File(worldsRoot, baseName);
+            int suffix = 2;
+            while (finalTarget.exists()) {
+                finalTarget = new File(worldsRoot, baseName + "_" + suffix++);
+            }
+            if (!tempTarget.renameTo(finalTarget)) {
+                copyDirectory(tempTarget, finalTarget);
+            }
+            deleteRecursively(tempTarget);
+        } catch (Throwable error) {
+            deleteRecursively(tempTarget);
+            if (error instanceof IOException) {
+                throw (IOException) error;
+            }
+            throw new IOException(describe(error));
+        }
+    }
+
     private static void emitPackStatus(String state, String message) {
         emit(12, state + "|" + (message == null ? "" : message));
     }
@@ -1204,6 +1601,10 @@ public final class KsHost {
             Context context, Uri uri, String versionId, int defaultKind) {
         if (versionId == null || versionId.trim().isEmpty()) {
             emitPackStatus("error", "Select a Minecraft version first");
+            return;
+        }
+        if (defaultKind == 2) {
+            importWorldFromUri(context, uri, versionId);
             return;
         }
         emitPackStatus("busy", "Importing pack...");
@@ -1368,6 +1769,7 @@ public final class KsHost {
         List<Integer> kinds = new ArrayList<>();
         boolean hasResource = false;
         boolean hasBehavior = false;
+        boolean hasSkin = false;
         JSONArray modules = manifest.optJSONArray("modules");
         if (modules != null) {
             for (int i = 0; i < modules.length(); i++) {
@@ -1380,6 +1782,8 @@ public final class KsHost {
                     hasResource = true;
                 } else if (type.equals("data")) {
                     hasBehavior = true;
+                } else if (type.equals("skin_pack")) {
+                    hasSkin = true;
                 }
             }
         }
@@ -1389,8 +1793,11 @@ public final class KsHost {
         if (hasBehavior) {
             kinds.add(1);
         }
+        if (hasSkin) {
+            kinds.add(3);
+        }
         if (kinds.isEmpty()) {
-            kinds.add(defaultKind == 1 ? 1 : 0);
+            kinds.add(defaultKind == 1 ? 1 : (defaultKind == 3 ? 3 : 0));
         }
 
         int installed = 0;
@@ -1468,7 +1875,13 @@ public final class KsHost {
             base = base.substring(1);
         }
         if (base.isEmpty()) {
-            base = kind == 1 ? "behavior_pack" : "resource_pack";
+            if (kind == 1) {
+                base = "behavior_pack";
+            } else if (kind == 3) {
+                base = "skin_pack";
+            } else {
+                base = "resource_pack";
+            }
         }
         if (base.length() > 40) {
             base = base.substring(0, 40);
