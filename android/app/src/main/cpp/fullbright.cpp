@@ -62,7 +62,7 @@ std::atomic<bool> g_enabled{false};
 std::atomic<int> g_hook_count{0};
 LightFn g_originals[kBuilderCount] = {nullptr, nullptr, nullptr};
 bool g_installed[kBuilderCount] = {false, false, false};
-bool g_scan_complete = false;
+std::atomic<bool> g_scan_complete{false};
 int g_vtable_hooks = 0;
 uintptr_t g_signature_patch_address = 0;
 uint8_t g_signature_original[12] = {};
@@ -291,8 +291,13 @@ bool hook_builder(const ModuleInfo& module, const char* type_name, int builder_i
     return false;
 }
 
-std::vector<const uint8_t*> parse_mask_signature() {
-    std::vector<const uint8_t*> tokens;
+struct PatternByte {
+    uint8_t value;
+    bool wildcard;
+};
+
+std::vector<PatternByte> parse_mask_signature() {
+    std::vector<PatternByte> tokens;
     const char* cursor = kFullbrightSignature;
     while (*cursor != '\0') {
         while (*cursor == ' ') {
@@ -302,12 +307,12 @@ std::vector<const uint8_t*> parse_mask_signature() {
             break;
         }
         if (*cursor == '?') {
-            tokens.push_back(nullptr);
+            tokens.push_back(PatternByte{0, true});
             cursor++;
         } else {
-            char value = 0;
+            uint8_t value = 0;
             int nibbles = 0;
-            while (nibbles < 2) {
+            while (nibbles < 2 && *cursor != '\0' && *cursor != ' ') {
                 const char c = *cursor++;
                 uint8_t digit;
                 if (c >= '0' && c <= '9') {
@@ -319,27 +324,20 @@ std::vector<const uint8_t*> parse_mask_signature() {
                 } else {
                     return {};
                 }
-                value = static_cast<char>((static_cast<uint8_t>(value) << 4) | digit);
+                value = static_cast<uint8_t>((value << 4) | digit);
                 nibbles++;
             }
-            tokens.push_back(reinterpret_cast<const uint8_t*>(
-                    static_cast<uintptr_t>(static_cast<uint8_t>(value))));
-        }
-        while (*cursor != '\0' && *cursor != ' ') {
-            cursor++;
+            if (nibbles != 2) {
+                return {};
+            }
+            tokens.push_back(PatternByte{value, false});
         }
     }
     return tokens;
 }
 
-bool signature_token_matches(uint8_t token, uint8_t value) {
-    const uintptr_t marker = reinterpret_cast<uintptr_t>(&token);
-    // Tokens store literal values as low integers and wildcards as nullptr.
-    return marker == 0 || token == value;
-}
-
 uintptr_t find_signature_address(const ModuleInfo& module) {
-    std::vector<const uint8_t*> tokens = parse_mask_signature();
+    const std::vector<PatternByte> tokens = parse_mask_signature();
     if (tokens.empty()) {
         return 0;
     }
@@ -358,9 +356,7 @@ uintptr_t find_signature_address(const ModuleInfo& module) {
         for (uintptr_t offset = 0; offset <= last; offset += 4) {
             bool matches = true;
             for (size_t j = 0; j < pattern_size; ++j) {
-                const uint8_t expected = static_cast<uint8_t>(
-                        reinterpret_cast<uintptr_t>(tokens[j]));
-                if (tokens[j] != nullptr && bytes[offset + j] != expected) {
+                if (!tokens[j].wildcard && bytes[offset + j] != tokens[j].value) {
                     matches = false;
                     break;
                 }
@@ -419,8 +415,7 @@ bool set_signature_patch(bool enabled) {
 
 int ensure_hooks_installed() {
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!g_scan_complete) {
-        g_scan_complete = true;
+    if (!g_scan_complete.exchange(true, std::memory_order_acq_rel)) {
         ModuleInfo module;
         if (!load_minecraft_module(&module)) {
             __android_log_print(ANDROID_LOG_WARN, kTag,
@@ -464,16 +459,11 @@ extern "C" JNIEXPORT jint JNICALL
 Java_com_ks_android_minecrft_launcher_GameHostActivity_nativeSetFullbright(
         JNIEnv*, jobject, jboolean enabled) {
     const bool enable = enabled == JNI_TRUE;
-    std::lock_guard<std::mutex> lock(g_mutex);
-    int hooks = g_hook_count.load(std::memory_order_acquire);
-    if (hooks == 0 && !g_scan_complete) {
-        // ensure_hooks_installed acquires the same mutex; release it first.
-        g_mutex.unlock();
-        hooks = ensure_hooks_installed();
-        g_mutex.lock();
-    } else if (g_scan_complete) {
-        hooks = g_hook_count.load(std::memory_order_acquire);
+    if (!g_scan_complete.load(std::memory_order_acquire)) {
+        ensure_hooks_installed();
     }
+    std::lock_guard<std::mutex> lock(g_mutex);
+    const int hooks = g_hook_count.load(std::memory_order_acquire);
     if (enable && hooks <= 0) {
         g_enabled.store(false, std::memory_order_release);
         return 0;

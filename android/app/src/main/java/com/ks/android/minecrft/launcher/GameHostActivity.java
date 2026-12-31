@@ -13,19 +13,25 @@ import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.PixelCopy;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.animation.AccelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
@@ -89,7 +95,11 @@ public class GameHostActivity extends MainActivity {
     static final String EXTRA_OBB_DIR = "ks.obb_dir";
     static final String EXTRA_STATUS_FILE = "ks.status_file";
     static final String EXTRA_THEME_COLOR = "ks.theme_color";
+    static final String EXTRA_MENU_BLUR = "ks.menu_blur";
+    static final String EXTRA_MENU_OPACITY = "ks.menu_opacity";
     private static final int DEFAULT_THEME_COLOR = 0xFF006400;
+    private static final float DEFAULT_MENU_BLUR = 18f;
+    private static final float DEFAULT_MENU_OPACITY = 78f;
 
     private String statusFile;
     private String versionName = "";
@@ -104,6 +114,11 @@ public class GameHostActivity extends MainActivity {
     private boolean runtimeStarted;
     private boolean failed;
     private int overlayAccent = DEFAULT_THEME_COLOR;
+    private float overlayMenuBlur = DEFAULT_MENU_BLUR;
+    private float overlayMenuOpacity = DEFAULT_MENU_OPACITY;
+    private int modeMenuSidebarWidth;
+    private SidebarBackdropDrawable modeMenuLeftBackground;
+    private SidebarBackdropDrawable modeMenuRightBackground;
     private FrameLayout modeMenuOverlay;
     private View modeMenuScrim;
     private View modeMenuLeft;
@@ -111,6 +126,7 @@ public class GameHostActivity extends MainActivity {
     private ImageView modeMenuButton;
     private TextView fullbrightButton;
     private boolean modeMenuOpen;
+    private int menuCaptureToken;
     private boolean fullbrightEnabled;
     private final Object statusLock = new Object();
 
@@ -143,6 +159,10 @@ public class GameHostActivity extends MainActivity {
                 : "";
         if (launchIntent != null) {
             overlayAccent = launchIntent.getIntExtra(EXTRA_THEME_COLOR, DEFAULT_THEME_COLOR);
+            overlayMenuBlur = Math.max(0f, Math.min(40f,
+                    launchIntent.getFloatExtra(EXTRA_MENU_BLUR, DEFAULT_MENU_BLUR)));
+            overlayMenuOpacity = Math.max(20f, Math.min(100f,
+                    launchIntent.getFloatExtra(EXTRA_MENU_OPACITY, DEFAULT_MENU_OPACITY)));
         }
         if (savedInstanceState != null) {
             // Match LeviLauncher: never restore a second native Minecraft
@@ -236,20 +256,10 @@ public class GameHostActivity extends MainActivity {
         return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), content, null);
     }
 
-    private Drawable sidebarBackground(boolean leftSide, int strokeColor, int strokeWidthPx) {
-        GradientDrawable shape = new GradientDrawable();
-        shape.setShape(GradientDrawable.RECTANGLE);
-        shape.setColor(0xF015181D);
-        float r = dp(18);
-        if (leftSide) {
-            shape.setCornerRadii(new float[] {0, 0, r, r, r, r, 0, 0});
-        } else {
-            shape.setCornerRadii(new float[] {r, r, 0, 0, 0, 0, r, r});
-        }
-        if (strokeWidthPx > 0) {
-            shape.setStroke(strokeWidthPx, strokeColor);
-        }
-        return shape;
+    private int menuOverlayColor() {
+        int alpha = Math.round(overlayMenuOpacity * 255f / 100f);
+        alpha = Math.max(0, Math.min(255, alpha));
+        return (alpha << 24) | 0x0015181D;
     }
 
     private TextView menuFeatureButton(String label) {
@@ -293,12 +303,16 @@ public class GameHostActivity extends MainActivity {
         int screenWidth = getResources().getDisplayMetrics().widthPixels;
         int sidebarWidth = Math.round(
                 Math.min(dp(210), Math.max(dp(150), screenWidth * 30 / 100)) * 1.75f);
+        modeMenuSidebarWidth = sidebarWidth;
+
+        modeMenuLeftBackground = new SidebarBackdropDrawable(true, dp(18), menuOverlayColor());
+        modeMenuRightBackground = new SidebarBackdropDrawable(false, dp(18), menuOverlayColor());
 
         LinearLayout leftSidebar = new LinearLayout(this);
         leftSidebar.setOrientation(LinearLayout.VERTICAL);
         leftSidebar.setGravity(Gravity.CENTER_VERTICAL);
         leftSidebar.setPadding(dp(14), dp(14), dp(12), dp(14));
-        leftSidebar.setBackground(sidebarBackground(true, 0x66FFFFFF, dp(1)));
+        leftSidebar.setBackground(modeMenuLeftBackground);
         leftSidebar.setElevation(dp(12));
         leftSidebar.setClickable(true);
         leftSidebar.setVisibility(View.GONE);
@@ -307,7 +321,7 @@ public class GameHostActivity extends MainActivity {
         rightSidebar.setOrientation(LinearLayout.VERTICAL);
         rightSidebar.setGravity(Gravity.CENTER_VERTICAL);
         rightSidebar.setPadding(dp(12), dp(14), dp(14), dp(14));
-        rightSidebar.setBackground(sidebarBackground(false, 0x66FFFFFF, dp(1)));
+        rightSidebar.setBackground(modeMenuRightBackground);
         rightSidebar.setElevation(dp(12));
         rightSidebar.setClickable(true);
         rightSidebar.setVisibility(View.GONE);
@@ -485,6 +499,7 @@ public class GameHostActivity extends MainActivity {
 
     private void setModeMenuOpen(boolean open) {
         modeMenuOpen = open;
+        final int token = ++menuCaptureToken;
         if (modeMenuButton != null) {
             modeMenuButton.setAlpha(open ? 0.82f : 1f);
         }
@@ -497,66 +512,342 @@ public class GameHostActivity extends MainActivity {
         scrim.animate().cancel();
         left.animate().cancel();
         right.animate().cancel();
-        int slide = Math.max(dp(420), Math.max(left.getWidth(), right.getWidth()));
         if (open) {
-            scrim.setVisibility(View.VISIBLE);
-            scrim.setAlpha(0f);
-            scrim.animate()
-                    .alpha(1f)
-                    .setDuration(180)
-                    .setInterpolator(new DecelerateInterpolator())
-                    .start();
-            left.setVisibility(View.VISIBLE);
-            right.setVisibility(View.VISIBLE);
-            left.setTranslationX(-slide);
-            right.setTranslationX(slide);
-            left.setAlpha(0f);
-            right.setAlpha(0f);
-            left.animate()
-                    .translationX(0f)
-                    .alpha(1f)
-                    .setDuration(280)
-                    .setInterpolator(new OvershootInterpolator(0.9f))
-                    .start();
-            right.animate()
-                    .translationX(0f)
-                    .alpha(1f)
-                    .setDuration(280)
-                    .setInterpolator(new OvershootInterpolator(0.9f))
-                    .start();
+            scrim.setVisibility(View.GONE);
+            left.setVisibility(View.GONE);
+            right.setVisibility(View.GONE);
+            Runnable start = () -> {
+                if (modeMenuOpen && token == menuCaptureToken) {
+                    animateMenuOpen(scrim, left, right);
+                }
+            };
+            if (overlayMenuBlur > 0f) {
+                captureMenuBackdrop(start);
+            } else {
+                clearMenuBackdrop();
+                start.run();
+            }
         } else {
-            scrim.animate()
-                    .alpha(0f)
-                    .setDuration(180)
-                    .setInterpolator(new AccelerateInterpolator())
-                    .withEndAction(() -> {
-                        if (!modeMenuOpen) {
-                            scrim.setVisibility(View.GONE);
+            animateMenuClose(scrim, left, right);
+        }
+    }
+
+    private void animateMenuOpen(View scrim, View left, View right) {
+        int slide = Math.max(dp(420), Math.max(left.getWidth(), right.getWidth()));
+        scrim.setVisibility(View.VISIBLE);
+        scrim.setAlpha(0f);
+        scrim.animate()
+                .alpha(1f)
+                .setDuration(180)
+                .setInterpolator(new DecelerateInterpolator())
+                .start();
+        left.setVisibility(View.VISIBLE);
+        right.setVisibility(View.VISIBLE);
+        left.setTranslationX(-slide);
+        right.setTranslationX(slide);
+        left.setAlpha(0f);
+        right.setAlpha(0f);
+        left.animate()
+                .translationX(0f)
+                .alpha(1f)
+                .setDuration(280)
+                .setInterpolator(new OvershootInterpolator(0.9f))
+                .start();
+        right.animate()
+                .translationX(0f)
+                .alpha(1f)
+                .setDuration(280)
+                .setInterpolator(new OvershootInterpolator(0.9f))
+                .start();
+    }
+
+    private void animateMenuClose(View scrim, View left, View right) {
+        int slide = Math.max(dp(420), Math.max(left.getWidth(), right.getWidth()));
+        scrim.animate()
+                .alpha(0f)
+                .setDuration(180)
+                .setInterpolator(new AccelerateInterpolator())
+                .withEndAction(() -> {
+                    if (!modeMenuOpen) {
+                        scrim.setVisibility(View.GONE);
+                    }
+                })
+                .start();
+        left.animate()
+                .translationX(-slide)
+                .alpha(0f)
+                .setDuration(220)
+                .setInterpolator(new AccelerateInterpolator())
+                .withEndAction(() -> {
+                    if (!modeMenuOpen) {
+                        left.setVisibility(View.GONE);
+                    }
+                })
+                .start();
+        right.animate()
+                .translationX(slide)
+                .alpha(0f)
+                .setDuration(220)
+                .setInterpolator(new AccelerateInterpolator())
+                .withEndAction(() -> {
+                    if (!modeMenuOpen) {
+                        right.setVisibility(View.GONE);
+                    }
+                })
+                .start();
+    }
+
+    private void clearMenuBackdrop() {
+        if (modeMenuLeftBackground != null) {
+            modeMenuLeftBackground.setBackdrop(null, 0f, 0f, 1f, 1f);
+        }
+        if (modeMenuRightBackground != null) {
+            modeMenuRightBackground.setBackdrop(null, 0f, 0f, 1f, 1f);
+        }
+    }
+
+    private void captureMenuBackdrop(Runnable onReady) {
+        final Window window = getWindow();
+        final FrameLayout overlay = modeMenuOverlay;
+        if (window == null || overlay == null) {
+            onReady.run();
+            return;
+        }
+        int rootWidth = overlay.getWidth();
+        int rootHeight = overlay.getHeight();
+        if (rootWidth <= 0 || rootHeight <= 0) {
+            rootWidth = getResources().getDisplayMetrics().widthPixels;
+            rootHeight = getResources().getDisplayMetrics().heightPixels;
+        }
+        final int bitmapWidth = Math.max(1, rootWidth / 4);
+        final int bitmapHeight = Math.max(1, rootHeight / 4);
+        final Handler handler = new Handler(Looper.getMainLooper());
+        final boolean[] proceeded = {false};
+        final Runnable safeReady = () -> {
+            if (!proceeded[0]) {
+                proceeded[0] = true;
+                onReady.run();
+            }
+        };
+        handler.postDelayed(safeReady, 220);
+        try {
+            final Bitmap source = Bitmap.createBitmap(
+                    bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888);
+            PixelCopy.request(window, source, result -> {
+                if (result != PixelCopy.SUCCESS) {
+                    handler.post(safeReady);
+                    return;
+                }
+                final float density = getResources().getDisplayMetrics().density;
+                final float radius = overlayMenuBlur * density / 4f;
+                new Thread(() -> {
+                    final Bitmap blurred = blurBitmap(source, radius);
+                    handler.post(() -> {
+                        if (modeMenuOpen && !isFinishing() && !isDestroyed()) {
+                            applyMenuBackdrop(blurred);
                         }
-                    })
-                    .start();
-            left.animate()
-                    .translationX(-slide)
-                    .alpha(0f)
-                    .setDuration(220)
-                    .setInterpolator(new AccelerateInterpolator())
-                    .withEndAction(() -> {
-                        if (!modeMenuOpen) {
-                            left.setVisibility(View.GONE);
-                        }
-                    })
-                    .start();
-            right.animate()
-                    .translationX(slide)
-                    .alpha(0f)
-                    .setDuration(220)
-                    .setInterpolator(new AccelerateInterpolator())
-                    .withEndAction(() -> {
-                        if (!modeMenuOpen) {
-                            right.setVisibility(View.GONE);
-                        }
-                    })
-                    .start();
+                        safeReady.run();
+                    });
+                }, "KsMenuBlur").start();
+            }, handler);
+        } catch (Throwable error) {
+            Log.w(TAG, "Mode menu backdrop capture failed", error);
+            handler.post(safeReady);
+        }
+    }
+
+    private void applyMenuBackdrop(Bitmap blurred) {
+        if (blurred == null || modeMenuOverlay == null
+                || modeMenuLeftBackground == null || modeMenuRightBackground == null) {
+            return;
+        }
+        int rootWidth = modeMenuOverlay.getWidth();
+        int rootHeight = modeMenuOverlay.getHeight();
+        if (rootWidth <= 0 || rootHeight <= 0) {
+            rootWidth = getResources().getDisplayMetrics().widthPixels;
+            rootHeight = getResources().getDisplayMetrics().heightPixels;
+        }
+        float top = dp(10);
+        float bottom = Math.max(top + 1f, rootHeight - dp(10));
+        float leftX = dp(8);
+        float rightX = Math.max(leftX, rootWidth - dp(8) - modeMenuSidebarWidth);
+        float width = modeMenuSidebarWidth;
+        float topFrac = top / rootHeight;
+        float heightFrac = (bottom - top) / rootHeight;
+        float leftFrac = leftX / rootWidth;
+        float leftWidthFrac = width / rootWidth;
+        float rightFrac = rightX / rootWidth;
+        modeMenuLeftBackground.setBackdrop(
+                blurred, leftFrac, topFrac, leftWidthFrac, heightFrac);
+        modeMenuRightBackground.setBackdrop(
+                blurred, rightFrac, topFrac, leftWidthFrac, heightFrac);
+    }
+
+    private static Bitmap blurBitmap(Bitmap source, float radiusFloat) {
+        int radius = Math.max(0, Math.round(radiusFloat));
+        if (radius == 0) {
+            return source;
+        }
+        int width = source.getWidth();
+        int height = source.getHeight();
+        int[] pixels = new int[width * height];
+        source.getPixels(pixels, 0, width, 0, 0, width, height);
+        int[] temp = new int[pixels.length];
+        for (int pass = 0; pass < 3; pass++) {
+            boxBlurHorizontal(pixels, temp, width, height, radius);
+            boxBlurVertical(temp, pixels, width, height, radius);
+        }
+        Bitmap result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        result.setPixels(pixels, 0, width, 0, 0, width, height);
+        source.recycle();
+        return result;
+    }
+
+    private static void boxBlurHorizontal(int[] src, int[] dst, int width, int height, int radius) {
+        int r = Math.min(radius, Math.max(0, width - 1));
+        int diameter = r * 2 + 1;
+        for (int y = 0; y < height; y++) {
+            int row = y * width;
+            int a = 0, rr = 0, gg = 0, bb = 0;
+            for (int i = -r; i <= r; i++) {
+                int px = src[row + Math.max(0, Math.min(width - 1, i))];
+                a += (px >>> 24) & 0xff;
+                rr += (px >>> 16) & 0xff;
+                gg += (px >>> 8) & 0xff;
+                bb += px & 0xff;
+            }
+            for (int x = 0; x < width; x++) {
+                dst[row + x] = ((a / diameter) << 24)
+                        | ((rr / diameter) << 16)
+                        | ((gg / diameter) << 8)
+                        | (bb / diameter);
+                int removeIndex = Math.max(0, Math.min(width - 1, x - r));
+                int addIndex = Math.max(0, Math.min(width - 1, x + r + 1));
+                int remove = src[row + removeIndex];
+                int add = src[row + addIndex];
+                a += ((add >>> 24) & 0xff) - ((remove >>> 24) & 0xff);
+                rr += ((add >>> 16) & 0xff) - ((remove >>> 16) & 0xff);
+                gg += ((add >>> 8) & 0xff) - ((remove >>> 8) & 0xff);
+                bb += (add & 0xff) - (remove & 0xff);
+            }
+        }
+    }
+
+    private static void boxBlurVertical(int[] src, int[] dst, int width, int height, int radius) {
+        int r = Math.min(radius, Math.max(0, height - 1));
+        int diameter = r * 2 + 1;
+        for (int x = 0; x < width; x++) {
+            int a = 0, rr = 0, gg = 0, bb = 0;
+            for (int i = -r; i <= r; i++) {
+                int px = src[Math.max(0, Math.min(height - 1, i)) * width + x];
+                a += (px >>> 24) & 0xff;
+                rr += (px >>> 16) & 0xff;
+                gg += (px >>> 8) & 0xff;
+                bb += px & 0xff;
+            }
+            for (int y = 0; y < height; y++) {
+                dst[y * width + x] = ((a / diameter) << 24)
+                        | ((rr / diameter) << 16)
+                        | ((gg / diameter) << 8)
+                        | (bb / diameter);
+                int removeIndex = Math.max(0, Math.min(height - 1, y - r));
+                int addIndex = Math.max(0, Math.min(height - 1, y + r + 1));
+                int remove = src[removeIndex * width + x];
+                int add = src[addIndex * width + x];
+                a += ((add >>> 24) & 0xff) - ((remove >>> 24) & 0xff);
+                rr += ((add >>> 16) & 0xff) - ((remove >>> 16) & 0xff);
+                gg += ((add >>> 8) & 0xff) - ((remove >>> 8) & 0xff);
+                bb += (add & 0xff) - (remove & 0xff);
+            }
+        }
+    }
+
+    private static final class SidebarBackdropDrawable extends Drawable {
+        private final boolean leftSide;
+        private final float cornerRadius;
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Path clipPath = new Path();
+        private final Matrix shaderMatrix = new Matrix();
+        private final RectF drawRect = new RectF();
+        private Bitmap backdrop;
+        private BitmapShader shader;
+        private float srcLeft;
+        private float srcTop;
+        private float srcWidth = 1f;
+        private float srcHeight = 1f;
+
+        SidebarBackdropDrawable(boolean leftSide, float cornerRadius, int fillColor) {
+            this.leftSide = leftSide;
+            this.cornerRadius = cornerRadius;
+            fillPaint.setColor(fillColor);
+            fillPaint.setStyle(Paint.Style.FILL);
+        }
+
+        void setBackdrop(Bitmap bitmap, float left, float top, float width, float height) {
+            backdrop = bitmap;
+            srcLeft = left;
+            srcTop = top;
+            srcWidth = Math.max(0.0001f, width);
+            srcHeight = Math.max(0.0001f, height);
+            if (bitmap != null) {
+                shader = new BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                bitmapPaint.setShader(shader);
+            } else {
+                shader = null;
+                bitmapPaint.setShader(null);
+            }
+            invalidateSelf();
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            drawRect.set(getBounds());
+            clipPath.reset();
+            float r = cornerRadius;
+            float[] radii = leftSide
+                    ? new float[] {0, 0, r, r, r, r, 0, 0}
+                    : new float[] {r, r, 0, 0, 0, 0, r, r};
+            clipPath.addRoundRect(drawRect, radii, Path.Direction.CW);
+            int save = canvas.save();
+            canvas.clipPath(clipPath);
+            if (backdrop != null && shader != null
+                    && backdrop.getWidth() > 0 && backdrop.getHeight() > 0) {
+                float bw = backdrop.getWidth();
+                float bh = backdrop.getHeight();
+                float sourceLeft = srcLeft * bw;
+                float sourceTop = srcTop * bh;
+                float sourceW = srcWidth * bw;
+                float sourceH = srcHeight * bh;
+                float scaleX = drawRect.width() / sourceW;
+                float scaleY = drawRect.height() / sourceH;
+                shaderMatrix.reset();
+                shaderMatrix.setScale(scaleX, scaleY);
+                shaderMatrix.postTranslate(
+                        drawRect.left - sourceLeft * scaleX,
+                        drawRect.top - sourceTop * scaleY);
+                shader.setLocalMatrix(shaderMatrix);
+                canvas.drawRect(drawRect, bitmapPaint);
+            }
+            canvas.drawRect(drawRect, fillPaint);
+            canvas.restoreToCount(save);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            fillPaint.setAlpha(alpha);
+            invalidateSelf();
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter colorFilter) {
+            fillPaint.setColorFilter(colorFilter);
+            invalidateSelf();
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
         }
     }
 

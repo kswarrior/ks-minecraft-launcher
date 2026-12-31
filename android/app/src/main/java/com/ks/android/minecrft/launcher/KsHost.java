@@ -446,6 +446,10 @@ public final class KsHost {
             intent.putExtra(GameHostActivity.EXTRA_STATUS_FILE,
                     statusFile == null ? "" : statusFile);
             intent.putExtra(GameHostActivity.EXTRA_THEME_COLOR, readThemeColor(filesRoot));
+            intent.putExtra(GameHostActivity.EXTRA_MENU_BLUR,
+                    readThemeFloat(filesRoot, "menu_blur", 18f));
+            intent.putExtra(GameHostActivity.EXTRA_MENU_OPACITY,
+                    readThemeFloat(filesRoot, "menu_opacity", 78f));
             context.startActivity(intent);
             return null;
         } catch (Throwable error) {
@@ -472,6 +476,25 @@ public final class KsHost {
                     if (hex.length() == 6) {
                         return 0xFF000000 | Integer.parseInt(hex, 16);
                     }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return fallback;
+    }
+
+    private static float readThemeFloat(File filesRoot, String key, float fallback) {
+        try {
+            File file = new File(new File(filesRoot, "ksmcl"), "theme.properties");
+            if (!file.isFile()) {
+                return fallback;
+            }
+            String raw = new String(readAllBytes(file), StandardCharsets.UTF_8);
+            String prefix = key + "=";
+            for (String line : raw.split("\r?\n")) {
+                String trimmed = line.trim();
+                if (trimmed.startsWith(prefix)) {
+                    return Float.parseFloat(trimmed.substring(prefix.length()).trim());
                 }
             }
         } catch (Throwable ignored) {

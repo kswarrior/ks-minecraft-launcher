@@ -829,6 +829,12 @@ fn load_theme_settings(ui: &AppWindow, files_root: &Path) {
     {
         ui.set_button_bar_blur(blur.clamp(0.0, 40.0));
     }
+    if let Some(blur) = props.get("menu_blur").and_then(|v| v.parse::<f32>().ok()) {
+        ui.set_menu_blur(blur.clamp(0.0, 40.0));
+    }
+    if let Some(opacity) = props.get("menu_opacity").and_then(|v| v.parse::<f32>().ok()) {
+        ui.set_menu_opacity(opacity.clamp(20.0, 100.0));
+    }
     if let Some(radius) = props.get("card_radius").and_then(|v| v.parse::<f32>().ok()) {
         ui.set_card_radius(radius.clamp(0.0, 30.0));
     }
@@ -858,7 +864,7 @@ fn save_theme_settings(ui: &AppWindow, files_root: &Path) {
         .replace('\n', "")
         .replace('\r', "");
     let content = format!(
-        "theme_color=#{:02x}{:02x}{:02x}\ntheme_index={}\ncustom_hex={}\ncard_blur={}\nbackground_blur={}\nbutton_bar_blur={}\ncard_radius={}\nbutton_radius={}\nplayer_skin={}\nselected_emote={}\n",
+        "theme_color=#{:02x}{:02x}{:02x}\ntheme_index={}\ncustom_hex={}\ncard_blur={}\nbackground_blur={}\nbutton_bar_blur={}\nmenu_blur={}\nmenu_opacity={}\ncard_radius={}\nbutton_radius={}\nplayer_skin={}\nselected_emote={}\n",
         color.red(),
         color.green(),
         color.blue(),
@@ -867,6 +873,8 @@ fn save_theme_settings(ui: &AppWindow, files_root: &Path) {
         ui.get_card_blur(),
         ui.get_background_blur(),
         ui.get_button_bar_blur(),
+        ui.get_menu_blur(),
+        ui.get_menu_opacity(),
         ui.get_card_radius(),
         ui.get_button_radius(),
         ui.get_player_skin(),
