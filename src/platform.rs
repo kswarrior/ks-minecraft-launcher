@@ -181,6 +181,18 @@ pub fn host_import_installed() -> Result<(), String> {
     Ok(())
 }
 
+pub fn host_cancel_import() -> Result<(), String> {
+    let vm = vm()?;
+    let (mut guard, _activity) = activity_and_env(vm)?;
+    let env: &mut JNIEnv = &mut guard;
+    let host_class = host_class()?;
+    let res = env.call_static_method(host_class, "cancelImport", "()V", &[]);
+    if res.is_err() || env.exception_check().unwrap_or(false) {
+        return Err(java_exception_text(env));
+    }
+    Ok(())
+}
+
 pub fn host_is_installed() -> Result<bool, String> {
     let vm = vm()?;
     let (mut guard, activity) = activity_and_env(vm)?;

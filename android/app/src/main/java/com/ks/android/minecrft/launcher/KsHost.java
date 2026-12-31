@@ -8,7 +8,9 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.net.Uri;
+import android.provider.OpenableColumns;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -48,6 +50,15 @@ public final class KsHost {
     private static final String TAG = "KsHost";
     private static final String ABI = "arm64-v8a";
     private static final Object IMPORT_LOCK = new Object();
+    private static volatile boolean IMPORT_CANCELLED = false;
+    private static volatile int LAST_IMPORT_PROGRESS = -1;
+    private static volatile String LAST_IMPORT_STATUS = "";
+
+    private static final class ImportCancelledException extends IOException {
+        ImportCancelledException() {
+            super("Import cancelled");
+        }
+    }
 
     private KsHost() {
     }
@@ -66,6 +77,7 @@ public final class KsHost {
         if (!(context instanceof Activity)) {
             throw new IllegalArgumentException("APK picker requires an Activity context");
         }
+        IMPORT_CANCELLED = false;
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
@@ -82,6 +94,10 @@ public final class KsHost {
         final Context appContext = context.getApplicationContext();
         Thread thread = new Thread(() -> {
             synchronized (IMPORT_LOCK) {
+                if (IMPORT_CANCELLED) {
+                    emit(2, "Import cancelled");
+                    return;
+                }
                 importFromUri(appContext, uri);
             }
         }, "ks-import-apk");
@@ -228,6 +244,7 @@ public final class KsHost {
 
     public static void importInstalled(Context context) {
         final Context appContext = context.getApplicationContext();
+        IMPORT_CANCELLED = false;
         Thread thread = new Thread(() -> {
             synchronized (IMPORT_LOCK) {
                 importInstalledInternal(appContext);
@@ -410,7 +427,49 @@ public final class KsHost {
         }
     }
 
+    public static void cancelImport() {
+        IMPORT_CANCELLED = true;
+    }
+
+    private static void beginImportProgress() {
+        LAST_IMPORT_PROGRESS = -1;
+        LAST_IMPORT_STATUS = "";
+        emitImportProgress(0, "Starting import...");
+    }
+
+    private static void emitImportProgress(int percent, String status) {
+        int clamped = Math.max(0, Math.min(100, percent));
+        String text = status == null ? "" : status;
+        if (clamped == LAST_IMPORT_PROGRESS && text.equals(LAST_IMPORT_STATUS)) {
+            return;
+        }
+        LAST_IMPORT_PROGRESS = clamped;
+        LAST_IMPORT_STATUS = text;
+        emit(11, clamped + "|" + text);
+    }
+
+    private static void checkImportCancelled() throws ImportCancelledException {
+        if (IMPORT_CANCELLED) {
+            throw new ImportCancelledException();
+        }
+    }
+
+    private static long queryOpenableSize(Context context, Uri uri) {
+        try (Cursor cursor = context.getContentResolver().query(
+                uri, new String[]{OpenableColumns.SIZE}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(OpenableColumns.SIZE);
+                if (index >= 0 && !cursor.isNull(index)) {
+                    return cursor.getLong(index);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return -1;
+    }
+
     private static void importFromUri(Context context, Uri uri) {
+        beginImportProgress();
         File versionsRoot = versionsRoot(context);
         if (versionsRoot == null) {
             emit(2, "Import failed: storage is unavailable");
@@ -422,16 +481,22 @@ public final class KsHost {
             return;
         }
         try {
+            checkImportCancelled();
             File baseApk = new File(staging, "base.apk");
+            long totalBytes = queryOpenableSize(context, uri);
             InputStream raw = context.getContentResolver().openInputStream(uri);
             if (raw == null) {
                 throw new IOException("Selected file could not be opened");
             }
             try (InputStream input = new BufferedInputStream(raw);
                  OutputStream output = new BufferedOutputStream(new FileOutputStream(baseApk), 256 * 1024)) {
-                copyStream(input, output);
+                copyStreamProgress(input, output, totalBytes, 2, 55, "Copying APK...");
             }
+            emitImportProgress(58, "Validating APK...");
             publishImport(context, staging, baseApk, Collections.emptyList(), "apk");
+        } catch (ImportCancelledException cancelled) {
+            deleteRecursively(staging);
+            emit(2, "Import cancelled");
         } catch (Throwable error) {
             deleteRecursively(staging);
             emit(2, "Import failed: " + describe(error));
@@ -439,6 +504,8 @@ public final class KsHost {
     }
 
     private static void importInstalledInternal(Context context) {
+        beginImportProgress();
+        emitImportProgress(0, "Preparing installed Minecraft...");
         PackageManager pm = context.getPackageManager();
         File versionsRoot = versionsRoot(context);
         if (versionsRoot == null) {
@@ -447,6 +514,7 @@ public final class KsHost {
         }
         File staging = new File(versionsRoot, ".staging-" + UUID.randomUUID());
         try {
+            checkImportCancelled();
             ApplicationInfo info = pm.getApplicationInfo(MC_PACKAGE_NAME, 0);
             String sourceDir = info.sourceDir;
             if (sourceDir == null || sourceDir.isEmpty()) {
@@ -455,13 +523,27 @@ public final class KsHost {
             if (!staging.mkdirs()) {
                 throw new IOException("Could not create staging directory");
             }
-            File baseApk = new File(staging, "base.apk");
-            copyFile(new File(sourceDir), baseApk);
-
-            List<File> splits = new ArrayList<>();
+            File sourceBase = new File(sourceDir);
             String[] splitPaths = info.splitSourceDirs != null
                     ? info.splitSourceDirs
                     : info.splitPublicSourceDirs;
+            long totalBytes = Math.max(0L, sourceBase.length());
+            if (splitPaths != null) {
+                for (String splitPath : splitPaths) {
+                    if (splitPath == null || splitPath.isEmpty()) {
+                        continue;
+                    }
+                    File source = new File(splitPath);
+                    if (source.isFile()) {
+                        totalBytes += Math.max(0L, source.length());
+                    }
+                }
+            }
+            File baseApk = new File(staging, "base.apk");
+            long copiedBytes = copyFileWithProgress(
+                    sourceBase, baseApk, 0L, totalBytes, 2, 55, "Copying installed Minecraft...");
+
+            List<File> splits = new ArrayList<>();
             if (splitPaths != null) {
                 File splitsDir = new File(staging, "splits");
                 Set<String> usedNames = new HashSet<>();
@@ -485,11 +567,17 @@ public final class KsHost {
                         throw new IOException("Could not create splits directory");
                     }
                     File dest = new File(splitsDir, name);
-                    copyFile(source, dest);
+                    copiedBytes = copyFileWithProgress(
+                            source, dest, copiedBytes, totalBytes, 2, 55,
+                            "Copying installed Minecraft...");
                     splits.add(dest);
                 }
             }
+            emitImportProgress(58, "Validating APK...");
             publishImport(context, staging, baseApk, splits, "installed");
+        } catch (ImportCancelledException cancelled) {
+            deleteRecursively(staging);
+            emit(2, "Import cancelled");
         } catch (PackageManager.NameNotFoundException error) {
             deleteRecursively(staging);
             emit(2, "Minecraft is not installed on this device");
@@ -519,6 +607,7 @@ public final class KsHost {
             versionName = Long.toString(versionCode);
         }
         versionName = cleanValue(versionName);
+        emitImportProgress(60, "Preparing native libraries...");
 
         File libDir = new File(new File(staging, "libs"), ABI);
         if (!libDir.isDirectory() && !libDir.mkdirs()) {
@@ -530,6 +619,8 @@ public final class KsHost {
         apks.addAll(splits);
         Set<String> extractable = NativeRuntimeSupport.extractableLibraries(versionName);
         Set<String> extracted = new LinkedHashSet<>();
+        int totalLibraries = countExtractableLibraries(apks, extractable, versionName);
+        int extractedProgress = 0;
         for (File apk : apks) {
             if (!apk.isFile()) {
                 continue;
@@ -537,6 +628,7 @@ public final class KsHost {
             try (ZipFile zip = new ZipFile(apk)) {
                 Enumeration<? extends ZipEntry> entries = zip.entries();
                 while (entries.hasMoreElements()) {
+                    checkImportCancelled();
                     ZipEntry entry = entries.nextElement();
                     if (entry.isDirectory()) {
                         continue;
@@ -575,7 +667,7 @@ public final class KsHost {
                         try (InputStream input = new BufferedInputStream(zip.getInputStream(entry));
                              OutputStream output = new BufferedOutputStream(
                                      new FileOutputStream(staged), 256 * 1024)) {
-                            long copied = copyStream(input, output);
+                            long copied = copyStreamCancellable(input, output);
                             if (expected >= 0 && copied != expected) {
                                 throw new IOException("Incomplete native library: " + fileName
                                         + " (" + copied + "/" + expected + " bytes)");
@@ -585,6 +677,11 @@ public final class KsHost {
                             throw new IOException("Native library is empty: " + fileName);
                         }
                         NativeImageGuard.publishStagedImage(staged, destination);
+                        extractedProgress++;
+                        int progress = 60 + (int) Math.round(
+                                Math.min(1.0, (double) extractedProgress
+                                        / Math.max(1, totalLibraries)) * 30.0);
+                        emitImportProgress(progress, "Extracting native libraries...");
                     } catch (IOException error) {
                         throw new IOException("Failed to prepare " + fileName + ": " + describe(error),
                                 error);
@@ -596,6 +693,7 @@ public final class KsHost {
                 }
             }
         }
+        emitImportProgress(92, "Verifying native libraries...");
         List<String> missing = new ArrayList<>();
         for (String name : NativeRuntimeSupport.cacheRequiredLibraries(versionName)) {
             File lib = new File(libDir, name);
@@ -626,6 +724,7 @@ public final class KsHost {
             }
         }
 
+        emitImportProgress(95, "Finalizing import...");
         String id = makeVersionId(versionName, versionCode);
         long importedAt = System.currentTimeMillis();
         String metadata = "id=" + id + "\n"
@@ -662,6 +761,7 @@ public final class KsHost {
         if (backup != null) {
             deleteRecursively(backup);
         }
+        emitImportProgress(100, "Import complete");
         emit(1, "Imported Minecraft " + versionName);
     }
 
@@ -756,6 +856,126 @@ public final class KsHost {
         if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) {
             throw new IOException("Could not create " + label + " directory: " + dir);
         }
+    }
+
+    private static int countExtractableLibraries(
+            List<File> apks, Set<String> extractable, String versionName) {
+        Set<String> unique = new HashSet<>();
+        for (File apk : apks) {
+            if (!apk.isFile()) {
+                continue;
+            }
+            try (ZipFile zip = new ZipFile(apk)) {
+                Enumeration<? extends ZipEntry> entries = zip.entries();
+                while (entries.hasMoreElements()) {
+                    ZipEntry entry = entries.nextElement();
+                    if (entry.isDirectory()) {
+                        continue;
+                    }
+                    String name = entry.getName();
+                    String prefix = "lib/" + ABI + "/";
+                    if (!name.startsWith(prefix) || !name.endsWith(".so")) {
+                        continue;
+                    }
+                    String fileName = name.substring(prefix.length());
+                    if (fileName.isEmpty()
+                            || fileName.indexOf('/') >= 0
+                            || fileName.indexOf('\\') >= 0
+                            || fileName.equals(".")
+                            || fileName.equals("..")) {
+                        continue;
+                    }
+                    if (extractable.contains(fileName)) {
+                        unique.add(fileName);
+                    }
+                }
+            } catch (IOException ignored) {
+            }
+        }
+        return unique.size();
+    }
+
+    private static long copyStreamProgress(
+            InputStream input,
+            OutputStream output,
+            long totalBytes,
+            int startPercent,
+            int endPercent,
+            String label) throws IOException {
+        emitImportProgress(startPercent, label);
+        byte[] buffer = new byte[256 * 1024];
+        long total = 0;
+        int lastPercent = -1;
+        int count;
+        while ((count = input.read(buffer)) != -1) {
+            checkImportCancelled();
+            output.write(buffer, 0, count);
+            total += count;
+            if (totalBytes > 0) {
+                double ratio = Math.min(1.0, (double) total / (double) totalBytes);
+                int percent = startPercent
+                        + (int) Math.round(ratio * (endPercent - startPercent));
+                if (percent != lastPercent) {
+                    lastPercent = percent;
+                    emitImportProgress(percent, label);
+                }
+            }
+        }
+        return total;
+    }
+
+    private static long copyFileWithProgress(
+            File source,
+            File destination,
+            long copiedBefore,
+            long totalBytes,
+            int startPercent,
+            int endPercent,
+            String label) throws IOException {
+        File parent = destination.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+            throw new IOException("Could not create directory: " + parent);
+        }
+        long copyTotal = 0;
+        int lastPercent = -1;
+        try (InputStream input = new BufferedInputStream(new FileInputStream(source));
+             OutputStream output = new BufferedOutputStream(
+                     new FileOutputStream(destination), 256 * 1024)) {
+            byte[] buffer = new byte[256 * 1024];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                checkImportCancelled();
+                output.write(buffer, 0, count);
+                copyTotal += count;
+                if (totalBytes > 0) {
+                    double ratio = Math.min(
+                            1.0, (double) (copiedBefore + copyTotal) / (double) totalBytes);
+                    int percent = startPercent
+                            + (int) Math.round(ratio * (endPercent - startPercent));
+                    if (percent != lastPercent) {
+                        lastPercent = percent;
+                        emitImportProgress(percent, label);
+                    }
+                }
+            }
+        }
+        if (destination.length() == 0) {
+            throw new IOException("Copied file is empty: " + source.getName());
+        }
+        return copyTotal;
+    }
+
+    private static long copyStreamCancellable(InputStream input, OutputStream output)
+            throws IOException {
+        byte[] buffer = new byte[256 * 1024];
+        long total = 0;
+        int count;
+        while ((count = input.read(buffer)) != -1) {
+            checkImportCancelled();
+            output.write(buffer, 0, count);
+            total += count;
+        }
+        return total;
     }
 
     private static void copyFile(File source, File destination) throws IOException {
