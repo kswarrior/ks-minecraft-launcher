@@ -344,16 +344,9 @@ public class GameHostActivity extends MainActivity {
         rightSidebar.setClickable(true);
         rightSidebar.setVisibility(View.GONE);
 
-        ArrayList<String> leftFeatures = new ArrayList<>(Arrays.asList(
-                "Fullbright",
-                "Fly Mode",
-                "Speed",
-                "No Fall"));
+        ArrayList<String> leftFeatures = new ArrayList<>();
         ArrayList<String> rightFeatures = new ArrayList<>(Arrays.asList(
-                "X-Ray",
-                "ESP / Tracers",
-                "Auto Clicker",
-                "Reach"));
+                "Fullbright"));
         for (int i = 0; i < pluginFeatures.size(); i++) {
             if ((i & 1) == 0) {
                 leftFeatures.add(pluginFeatures.get(i));
@@ -388,10 +381,6 @@ public class GameHostActivity extends MainActivity {
 
         for (int i = 0; i < leftFeatures.size(); i++) {
             TextView feature = menuFeatureButton(leftFeatures.get(i));
-            if (i == 0) {
-                fullbrightButton = feature;
-                feature.setOnClickListener(v -> toggleFullbright());
-            }
             LinearLayout.LayoutParams featureParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
             if (i > 0) {
@@ -401,6 +390,10 @@ public class GameHostActivity extends MainActivity {
         }
         for (int i = 0; i < rightFeatures.size(); i++) {
             TextView feature = menuFeatureButton(rightFeatures.get(i));
+            if (i == 0) {
+                fullbrightButton = feature;
+                feature.setOnClickListener(v -> toggleFullbright());
+            }
             LinearLayout.LayoutParams featureParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
             if (i > 0) {
