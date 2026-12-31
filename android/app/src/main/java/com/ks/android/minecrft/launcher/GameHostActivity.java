@@ -2886,9 +2886,12 @@ public class GameHostActivity extends MainActivity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        for (int i = 1; i <= 5; i++) {
-            final int index = i - 1;
-            final String labelText = "Tap-" + i;
+        String[] labels = left
+                ? new String[] {"Control", "Tap-2", "Tap-3"}
+                : new String[] {"Tap-1", "Tap-2", "Tap-3", "Tap-4", "Tap-5"};
+        for (int i = 0; i < labels.length; i++) {
+            final int index = i;
+            final String labelText = labels[i];
             LinearLayout tab = new LinearLayout(this);
             tab.setOrientation(LinearLayout.VERTICAL);
             tab.setGravity(Gravity.CENTER);
