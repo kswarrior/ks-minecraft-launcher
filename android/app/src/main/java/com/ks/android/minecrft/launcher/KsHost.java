@@ -92,7 +92,7 @@ public final class KsHost {
         }
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("image/png");
+        intent.setType("image/*");
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         ((Activity) context).startActivityForResult(intent, KsNativeActivity.REQUEST_PICK_SKIN);
     }
