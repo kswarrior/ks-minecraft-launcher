@@ -2,9 +2,22 @@ package com.ks.android.minecrft.launcher;
 
 import android.content.Intent;
 import android.content.res.AssetManager;
+import android.content.res.ColorStateList;
 import android.content.res.Resources;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
 import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
 
 import com.mojang.minecraftpe.MainActivity;
 import com.microsoft.xal.androidjava.XalInitTelemetry;
@@ -59,6 +72,8 @@ public class GameHostActivity extends MainActivity {
     static final String EXTRA_EXTERNAL_FILES_DIR = "ks.external_files_dir";
     static final String EXTRA_OBB_DIR = "ks.obb_dir";
     static final String EXTRA_STATUS_FILE = "ks.status_file";
+    static final String EXTRA_THEME_COLOR = "ks.theme_color";
+    private static final int DEFAULT_THEME_COLOR = 0xFF006400;
 
     private String statusFile;
     private String versionName = "";
@@ -72,6 +87,12 @@ public class GameHostActivity extends MainActivity {
     private boolean superCreated;
     private boolean runtimeStarted;
     private boolean failed;
+    private int overlayAccent = DEFAULT_THEME_COLOR;
+    private FrameLayout modeMenuOverlay;
+    private View modeMenuScrim;
+    private View modeMenuPanel;
+    private TextView modeMenuButton;
+    private boolean modeMenuOpen;
     private final Object statusLock = new Object();
 
     @Override
@@ -101,6 +122,9 @@ public class GameHostActivity extends MainActivity {
         versionName = launchIntent != null && launchIntent.getStringExtra(EXTRA_VERSION_NAME) != null
                 ? launchIntent.getStringExtra(EXTRA_VERSION_NAME)
                 : "";
+        if (launchIntent != null) {
+            overlayAccent = launchIntent.getIntExtra(EXTRA_THEME_COLOR, DEFAULT_THEME_COLOR);
+        }
         if (savedInstanceState != null) {
             // Match LeviLauncher: never restore a second native Minecraft
             // runtime on top of an existing one. Finish the recreated host.
@@ -154,12 +178,223 @@ public class GameHostActivity extends MainActivity {
             superCreated = true;
             runtimeStarted = true;
             Log.i(TAG, "MainActivity.onCreate returned; Minecraft runtime started");
+            try {
+                attachModeMenuOverlay();
+            } catch (Throwable error) {
+                Log.w(TAG, "Unable to attach mode menu overlay", error);
+            }
             writeStatus("running", "Minecraft is running", 100);
         } catch (Throwable error) {
             failed = true;
             Log.e(TAG, "Failed to start Minecraft", error);
             writeStatus("error", describeFailure(error, versionName), 0);
             finish();
+        }
+    }
+
+    private int dp(int value) {
+        return Math.round(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP,
+                value,
+                getResources().getDisplayMetrics()));
+    }
+
+    private Drawable roundedBackground(int fillColor, int radiusPx,
+            int strokeColor, int strokeWidthPx) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setShape(GradientDrawable.RECTANGLE);
+        shape.setColor(fillColor);
+        shape.setCornerRadius(radiusPx);
+        if (strokeWidthPx > 0) {
+            shape.setStroke(strokeWidthPx, strokeColor);
+        }
+        return shape;
+    }
+
+    private Drawable pressableBackground(int fillColor, int radiusPx,
+            int strokeColor, int strokeWidthPx) {
+        Drawable content = roundedBackground(fillColor, radiusPx, strokeColor, strokeWidthPx);
+        return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), content, null);
+    }
+
+    private TextView menuFeatureButton(String label) {
+        TextView button = new TextView(this);
+        button.setText(label);
+        button.setTextColor(0xFFF2F4F7);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setGravity(Gravity.CENTER);
+        button.setSingleLine(true);
+        button.setBackground(pressableBackground(
+                0xFF242A32, dp(10), 0x40FFFFFF, dp(1)));
+        button.setClickable(true);
+        button.setFocusable(true);
+        button.setOnClickListener(v -> Toast.makeText(
+                GameHostActivity.this,
+                label + " - coming soon",
+                Toast.LENGTH_SHORT).show());
+        return button;
+    }
+
+    private void attachModeMenuOverlay() {
+        if (modeMenuOverlay != null) {
+            return;
+        }
+        final int accent = overlayAccent | 0xFF000000;
+
+        FrameLayout root = new FrameLayout(this);
+        root.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        View scrim = new View(this);
+        scrim.setBackgroundColor(0x99000000);
+        scrim.setVisibility(View.GONE);
+        scrim.setOnClickListener(v -> setModeMenuOpen(false));
+        root.addView(scrim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(16), dp(14), dp(16), dp(16));
+        panel.setBackground(roundedBackground(0xF515181D, dp(18), 0x66FFFFFF, dp(1)));
+        panel.setElevation(dp(12));
+        panel.setClickable(true);
+        panel.setVisibility(View.GONE);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView title = new TextView(this);
+        title.setText("Mode Menu");
+        title.setTextColor(0xFFFFFFFF);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        title.setSingleLine(true);
+        header.addView(title, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView close = new TextView(this);
+        close.setText("X");
+        close.setTextColor(0xFFD0D5DD);
+        close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        close.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        close.setGravity(Gravity.CENTER);
+        close.setBackground(pressableBackground(
+                0xFF242A32, dp(9), 0x40FFFFFF, dp(1)));
+        close.setClickable(true);
+        close.setFocusable(true);
+        close.setOnClickListener(v -> setModeMenuOpen(false));
+        header.addView(close, new LinearLayout.LayoutParams(dp(32), dp(30)));
+        panel.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView subtitle = new TextView(this);
+        subtitle.setText("Future features - buttons are placeholders for now");
+        subtitle.setTextColor(0xFF98A2B3);
+        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        subtitle.setSingleLine(true);
+        LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        subtitleParams.topMargin = dp(3);
+        subtitleParams.bottomMargin = dp(6);
+        panel.addView(subtitle, subtitleParams);
+
+        String[] features = new String[] {
+                "Fullbright",
+                "Fly Mode",
+                "Speed",
+                "No Fall",
+                "X-Ray",
+                "ESP / Tracers",
+                "Auto Clicker",
+                "Reach",
+        };
+        for (int rowIndex = 0; rowIndex < features.length; rowIndex += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int column = 0; column < 2; column++) {
+                int index = rowIndex + column;
+                if (index >= features.length) {
+                    View spacer = new View(this);
+                    LinearLayout.LayoutParams spacerParams = new LinearLayout.LayoutParams(
+                            0, dp(38), 1f);
+                    if (column == 0) {
+                        spacerParams.rightMargin = dp(5);
+                    } else {
+                        spacerParams.leftMargin = dp(5);
+                    }
+                    row.addView(spacer, spacerParams);
+                    continue;
+                }
+                TextView feature = menuFeatureButton(features[index]);
+                LinearLayout.LayoutParams featureParams = new LinearLayout.LayoutParams(
+                        0, dp(38), 1f);
+                if (column == 0) {
+                    featureParams.rightMargin = dp(5);
+                } else {
+                    featureParams.leftMargin = dp(5);
+                }
+                row.addView(feature, featureParams);
+            }
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (rowIndex > 0) {
+                rowParams.topMargin = dp(8);
+            }
+            panel.addView(row, rowParams);
+        }
+
+        int screenWidth = getResources().getDisplayMetrics().widthPixels;
+        int panelWidth = Math.min(dp(440), Math.max(dp(280), screenWidth - dp(64)));
+        FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
+                panelWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
+        panelParams.gravity = Gravity.CENTER;
+        root.addView(panel, panelParams);
+
+        TextView button = new TextView(this);
+        button.setText("MENU");
+        button.setTextColor(0xFFFFFFFF);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setGravity(Gravity.CENTER);
+        button.setSingleLine(true);
+        button.setPadding(dp(13), 0, dp(13), 0);
+        button.setBackground(roundedBackground(accent, dp(18), 0x80FFFFFF, dp(1)));
+        button.setElevation(dp(8));
+        button.setClickable(true);
+        button.setFocusable(true);
+        button.setOnClickListener(v -> setModeMenuOpen(!modeMenuOpen));
+        FrameLayout.LayoutParams buttonParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+        buttonParams.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+        buttonParams.leftMargin = dp(12);
+        root.addView(button, buttonParams);
+
+        modeMenuOverlay = root;
+        modeMenuScrim = scrim;
+        modeMenuPanel = panel;
+        modeMenuButton = button;
+        addContentView(root, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void setModeMenuOpen(boolean open) {
+        modeMenuOpen = open;
+        if (modeMenuScrim != null) {
+            modeMenuScrim.setVisibility(open ? View.VISIBLE : View.GONE);
+        }
+        if (modeMenuPanel != null) {
+            modeMenuPanel.setVisibility(open ? View.VISIBLE : View.GONE);
+        }
+        if (modeMenuButton != null) {
+            modeMenuButton.setText(open ? "CLOSE" : "MENU");
         }
     }
 

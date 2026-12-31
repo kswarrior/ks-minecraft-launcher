@@ -445,12 +445,38 @@ public final class KsHost {
             intent.putExtra(GameHostActivity.EXTRA_OBB_DIR, obbDir.getAbsolutePath());
             intent.putExtra(GameHostActivity.EXTRA_STATUS_FILE,
                     statusFile == null ? "" : statusFile);
+            intent.putExtra(GameHostActivity.EXTRA_THEME_COLOR, readThemeColor(filesRoot));
             context.startActivity(intent);
             return null;
         } catch (Throwable error) {
             Log.e(TAG, "Could not start game activity", error);
             return "Could not start Minecraft: " + describe(error);
         }
+    }
+
+    private static int readThemeColor(File filesRoot) {
+        final int fallback = 0xFF006400;
+        try {
+            File file = new File(new File(filesRoot, "ksmcl"), "theme.properties");
+            if (!file.isFile()) {
+                return fallback;
+            }
+            String raw = new String(readAllBytes(file), StandardCharsets.UTF_8);
+            for (String line : raw.split("\r?\n")) {
+                String trimmed = line.trim();
+                if (trimmed.startsWith("theme_color=")) {
+                    String hex = trimmed.substring("theme_color=".length()).trim();
+                    if (hex.startsWith("#")) {
+                        hex = hex.substring(1);
+                    }
+                    if (hex.length() == 6) {
+                        return 0xFF000000 | Integer.parseInt(hex, 16);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return fallback;
     }
 
     public static void cancelImport() {
