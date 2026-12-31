@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="260" viewBox="0 0 600 260" preserveAspectRatio="xMidYMid meet">
+  <defs>
+    <radialGradient id="underglow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#38ff9c" stop-opacity="0.34"/>
+      <stop offset="0.55" stop-color="#16d98a" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#00ff88" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="baseSide" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#22332d"/>
+      <stop offset="0.45" stop-color="#0d1513"/>
+      <stop offset="1" stop-color="#040706"/>
+    </linearGradient>
+    <linearGradient id="topDisc" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#182620"/>
+      <stop offset="0.55" stop-color="#0b1310"/>
+      <stop offset="1" stop-color="#121d19"/>
+    </linearGradient>
+    <radialGradient id="innerPool" cx="0.5" cy="0.45" r="0.55">
+      <stop offset="0" stop-color="#7dffb8" stop-opacity="0.22"/>
+      <stop offset="0.5" stop-color="#1fe58d" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#00d9ff"/>
+      <stop offset="0.3" stop-color="#3dff9c"/>
+      <stop offset="0.5" stop-color="#c0ff63"/>
+      <stop offset="0.7" stop-color="#3dff9c"/>
+      <stop offset="1" stop-color="#00d9a0"/>
+    </linearGradient>
+    <linearGradient id="sideRim" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0a3b2c"/>
+      <stop offset="0.5" stop-color="#2ad78b"/>
+      <stop offset="1" stop-color="#0a3b2c"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Soft stage glow underneath -->
+  <ellipse cx="300" cy="170" rx="285" ry="78" fill="url(#underglow)"/>
+
+  <!-- Lower stepped base -->
+  <ellipse cx="300" cy="160" rx="254" ry="62" fill="#050908"/>
+  <ellipse cx="300" cy="154" rx="254" ry="62" fill="url(#baseSide)" stroke="#31574a" stroke-width="2"/>
+  <path d="M 50 154 A 250 58 0 0 0 550 154" fill="none" stroke="url(#sideRim)" stroke-width="3" stroke-opacity="0.85"/>
+
+  <!-- Main platform thickness -->
+  <ellipse cx="300" cy="138" rx="244" ry="58" fill="url(#baseSide)" stroke="#27463c" stroke-width="2"/>
+  <path d="M 58 138 A 242 56 0 0 0 542 138" fill="none" stroke="#39ff9d" stroke-opacity="0.22" stroke-width="12"/>
+  <path d="M 58 138 A 242 56 0 0 0 542 138" fill="none" stroke="url(#rim)" stroke-width="3.5"/>
+
+  <!-- Top deck -->
+  <ellipse cx="300" cy="124" rx="236" ry="52" fill="url(#topDisc)" stroke="#2f5146" stroke-width="2"/>
+  <ellipse cx="300" cy="124" rx="236" ry="52" fill="none" stroke="url(#rim)" stroke-width="2.5" stroke-opacity="0.95"/>
+  <ellipse cx="300" cy="122" rx="196" ry="41" fill="url(#innerPool)" stroke="#53ffad" stroke-opacity="0.35" stroke-width="1.5"/>
+  <ellipse cx="300" cy="122" rx="154" ry="31" fill="none" stroke="#63ffb2" stroke-opacity="0.24" stroke-width="1.5"/>
+  <ellipse cx="300" cy="122" rx="108" ry="21" fill="none" stroke="#9dff78" stroke-opacity="0.2" stroke-width="1.5"/>
+
+  <!-- Radial deck panels -->
+  <g fill="none" stroke="#5dffa8" stroke-opacity="0.16" stroke-width="1.5">
+    <path d="M 300 70 L 300 174"/>
+    <path d="M 64 122 L 536 122"/>
+    <path d="M 133 84 L 467 160"/>
+    <path d="M 467 84 L 133 160"/>
+  </g>
+
+  <!-- Front rim highlights -->
+  <path d="M 92 148 Q 300 190 508 148" fill="none" stroke="#9dff78" stroke-opacity="0.35" stroke-width="3" stroke-linecap="round"/>
+  <path d="M 178 165 Q 300 182 422 165" fill="none" stroke="#6cffb5" stroke-opacity="0.28" stroke-width="2" stroke-linecap="round"/>
+</svg>

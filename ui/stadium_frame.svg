@@ -1,0 +1,189 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="520" viewBox="0 0 1600 520" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="metalH" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#18231f"/>
+      <stop offset="0.35" stop-color="#0b1210"/>
+      <stop offset="0.7" stop-color="#121c19"/>
+      <stop offset="1" stop-color="#050908"/>
+    </linearGradient>
+    <linearGradient id="metalV" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#050908"/>
+      <stop offset="0.3" stop-color="#1a2823"/>
+      <stop offset="0.65" stop-color="#0b1311"/>
+      <stop offset="1" stop-color="#040706"/>
+    </linearGradient>
+    <linearGradient id="beamShine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="0.18" stop-color="#9fffd0" stop-opacity="0.16"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.04"/>
+      <stop offset="0.82" stop-color="#9fffd0" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="neon" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#00d9a0"/>
+      <stop offset="0.25" stop-color="#39ff9d"/>
+      <stop offset="0.5" stop-color="#b6ff5c"/>
+      <stop offset="0.75" stop-color="#39ff9d"/>
+      <stop offset="1" stop-color="#00d9ff"/>
+    </linearGradient>
+    <linearGradient id="neonV" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#00d9ff"/>
+      <stop offset="0.25" stop-color="#39ff9d"/>
+      <stop offset="0.5" stop-color="#b6ff5c"/>
+      <stop offset="0.75" stop-color="#39ff9d"/>
+      <stop offset="1" stop-color="#00d9a0"/>
+    </linearGradient>
+    <linearGradient id="sideGlassL" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#02130d" stop-opacity="0.72"/>
+      <stop offset="0.55" stop-color="#052018" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="sideGlassR" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0" stop-color="#02130d" stop-opacity="0.72"/>
+      <stop offset="0.55" stop-color="#052018" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="edgeFade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.55"/>
+      <stop offset="0.5" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.55"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Subtle dark glass falloff near the side stands so the center stays open -->
+  <path d="M 0 0 L 270 0 L 170 520 L 0 520 Z" fill="url(#sideGlassL)"/>
+  <path d="M 1600 0 L 1330 0 L 1430 520 L 1600 520 Z" fill="url(#sideGlassR)"/>
+  <rect x="0" y="0" width="1600" height="520" fill="url(#edgeFade)" opacity="0.28"/>
+
+  <!-- Perspective terrace ribs along the side stands -->
+  <g fill="none" stroke="#49ffab" stroke-opacity="0.1" stroke-width="2">
+    <path d="M 88 22 L 70 498"/>
+    <path d="M 118 42 L 98 478"/>
+    <path d="M 150 66 L 130 462"/>
+    <path d="M 188 96 L 168 440"/>
+    <path d="M 1512 22 L 1530 498"/>
+    <path d="M 1482 42 L 1502 478"/>
+    <path d="M 1450 66 L 1470 462"/>
+    <path d="M 1412 96 L 1432 440"/>
+  </g>
+  <g fill="#0b1714" fill-opacity="0.5" stroke="#31574a" stroke-opacity="0.32" stroke-width="1.5">
+    <polygon points="76,72 146,88 139,128 68,114"/>
+    <polygon points="68,156 137,168 130,208 60,198"/>
+    <polygon points="60,240 130,248 123,288 52,282"/>
+    <polygon points="52,324 123,328 116,368 44,366"/>
+    <polygon points="44,404 116,404 109,444 37,446"/>
+    <polygon points="1524,72 1454,88 1461,128 1532,114"/>
+    <polygon points="1532,156 1463,168 1470,208 1540,198"/>
+    <polygon points="1540,240 1470,248 1477,288 1548,282"/>
+    <polygon points="1548,324 1477,328 1484,368 1556,366"/>
+    <polygon points="1556,404 1484,404 1491,444 1563,446"/>
+  </g>
+
+  <!-- Top gantry beam -->
+  <polygon points="56,10 1544,10 1568,46 32,46" fill="url(#metalH)" stroke="#25433a" stroke-width="2"/>
+  <polygon points="88,12 1512,12 1532,34 68,34" fill="url(#beamShine)"/>
+  <g stroke="#4c7a6b" stroke-opacity="0.45" stroke-width="1.5">
+    <line x1="170" y1="12" x2="170" y2="44"/>
+    <line x1="332" y1="12" x2="332" y2="44"/>
+    <line x1="494" y1="12" x2="494" y2="44"/>
+    <line x1="656" y1="12" x2="656" y2="44"/>
+    <line x1="784" y1="12" x2="784" y2="44"/>
+    <line x1="816" y1="12" x2="816" y2="44"/>
+    <line x1="944" y1="12" x2="944" y2="44"/>
+    <line x1="1106" y1="12" x2="1106" y2="44"/>
+    <line x1="1268" y1="12" x2="1268" y2="44"/>
+    <line x1="1430" y1="12" x2="1430" y2="44"/>
+  </g>
+  <path d="M 120 40 H 1480" stroke="#39ff9d" stroke-opacity="0.16" stroke-width="12" stroke-linecap="round"/>
+  <path d="M 120 40 H 1480" stroke="url(#neon)" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M 480 24 H 1120" stroke="#a8ffcf" stroke-opacity="0.2" stroke-width="1.5"/>
+  <g fill="#b7ff73" fill-opacity="0.75">
+    <rect x="260" y="27" width="20" height="4" rx="2"/>
+    <rect x="560" y="27" width="36" height="4" rx="2"/>
+    <rect x="780" y="27" width="40" height="4" rx="2"/>
+    <rect x="1004" y="27" width="36" height="4" rx="2"/>
+    <rect x="1320" y="27" width="20" height="4" rx="2"/>
+  </g>
+
+  <!-- Bottom arena base -->
+  <polygon points="32,474 1568,474 1592,510 8,510" fill="url(#metalH)" stroke="#25433a" stroke-width="2"/>
+  <polygon points="70,480 1530,480 1546,502 54,502" fill="url(#beamShine)"/>
+  <path d="M 110 478 H 1490" stroke="#39ff9d" stroke-opacity="0.16" stroke-width="10"/>
+  <path d="M 110 478 H 1490" stroke="url(#neon)" stroke-width="2.5"/>
+  <g stroke="#4c7a6b" stroke-opacity="0.4" stroke-width="1.5">
+    <line x1="210" y1="476" x2="210" y2="508"/>
+    <line x1="390" y1="476" x2="390" y2="508"/>
+    <line x1="570" y1="476" x2="570" y2="508"/>
+    <line x1="760" y1="476" x2="760" y2="508"/>
+    <line x1="840" y1="476" x2="840" y2="508"/>
+    <line x1="1030" y1="476" x2="1030" y2="508"/>
+    <line x1="1210" y1="476" x2="1210" y2="508"/>
+    <line x1="1390" y1="476" x2="1390" y2="508"/>
+  </g>
+  <g fill="#b7ff73" fill-opacity="0.65">
+    <rect x="470" y="490" width="44" height="4" rx="2"/>
+    <rect x="690" y="490" width="80" height="4" rx="2"/>
+    <rect x="830" y="490" width="80" height="4" rx="2"/>
+    <rect x="1086" y="490" width="44" height="4" rx="2"/>
+  </g>
+
+  <!-- Side structural columns -->
+  <g>
+    <polygon points="14,42 78,42 64,478 14,478" fill="url(#metalV)" stroke="#25433a" stroke-width="2"/>
+    <polygon points="1586,42 1522,42 1536,478 1586,478" fill="url(#metalV)" stroke="#25433a" stroke-width="2"/>
+    <path d="M 34 70 V 452" stroke="#39ff9d" stroke-opacity="0.14" stroke-width="10" stroke-linecap="round"/>
+    <path d="M 34 70 V 452" stroke="url(#neonV)" stroke-width="2.5" stroke-linecap="round"/>
+    <path d="M 1566 70 V 452" stroke="#39ff9d" stroke-opacity="0.14" stroke-width="10" stroke-linecap="round"/>
+    <path d="M 1566 70 V 452" stroke="url(#neonV)" stroke-width="2.5" stroke-linecap="round"/>
+    <g stroke="#6b9485" stroke-opacity="0.45" stroke-width="1.5">
+      <line x1="16" y1="118" x2="74" y2="118"/>
+      <line x1="16" y1="204" x2="70" y2="204"/>
+      <line x1="16" y1="290" x2="68" y2="290"/>
+      <line x1="16" y1="376" x2="66" y2="376"/>
+      <line x1="1584" y1="118" x2="1526" y2="118"/>
+      <line x1="1584" y1="204" x2="1530" y2="204"/>
+      <line x1="1584" y1="290" x2="1532" y2="290"/>
+      <line x1="1584" y1="376" x2="1534" y2="376"/>
+    </g>
+    <polygon points="78,74 108,104 100,116 70,86" fill="#13251f" stroke="#3a6b59" stroke-width="1.5"/>
+    <polygon points="78,446 108,416 100,404 70,434" fill="#13251f" stroke="#3a6b59" stroke-width="1.5"/>
+    <polygon points="1522,74 1492,104 1500,116 1530,86" fill="#13251f" stroke="#3a6b59" stroke-width="1.5"/>
+    <polygon points="1522,446 1492,416 1500,404 1530,434" fill="#13251f" stroke="#3a6b59" stroke-width="1.5"/>
+  </g>
+
+  <!-- Outer double frame with soft neon rim -->
+  <rect x="14" y="10" width="1572" height="500" rx="42" fill="none" stroke="#000000" stroke-opacity="0.55" stroke-width="16"/>
+  <rect x="14" y="10" width="1572" height="500" rx="42" fill="none" stroke="#1c2d28" stroke-width="8"/>
+  <rect x="14" y="10" width="1572" height="500" rx="42" fill="none" stroke="url(#neon)" stroke-opacity="0.15" stroke-width="16"/>
+  <rect x="14" y="10" width="1572" height="500" rx="42" fill="none" stroke="url(#neon)" stroke-opacity="0.7" stroke-width="2.5"/>
+
+  <!-- Four beveled 3D corner braces -->
+  <g>
+    <path d="M 12 182 L 12 66 Q 12 12 66 12 L 182 12 L 182 44 L 86 44 Q 44 44 44 86 L 44 182 Z" fill="url(#metalH)" stroke="#2b4a40" stroke-width="2"/>
+    <path d="M 28 150 L 28 70 Q 28 28 70 28 L 150 28" fill="none" stroke="#39ff9d" stroke-opacity="0.18" stroke-width="10" stroke-linecap="round"/>
+    <path d="M 28 150 L 28 70 Q 28 28 70 28 L 150 28" fill="none" stroke="url(#neon)" stroke-width="3" stroke-linecap="round"/>
+    <polygon points="44,86 86,44 120,44 44,120" fill="#ffffff" fill-opacity="0.05"/>
+    <circle cx="58" cy="58" r="4" fill="#a9ff74" fill-opacity="0.8"/>
+  </g>
+  <g transform="translate(1600 0) scale(-1 1)">
+    <path d="M 12 182 L 12 66 Q 12 12 66 12 L 182 12 L 182 44 L 86 44 Q 44 44 44 86 L 44 182 Z" fill="url(#metalH)" stroke="#2b4a40" stroke-width="2"/>
+    <path d="M 28 150 L 28 70 Q 28 28 70 28 L 150 28" fill="none" stroke="#39ff9d" stroke-opacity="0.18" stroke-width="10" stroke-linecap="round"/>
+    <path d="M 28 150 L 28 70 Q 28 28 70 28 L 150 28" fill="none" stroke="url(#neon)" stroke-width="3" stroke-linecap="round"/>
+    <polygon points="44,86 86,44 120,44 44,120" fill="#ffffff" fill-opacity="0.05"/>
+    <circle cx="58" cy="58" r="4" fill="#a9ff74" fill-opacity="0.8"/>
+  </g>
+  <g transform="translate(0 520) scale(1 -1)">
+    <path d="M 12 182 L 12 66 Q 12 12 66 12 L 182 12 L 182 44 L 86 44 Q 44 44 44 86 L 44 182 Z" fill="url(#metalH)" stroke="#2b4a40" stroke-width="2"/>
+    <path d="M 28 150 L 28 70 Q 28 28 70 28 L 150 28" fill="none" stroke="#39ff9d" stroke-opacity="0.18" stroke-width="10" stroke-linecap="round"/>
+    <path d="M 28 150 L 28 70 Q 28 28 70 28 L 150 28" fill="none" stroke="url(#neon)" stroke-width="3" stroke-linecap="round"/>
+    <polygon points="44,86 86,44 120,44 44,120" fill="#ffffff" fill-opacity="0.05"/>
+    <circle cx="58" cy="58" r="4" fill="#a9ff74" fill-opacity="0.8"/>
+  </g>
+  <g transform="translate(1600 520) scale(-1 -1)">
+    <path d="M 12 182 L 12 66 Q 12 12 66 12 L 182 12 L 182 44 L 86 44 Q 44 44 44 86 L 44 182 Z" fill="url(#metalH)" stroke="#2b4a40" stroke-width="2"/>
+    <path d="M 28 150 L 28 70 Q 28 28 70 28 L 150 28" fill="none" stroke="#39ff9d" stroke-opacity="0.18" stroke-width="10" stroke-linecap="round"/>
+    <path d="M 28 150 L 28 70 Q 28 28 70 28 L 150 28" fill="none" stroke="url(#neon)" stroke-width="3" stroke-linecap="round"/>
+    <polygon points="44,86 86,44 120,44 44,120" fill="#ffffff" fill-opacity="0.05"/>
+    <circle cx="58" cy="58" r="4" fill="#a9ff74" fill-opacity="0.8"/>
+  </g>
+</svg>

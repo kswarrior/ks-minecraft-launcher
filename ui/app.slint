@@ -376,6 +376,7 @@ export component AppWindow inherits Window {
     in-out property <bool> add-menu-open: false;
     in-out property <int> settings-tab: 0;
     in-out property <int> library-tab: 0;
+    property <float> doll-scale: root.height < 420px ? 0.55 : (root.height < 560px ? 0.72 : (root.width < 640px ? 0.82 : 0.95));
     property <[string]> library-tabs: [
         "Resource Packs",
         "Behavior Packs",
@@ -583,6 +584,17 @@ export component AppWindow inherits Window {
             Rectangle {
                 vertical-stretch: 1;
                 background: transparent;
+
+                // Futuristic stadium arena frame around the character stage.
+                Image {
+                    x: 0;
+                    y: 0;
+                    width: 100%;
+                    height: 100%;
+                    source: @image-url("stadium_frame.svg");
+                    image-fit: fill;
+                }
+
                 VerticalLayout {
                     width: 100%;
                     height: 100%;
@@ -591,13 +603,28 @@ export component AppWindow inherits Window {
                     HorizontalLayout {
                         width: 100%;
                         alignment: center;
-                        MinecraftPlayer {
-                            scale: root.height < 420px ? 0.55 : (root.height < 560px ? 0.72 : (root.width < 640px ? 0.82 : 0.95));
-                            skin: root.player-skin;
-                            frame: root.player-emote-frame >= 0 ? root.player-emote-frame : root.player-frame;
-                            custom-available: root.custom-skin-available;
-                            custom-sheet: root.custom-skin-sheet;
-                            accent-color: root.theme-color;
+                        Rectangle {
+                            width: 190px * root.doll-scale;
+                            height: 270px * root.doll-scale;
+                            background: transparent;
+                            Image {
+                                x: (parent.width - self.width) / 2;
+                                y: 160px * root.doll-scale;
+                                width: 300px * root.doll-scale;
+                                height: 130px * root.doll-scale;
+                                source: @image-url("stadium_platform.svg");
+                                image-fit: contain;
+                            }
+                            MinecraftPlayer {
+                                x: 0;
+                                y: 0;
+                                scale: root.doll-scale;
+                                skin: root.player-skin;
+                                frame: root.player-emote-frame >= 0 ? root.player-emote-frame : root.player-frame;
+                                custom-available: root.custom-skin-available;
+                                custom-sheet: root.custom-skin-sheet;
+                                accent-color: root.theme-color;
+                            }
                         }
                     }
                     HorizontalLayout {
