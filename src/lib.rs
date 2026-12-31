@@ -792,6 +792,45 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
         });
     }
 
+    // Animate the interactive Minecraft player doll on the Home screen.
+    {
+        let weak = ui.as_weak();
+        let timer = slint::Timer::default();
+        let emote_state = Arc::new(Mutex::new(-1i32));
+        let emote_for_timer = emote_state.clone();
+        let mut walk_frame: i32 = 0;
+        timer.start(
+            slint::TimerMode::Repeated,
+            Duration::from_millis(90),
+            move || {
+                let Some(ui) = weak.upgrade() else { return };
+                if ui.get_screen() != "home" {
+                    return;
+                }
+                let mut emote = emote_for_timer.lock().unwrap();
+                let emote_value = *emote;
+                if emote_value >= 0 {
+                    let next = emote_value + 1;
+                    *emote = if next >= 8 { -1 } else { next };
+                } else {
+                    walk_frame = (walk_frame + 1) % 10;
+                }
+                drop(emote);
+                ui.set_player_frame(walk_frame);
+                ui.set_player_emote_frame(emote_value);
+            },
+        );
+        // Keep the UI timer alive for the lifetime of the app.
+        Box::leak(Box::new(timer));
+
+        let weak = ui.as_weak();
+        ui.on_emote_requested(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            *emote_state.lock().unwrap() = 0;
+            ui.set_player_emote_frame(0);
+        });
+    }
+
     // Leave the loading screen only after the initial registry load and at
     // least one complete CubeLoader animation cycle (187.5 ticks * 16 ms =
     // 3000 ms), with a small buffer for timer scheduling drift.

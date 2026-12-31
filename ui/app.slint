@@ -41,8 +41,12 @@ component FlatButton inherits Rectangle {
 component MinecraftPlayer inherits Rectangle {
     in property <float> scale: 1.0;
     in property <int> skin: 0;
+    in property <int> frame: 0;
     in property <color> accent-color: #006400;
     property <length> u: 1px * root.scale;
+    property <float> yaw-position: 0;
+    property <float> drag-start-yaw: 0;
+    property <int> yaw-col: Math.mod(round(root.yaw-position), 12);
 
     width: 190px * root.scale;
     height: 270px * root.scale;
@@ -51,7 +55,7 @@ component MinecraftPlayer inherits Rectangle {
     // Soft halo behind the character
     Rectangle {
         x: root.u * 10;
-        y: root.u * 30;
+        y: root.u * 24;
         width: root.u * 170;
         height: root.u * 170;
         border-radius: root.u * 85;
@@ -63,29 +67,52 @@ component MinecraftPlayer inherits Rectangle {
     // Ground shadow
     Rectangle {
         x: root.u * 48;
-        y: root.u * 238;
+        y: root.u * 232;
         width: root.u * 94;
         height: root.u * 12;
         border-radius: root.u * 6;
         background: #00000080;
     }
 
-    // Rendered 3D Minecraft player model
+    // Animated 3D Minecraft player sprite sheet (12 rotations x 10 walk + 8 wave frames)
     if root.skin == 0 : Image {
         x: (parent.width - self.width) / 2;
-        y: root.u * 14;
-        width: root.u * 170;
-        height: root.u * 240;
-        source: @image-url("minecraft_player.png");
+        y: root.u * 12;
+        width: 138px * root.scale;
+        height: (138px * 184 / 120) * root.scale;
+        source: @image-url("player_steve_sheet.png");
+        source-clip-x: root.yaw-col * 120;
+        source-clip-y: root.frame * 184;
+        source-clip-width: 120;
+        source-clip-height: 184;
         image-fit: contain;
     }
     if root.skin != 0 : Image {
         x: (parent.width - self.width) / 2;
-        y: root.u * 14;
-        width: root.u * 170;
-        height: root.u * 240;
-        source: @image-url("minecraft_player_alex.png");
+        y: root.u * 12;
+        width: 138px * root.scale;
+        height: (138px * 184 / 120) * root.scale;
+        source: @image-url("player_alex_sheet.png");
+        source-clip-x: root.yaw-col * 120;
+        source-clip-y: root.frame * 184;
+        source-clip-width: 120;
+        source-clip-height: 184;
         image-fit: contain;
+    }
+
+    // Drag horizontally to rotate the player, double tap to reset facing front
+    player-drag := TouchArea {
+        pointer-event(ev) => {
+            if (ev.kind == PointerEventKind.down) {
+                root.drag-start-yaw = root.yaw-position;
+            }
+            if (ev.kind == PointerEventKind.move && self.pressed) {
+                root.yaw-position = Math.mod(root.drag-start-yaw + (self.mouse-x - self.pressed-x) / 14px, 12);
+            }
+        }
+        double-clicked => {
+            root.yaw-position = 0;
+        }
     }
 }
 
@@ -251,6 +278,8 @@ export component AppWindow inherits Window {
     in-out property <bool> add-menu-open: false;
     in-out property <int> settings-tab: 0;
     in-out property <int> player-skin: 0;
+    in-out property <int> player-frame: 0;
+    in-out property <int> player-emote-frame: -1;
     in-out property <string> active-account-name: "";
     in-out property <string> active-account-initials: "";
     in-out property <color> active-account-color: #007aff;
@@ -269,6 +298,7 @@ export component AppWindow inherits Window {
     callback accounts-refresh-requested();
     callback account-selected(int);
     callback add-account-requested();
+    callback emote-requested();
 
     changed theme-color => { root.save-theme-settings(); }
     changed theme-index => { root.save-theme-settings(); }
@@ -436,6 +466,7 @@ export component AppWindow inherits Window {
                         MinecraftPlayer {
                             scale: root.height < 420px ? 0.55 : (root.height < 560px ? 0.72 : (root.width < 640px ? 0.82 : 0.95));
                             skin: root.player-skin;
+                            frame: root.player-emote-frame >= 0 ? 10 + root.player-emote-frame : root.player-frame;
                             accent-color: root.theme-color;
                         }
                     }
@@ -480,7 +511,7 @@ export component AppWindow inherits Window {
                                 vertical-alignment: center;
                             }
                             emote-btn-ta := TouchArea {
-                                clicked => { }
+                                clicked => { root.emote-requested(); }
                             }
                         }
                     }
