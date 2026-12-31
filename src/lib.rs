@@ -772,6 +772,7 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
         apply_versions_to_ui(ui, &st.versions, &st.selected_id);
     }
     ui.set_screen(SharedString::from("loading"));
+    ui.set_loading_progress(0.0);
     ui.set_busy(false);
     let installed = platform::host_is_installed().unwrap_or(false);
     ui.set_installed_available(installed);
@@ -1101,11 +1102,23 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
         let mut active = false;
         let mut applied_frame: i32 = -1;
         let mut applied_emote: i32 = -2;
+        let mut loading_start = Instant::now();
+        let mut last_loading_progress: f32 = -1.0;
         timer.start(
             slint::TimerMode::Repeated,
             Duration::from_millis(16),
             move || {
                 let Some(ui) = weak.upgrade() else { return };
+                if ui.get_screen() == "loading" {
+                    active = false;
+                    let progress = (loading_start.elapsed().as_secs_f32() / 3.25)
+                        .clamp(0.0, 1.0);
+                    if (progress - last_loading_progress).abs() > 0.004 || progress >= 1.0 {
+                        last_loading_progress = progress;
+                        ui.set_loading_progress(progress);
+                    }
+                    return;
+                }
                 if ui.get_screen() != "home" {
                     active = false;
                     return;

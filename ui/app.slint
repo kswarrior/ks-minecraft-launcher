@@ -351,6 +351,7 @@ export component AppWindow inherits Window {
     in-out property <string> launch-info: "";
     in-out property <string> launch-log: "";
     in-out property <float> progress: 0.0;
+    in-out property <float> loading-progress: 0.0;
     in-out property <bool> busy: false;
     in-out property <bool> import-running: false;
     in-out property <float> import-progress: 0.0;
@@ -458,49 +459,23 @@ export component AppWindow inherits Window {
     }
 
     if root.screen == "loading" : Rectangle {
-        background: transparent;
-        VerticalLayout {
-            padding: 24px;
-            spacing: 0;
-            HorizontalLayout {
-                spacing: 12px;
-                Image {
-                    width: 84px;
-                    height: 84px;
-                    source: @image-url("logo.png");
-                    image-fit: contain;
-                }
-                VerticalLayout {
-                    alignment: center;
-                    spacing: 2px;
-                    Text {
-                        text: "KS MCL";
-                        color: root.theme-color;
-                        font-size: 52px;
-                        font-weight: 700;
-                        horizontal-alignment: left;
-                    }
-                    Text {
-                        text: "KS Warrior";
-                        color: #bbbbbb;
-                        font-size: 14px;
-                        font-weight: 600;
-                        horizontal-alignment: left;
-                    }
-                }
-                Rectangle {
-                    horizontal-stretch: 1;
-                    background: transparent;
-                }
-            }
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        background: black;
+        Rectangle {
+            x: 0;
+            y: parent.height - 4px;
+            width: parent.width;
+            height: 4px;
+            background: #ffffff1f;
             Rectangle {
-                vertical-stretch: 1;
-                background: transparent;
-                CubeLoader {
-                    scale: root.width <= 480px ? 0.44 : (root.height < 520px ? 0.68 : 1.0);
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                }
+                x: 0;
+                y: 0;
+                height: parent.height;
+                width: parent.width * clamp(root.loading-progress, 0.0, 1.0);
+                background: root.theme-color;
             }
         }
     }
