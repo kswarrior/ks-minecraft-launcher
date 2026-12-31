@@ -370,6 +370,10 @@ export component AppWindow inherits Window {
     in-out property <[PackItem]> behavior-packs: [];
     in-out property <[PackItem]> skin-packs: [];
     in-out property <[PackItem]> worlds: [];
+    in-out property <[PackItem]> servers: [];
+    in-out property <bool> server-form-open: false;
+    in-out property <string> server-name-input: "";
+    in-out property <string> server-address-input: "";
     in-out property <bool> pack-importing: false;
     in-out property <float> pack-progress: 0.0;
     in-out property <string> pack-status: "";
@@ -377,7 +381,9 @@ export component AppWindow inherits Window {
         ? root.worlds
         : (root.library-tab == 3
             ? root.skin-packs
-            : (root.library-tab == 1 ? root.behavior-packs : root.resource-packs));
+            : (root.library-tab == 4
+                ? root.servers
+                : (root.library-tab == 1 ? root.behavior-packs : root.resource-packs)));
     in-out property <bool> launch-failed: false;
     in-out property <bool> installed-available: false;
     in-out property <color> theme-color: #006400;
@@ -425,6 +431,8 @@ export component AppWindow inherits Window {
     callback import-cancel-requested();
     callback import-background-toggle();
     callback import-pack-requested(int);
+    callback add-server-requested(string, string);
+    callback delete-server-requested(string);
     callback launch-requested();
     callback delete-requested();
     callback back-requested();
@@ -1634,7 +1642,10 @@ export component AppWindow inherits Window {
                                 overflow: elide;
                             }
                             lib-tab-ta := TouchArea {
-                                clicked => { root.library-tab = idx; }
+                                clicked => {
+                                    root.library-tab = idx;
+                                    root.server-form-open = false;
+                                }
                             }
                         }
                     }
@@ -1668,7 +1679,7 @@ export component AppWindow inherits Window {
                                 horizontal-stretch: 1;
                                 background: transparent;
                             }
-                            if root.library-tab == 0 || root.library-tab == 1 || root.library-tab == 2 || root.library-tab == 3 : FlatButton {
+                            if root.library-tab <= 3 : FlatButton {
                                 label: root.pack-importing
                                     ? "Importing..."
                                     : (root.library-tab == 2 ? "Import World" : "Import Pack");
@@ -1680,8 +1691,23 @@ export component AppWindow inherits Window {
                                 accent-color: root.theme-color;
                                 clicked => { root.import-pack-requested(root.library-tab); }
                             }
+                            if root.library-tab == 4 : FlatButton {
+                                label: "Add Server";
+                                label-size: 13px;
+                                width: 140px;
+                                height: 34px;
+                                radius: root.button-radius * 1px;
+                                enabled: !root.pack-importing;
+                                accent-color: root.theme-color;
+                                clicked => {
+                                    root.pack-status = "";
+                                    root.server-name-input = "";
+                                    root.server-address-input = "";
+                                    root.server-form-open = true;
+                                }
+                            }
                         }
-                        if (root.library-tab == 0 || root.library-tab == 1 || root.library-tab == 2 || root.library-tab == 3) && root.pack-importing : VerticalLayout {
+                        if root.library-tab <= 4 && root.pack-importing : VerticalLayout {
                             width: 100%;
                             spacing: 4px;
                             HorizontalLayout {
@@ -1726,7 +1752,7 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
-                        if (root.library-tab == 0 || root.library-tab == 1 || root.library-tab == 2 || root.library-tab == 3) && !root.pack-importing && root.pack-status != "" : Text {
+                        if root.library-tab <= 4 && !root.pack-importing && root.pack-status != "" : Text {
                             width: 100%;
                             text: root.pack-status;
                             color: #cccccc;
@@ -1739,7 +1765,7 @@ export component AppWindow inherits Window {
                             vertical-stretch: 1;
                             background: transparent;
                             clip: true;
-                            if root.library-tab == 0 || root.library-tab == 1 || root.library-tab == 2 || root.library-tab == 3 : Flickable {
+                            if root.library-tab <= 4 : Flickable {
                                 width: 100%;
                                 height: 100%;
                                 content-width: self.width;
@@ -1807,11 +1833,19 @@ export component AppWindow inherits Window {
                                                     source: @image-url("skin_pack.svg");
                                                     image-fit: contain;
                                                 }
+                                                if !item.has-icon && root.library-tab == 4 : Image {
+                                                    x: 10px;
+                                                    y: 10px;
+                                                    width: parent.width - 20px;
+                                                    height: parent.height - 20px;
+                                                    source: @image-url("server.svg");
+                                                    image-fit: contain;
+                                                }
                                             }
                                             Text {
                                                 x: 76px;
                                                 y: 9px;
-                                                width: parent.width - 86px;
+                                                width: parent.width - 86px - (root.library-tab == 4 ? 28px : 0px);
                                                 text: item.name;
                                                 color: white;
                                                 font-size: 15px;
@@ -1821,8 +1855,10 @@ export component AppWindow inherits Window {
                                             Text {
                                                 x: 76px;
                                                 y: 31px;
-                                                width: parent.width - 86px;
-                                                text: item.version == "" ? "Version -" : "Version " + item.version;
+                                                width: parent.width - 86px - (root.library-tab == 4 ? 28px : 0px);
+                                                text: root.library-tab == 4
+                                                    ? item.version
+                                                    : (item.version == "" ? "Version -" : "Version " + item.version);
                                                 color: root.theme-color;
                                                 font-size: 12px;
                                                 font-weight: 600;
@@ -1831,11 +1867,30 @@ export component AppWindow inherits Window {
                                             Text {
                                                 x: 76px;
                                                 y: 50px;
-                                                width: parent.width - 86px;
+                                                width: parent.width - 86px - (root.library-tab == 4 ? 28px : 0px);
                                                 text: item.description;
                                                 color: #bbbbbb;
                                                 font-size: 11px;
                                                 overflow: elide;
+                                            }
+                                            if root.library-tab == 4 : Rectangle {
+                                                x: parent.width - 34px;
+                                                y: 8px;
+                                                width: 26px;
+                                                height: 26px;
+                                                border-radius: 5px;
+                                                background: server-del-ta.pressed ? #ffffff26 : (server-del-ta.has-hover ? #ffffff1f : transparent);
+                                                Image {
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                    width: 16px;
+                                                    height: 16px;
+                                                    source: @image-url("delete.svg");
+                                                    colorize: #bbbbbb;
+                                                }
+                                                server-del-ta := TouchArea {
+                                                    clicked => { root.delete-server-requested(item.id); }
+                                                }
                                             }
                                         }
                                         if Math.mod(root.visible-packs.length, 2) == 1 : Rectangle {
@@ -1848,16 +1903,141 @@ export component AppWindow inherits Window {
                                     }
                                 }
                             }
-                            if (root.library-tab == 0 || root.library-tab == 1 || root.library-tab == 2 || root.library-tab == 3) && root.visible-packs.length == 0 : Text {
+                            if root.library-tab <= 4 && root.visible-packs.length == 0 : Text {
                                 text: root.pack-importing
-                                    ? "Importing pack..."
-                                    : "No packs added in Minecraft yet.\nUse Import Pack to add one.";
+                                    ? "Importing..."
+                                    : (root.library-tab == 4
+                                        ? "No servers added in Minecraft yet.\nTap Add Server to add one."
+                                        : "No items added in Minecraft yet.\nUse Import to add one.");
                                 color: #bbbbbb;
                                 font-size: 16px;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                                 wrap: word-wrap;
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.screen == "library" && root.server-form-open : Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        background: #000000b3;
+        TouchArea {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+        }
+        Rectangle {
+            x: max(24px, (root.width - self.width) / 2);
+            y: max(24px, (root.height - self.height) / 2);
+            width: min(460px, root.width - 48px);
+            height: 290px;
+            border-radius: root.card-radius * 1px;
+            background: #1a1a1af2;
+            border-width: 1px;
+            border-color: root.theme-color;
+            VerticalLayout {
+                padding: 18px;
+                spacing: 10px;
+                Text {
+                    width: 100%;
+                    height: 28px;
+                    text: "Add Server";
+                    color: white;
+                    font-size: 20px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                Text {
+                    width: 100%;
+                    text: "Server Name";
+                    color: #bbbbbb;
+                    font-size: 12px;
+                    font-weight: 600;
+                }
+                Rectangle {
+                    width: 100%;
+                    height: 42px;
+                    border-radius: root.button-radius * 1px;
+                    background: #00000099;
+                    border-width: 1px;
+                    border-color: #ffffff40;
+                    TextInput {
+                        x: 12px;
+                        y: 0;
+                        width: parent.width - 24px;
+                        height: parent.height;
+                        text <=> root.server-name-input;
+                        color: white;
+                        font-size: 15px;
+                        vertical-alignment: center;
+                        horizontal-alignment: left;
+                        single-line: true;
+                    }
+                }
+                Text {
+                    width: 100%;
+                    text: "Server Address (host or host:port)";
+                    color: #bbbbbb;
+                    font-size: 12px;
+                    font-weight: 600;
+                }
+                Rectangle {
+                    width: 100%;
+                    height: 42px;
+                    border-radius: root.button-radius * 1px;
+                    background: #00000099;
+                    border-width: 1px;
+                    border-color: #ffffff40;
+                    TextInput {
+                        x: 12px;
+                        y: 0;
+                        width: parent.width - 24px;
+                        height: parent.height;
+                        text <=> root.server-address-input;
+                        color: white;
+                        font-size: 15px;
+                        vertical-alignment: center;
+                        horizontal-alignment: left;
+                        single-line: true;
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: transparent;
+                }
+                HorizontalLayout {
+                    width: 100%;
+                    height: 40px;
+                    spacing: 10px;
+                    FlatButton {
+                        horizontal-stretch: 1;
+                        height: 40px;
+                        label: "Cancel";
+                        label-size: 14px;
+                        radius: root.button-radius * 1px;
+                        accent-color: #555555;
+                        clicked => {
+                            root.server-form-open = false;
+                            root.pack-status = "";
+                        }
+                    }
+                    FlatButton {
+                        horizontal-stretch: 1;
+                        height: 40px;
+                        label: "Add Server";
+                        label-size: 14px;
+                        radius: root.button-radius * 1px;
+                        accent-color: root.theme-color;
+                        clicked => {
+                            root.add-server-requested(root.server-name-input, root.server-address-input);
                         }
                     }
                 }
