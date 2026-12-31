@@ -36,6 +36,228 @@ component FlatButton inherits Rectangle {
     }
 }
 
+component MinecraftPlayer inherits Rectangle {
+    in property <float> scale: 1.0;
+    in property <color> accent-color: #006400;
+    property <length> u: 1px * root.scale;
+
+    width: 180px * root.scale;
+    height: 270px * root.scale;
+    background: transparent;
+
+    // Soft halo behind the character
+    Rectangle {
+        x: root.u * 14;
+        y: root.u * 34;
+        width: root.u * 152;
+        height: root.u * 152;
+        border-radius: root.u * 76;
+        background: #ffffff0a;
+        border-width: 1px;
+        border-color: root.accent-color;
+    }
+
+    // Ground shadow
+    Rectangle {
+        x: root.u * 35;
+        y: root.u * 250;
+        width: root.u * 110;
+        height: root.u * 12;
+        border-radius: root.u * 6;
+        background: #00000080;
+    }
+
+    // Hair top
+    Rectangle {
+        x: root.u * 50;
+        y: root.u * 24;
+        width: root.u * 80;
+        height: root.u * 20;
+        background: #3b2416;
+    }
+
+    // Head
+    Rectangle {
+        x: root.u * 50;
+        y: root.u * 24;
+        width: root.u * 80;
+        height: root.u * 80;
+        background: #c78e63;
+
+        // Sideburns
+        Rectangle {
+            x: 0;
+            y: root.u * 20;
+            width: root.u * 8;
+            height: root.u * 18;
+            background: #3b2416;
+        }
+        Rectangle {
+            x: parent.width - root.u * 8;
+            y: root.u * 20;
+            width: root.u * 8;
+            height: root.u * 18;
+            background: #3b2416;
+        }
+
+        // Left eye
+        Rectangle {
+            x: root.u * 10;
+            y: root.u * 34;
+            width: root.u * 18;
+            height: root.u * 8;
+            background: white;
+        }
+        Rectangle {
+            x: root.u * 20;
+            y: root.u * 34;
+            width: root.u * 8;
+            height: root.u * 8;
+            background: #3b6ea5;
+        }
+
+        // Right eye
+        Rectangle {
+            x: root.u * 52;
+            y: root.u * 34;
+            width: root.u * 18;
+            height: root.u * 8;
+            background: white;
+        }
+        Rectangle {
+            x: root.u * 52;
+            y: root.u * 34;
+            width: root.u * 8;
+            height: root.u * 8;
+            background: #3b6ea5;
+        }
+
+        // Nose
+        Rectangle {
+            x: root.u * 32;
+            y: root.u * 46;
+            width: root.u * 16;
+            height: root.u * 10;
+            background: #b97a52;
+        }
+
+        // Mouth
+        Rectangle {
+            x: root.u * 24;
+            y: root.u * 60;
+            width: root.u * 32;
+            height: root.u * 6;
+            background: #4a2b1a;
+        }
+    }
+
+    // Left arm
+    Rectangle {
+        x: root.u * 20;
+        y: root.u * 104;
+        width: root.u * 30;
+        height: root.u * 82;
+
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: root.u * 36;
+            background: #2fa8a0;
+        }
+        Rectangle {
+            x: 0;
+            y: root.u * 36;
+            width: 100%;
+            height: parent.height - root.u * 36;
+            background: #c78e63;
+        }
+    }
+
+    // Right arm
+    Rectangle {
+        x: root.u * 130;
+        y: root.u * 104;
+        width: root.u * 30;
+        height: root.u * 82;
+
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: root.u * 36;
+            background: #2fa8a0;
+        }
+        Rectangle {
+            x: 0;
+            y: root.u * 36;
+            width: 100%;
+            height: parent.height - root.u * 36;
+            background: #c78e63;
+        }
+    }
+
+    // Torso
+    Rectangle {
+        x: root.u * 50;
+        y: root.u * 104;
+        width: root.u * 80;
+        height: root.u * 82;
+        background: #2fa8a0;
+
+        // Neck
+        Rectangle {
+            x: root.u * 28;
+            y: 0;
+            width: root.u * 24;
+            height: root.u * 8;
+            background: #b97a52;
+        }
+        // Shirt shading
+        Rectangle {
+            x: 0;
+            y: root.u * 76;
+            width: 100%;
+            height: root.u * 6;
+            background: #23847e;
+        }
+    }
+
+    // Left leg
+    Rectangle {
+        x: root.u * 50;
+        y: root.u * 186;
+        width: root.u * 38;
+        height: root.u * 66;
+        background: #3d4fa3;
+
+        Rectangle {
+            x: 0;
+            y: parent.height - root.u * 12;
+            width: 100%;
+            height: root.u * 12;
+            background: #3b3b3b;
+        }
+    }
+
+    // Right leg
+    Rectangle {
+        x: root.u * 92;
+        y: root.u * 186;
+        width: root.u * 38;
+        height: root.u * 66;
+        background: #3d4fa3;
+
+        Rectangle {
+            x: 0;
+            y: parent.height - root.u * 12;
+            width: 100%;
+            height: root.u * 12;
+            background: #3b3b3b;
+        }
+    }
+}
+
 component ColorSwatch inherits Rectangle {
     in property <color> swatch-color: white;
     in property <bool> selected: false;
@@ -337,6 +559,12 @@ export component AppWindow inherits Window {
             Rectangle {
                 vertical-stretch: 1;
                 background: transparent;
+                MinecraftPlayer {
+                    scale: root.height < 420px ? 0.68 : (root.width < 640px ? 0.82 : 1.0);
+                    accent-color: root.theme-color;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                }
             }
             HorizontalLayout {
                 Rectangle {
