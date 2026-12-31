@@ -65,6 +65,7 @@ component BlurSlider inherits Rectangle {
     in property <float> minimum: 0;
     in property <float> maximum: 40;
     in property <color> accent-color: white;
+    callback released();
     height: 58px;
     background: transparent;
 
@@ -125,6 +126,9 @@ component BlurSlider inherits Rectangle {
             if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
                 root.set-from-x(self.mouse-x);
             }
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.up) {
+                root.released();
+            }
         }
         moved => {
             if (self.pressed) {
@@ -168,11 +172,15 @@ export component AppWindow inherits Window {
     callback versions-requested();
     callback settings-requested();
     callback apply-custom-color();
+    callback save-theme-settings();
     callback version-selected(int);
     callback accounts-requested();
     callback accounts-refresh-requested();
     callback account-selected(int);
     callback add-account-requested();
+
+    changed theme-color => { root.save-theme-settings(); }
+    changed theme-index => { root.save-theme-settings(); }
 
     background: black;
 
@@ -261,23 +269,31 @@ export component AppWindow inherits Window {
                     }
                 }
                 Rectangle {
-                    width: 210px;
+                    width: 220px;
                     height: 44px;
                     border-width: 1px;
                     border-color: root.theme-color;
                     border-radius: 5px;
                     background: account-ta.pressed ? #bbbbbb : (account-ta.has-hover ? #e0e0e0 : root.theme-color);
                     Image {
-                        x: 12px;
+                        x: 10px;
                         y: (parent.height - self.height) / 2;
-                        width: 23px;
-                        height: 23px;
-                        source: @image-url("account.svg");
+                        width: 26px;
+                        height: 26px;
+                        source: @image-url("account_logo.png");
+                        image-fit: contain;
+                    }
+                    Rectangle {
+                        x: 43px;
+                        y: 9px;
+                        width: 1px;
+                        height: parent.height - 18px;
+                        background: #aa000000;
                     }
                     Text {
-                        x: 43px;
+                        x: 52px;
                         y: 0;
-                        width: parent.width - 68px;
+                        width: parent.width - 78px;
                         height: parent.height;
                         text: root.active-account-name == "" ? "Account" : root.active-account-name;
                         color: black;
@@ -478,14 +494,22 @@ export component AppWindow inherits Window {
                                 Image {
                                     x: 10px;
                                     y: (parent.height - self.height) / 2;
-                                    width: 22px;
-                                    height: 22px;
-                                    source: @image-url("account_light.svg");
+                                    width: 28px;
+                                    height: 28px;
+                                    source: @image-url("account_logo.png");
+                                    image-fit: contain;
+                                }
+                                Rectangle {
+                                    x: 47px;
+                                    y: 9px;
+                                    width: 1px;
+                                    height: parent.height - 18px;
+                                    background: #66ffffff;
                                 }
                                 Text {
-                                    x: 42px;
+                                    x: 57px;
                                     y: 0;
-                                    width: parent.width - 54px;
+                                    width: parent.width - 69px;
                                     height: parent.height;
                                     text: account.name;
                                     color: white;
@@ -919,6 +943,7 @@ export component AppWindow inherits Window {
                                 minimum: 0;
                                 maximum: 40;
                                 accent-color: root.theme-color;
+                                released => { root.save-theme-settings(); }
                             }
                             BlurSlider {
                                 label: "Background Blur";
@@ -926,6 +951,7 @@ export component AppWindow inherits Window {
                                 minimum: 0;
                                 maximum: 40;
                                 accent-color: root.theme-color;
+                                released => { root.save-theme-settings(); }
                             }
                         }
                     }

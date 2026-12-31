@@ -80,9 +80,10 @@
   - Added callbacks: `accounts-requested`, `accounts-refresh-requested`, `account-selected`, `add-account-requested`.
   - Added Home account button beside settings button.
   - Added account dropdown overlay, backdrop close area, `+ Add` header button, and scrollable account rows.
-- `ui/account.svg` — black account silhouette for the Home account button.
-- `ui/account_light.svg` — white account silhouette for account rows on dark dropdown.
+- `ui/account_logo.png` — Minecraft account logo (same icon LeviLauncher uses for account rows) for the Home account button and dropdown rows.
+- `ui/account.svg`, `ui/account_light.svg` — legacy account silhouette assets (no longer referenced by the UI).
 - `ui/plus.svg` — plus icon for `+ Add`.
+- Account logo layout: the Home account button and each dropdown row render `logo | username` (logo image, thin vertical separator, then account name).
 
 ### Rust bridge / state
 - `Cargo.toml` — added `serde_json = "1"` (already in lockfile cache; used to parse account JSON).

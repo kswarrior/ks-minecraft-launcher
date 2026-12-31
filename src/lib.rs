@@ -3,7 +3,8 @@ mod store;
 
 use jni::JNIEnv;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -326,6 +327,62 @@ pub fn handle_host_event(kind: i32, message: String) {
     }
 }
 
+fn theme_settings_path(files_root: &Path) -> PathBuf {
+    files_root.join("ksmcl").join("theme.properties")
+}
+
+fn load_theme_settings(ui: &AppWindow, files_root: &Path) {
+    let props = parse_properties(&theme_settings_path(files_root));
+    if let Some(index) = props.get("theme_index").and_then(|v| v.parse::<i32>().ok()) {
+        ui.set_theme_index(index);
+    }
+    if let Some(color) = props.get("theme_color").and_then(|v| parse_hex_color(v)) {
+        ui.set_theme_color(color);
+    }
+    if let Some(hex) = props.get("custom_hex") {
+        ui.set_custom_hex(SharedString::from(hex.as_str()));
+    }
+    if let Some(blur) = props.get("card_blur").and_then(|v| v.parse::<f32>().ok()) {
+        ui.set_card_blur(blur.clamp(0.0, 40.0));
+    }
+    if let Some(blur) = props
+        .get("background_blur")
+        .and_then(|v| v.parse::<f32>().ok())
+    {
+        ui.set_background_blur(blur.clamp(0.0, 40.0));
+    }
+}
+
+fn save_theme_settings(ui: &AppWindow, files_root: &Path) {
+    let path = theme_settings_path(files_root);
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let color = ui.get_theme_color();
+    let custom_hex = ui
+        .get_custom_hex()
+        .replace('\n', "")
+        .replace('\r', "");
+    let content = format!(
+        "theme_color=#{:02x}{:02x}{:02x}\ntheme_index={}\ncustom_hex={}\ncard_blur={}\nbackground_blur={}\n",
+        color.red(),
+        color.green(),
+        color.blue(),
+        ui.get_theme_index(),
+        custom_hex,
+        ui.get_card_blur(),
+        ui.get_background_blur(),
+    );
+    let _ = fs::write(path, content);
+}
+
+fn current_files_root() -> Option<PathBuf> {
+    state().and_then(|st| match st.lock() {
+        Ok(guard) => Some(guard.files_root.clone()),
+        Err(_) => None,
+    })
+}
+
 fn parse_hex_color(input: &str) -> Option<slint::Color> {
     let hex = input.trim().trim_start_matches('#');
     let expanded = match hex.len() {
@@ -373,7 +430,17 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
     ui.set_installed_available(installed);
     refresh_accounts(ui);
     ui.set_accounts_open(false);
+    load_theme_settings(ui, &files_root);
 
+    {
+        let weak = ui.as_weak();
+        ui.on_save_theme_settings(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            if let Some(root) = current_files_root() {
+                save_theme_settings(&ui, &root);
+            }
+        });
+    }
     {
         let weak = ui.as_weak();
         ui.on_accounts_requested(move || {
@@ -461,6 +528,9 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
             if let Some(color) = parse_hex_color(&value) {
                 ui.set_theme_color(color);
                 ui.set_theme_index(100);
+                if let Some(root) = current_files_root() {
+                    save_theme_settings(&ui, &root);
+                }
             }
         });
     }
