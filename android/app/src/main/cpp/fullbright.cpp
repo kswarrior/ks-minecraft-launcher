@@ -379,6 +379,12 @@ bool set_code_writable(uintptr_t address, size_t size, int protection) {
     const uintptr_t page_end = (address + size + page_mask) & ~page_mask;
     if (mprotect(reinterpret_cast<void*>(page_start), page_end - page_start,
             protection) != 0) {
+        if (protection == (PROT_READ | PROT_WRITE)
+                && mprotect(reinterpret_cast<void*>(page_start),
+                        page_end - page_start,
+                        PROT_READ | PROT_WRITE | PROT_EXEC) == 0) {
+            return true;
+        }
         __android_log_print(ANDROID_LOG_WARN, kTag,
                 "mprotect failed for code page: %s", std::strerror(errno));
         return false;
