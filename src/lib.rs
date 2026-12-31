@@ -845,6 +845,15 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
     }
     {
         let weak = ui.as_weak();
+        ui.on_library_requested(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            ui.set_accounts_open(false);
+            ui.set_library_tab(0);
+            ui.set_screen(SharedString::from("library"));
+        });
+    }
+    {
+        let weak = ui.as_weak();
         ui.on_apply_custom_color(move || {
             let Some(ui) = weak.upgrade() else { return };
             let value = ui.get_custom_hex().to_string();

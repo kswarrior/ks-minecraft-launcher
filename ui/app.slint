@@ -369,6 +369,16 @@ export component AppWindow inherits Window {
     in-out property <string> skin-status: "";
     in-out property <bool> add-menu-open: false;
     in-out property <int> settings-tab: 0;
+    in-out property <int> library-tab: 0;
+    property <[string]> library-tabs: [
+        "Resource Packs",
+        "Behavior Packs",
+        "Worlds",
+        "Skin Packs",
+        "Servers",
+        "Screenshots",
+        "Screen Recording",
+    ];
     in-out property <int> selected-emote: 0;
     in-out property <int> player-skin: 0;
     in-out property <int> player-frame: 0;
@@ -384,6 +394,7 @@ export component AppWindow inherits Window {
     callback back-requested();
     callback versions-requested();
     callback settings-requested();
+    callback library-requested();
     callback apply-custom-color();
     callback save-theme-settings();
     callback version-selected(int);
@@ -634,6 +645,26 @@ export component AppWindow inherits Window {
                 }
             }
             HorizontalLayout {
+                Rectangle {
+                    width: 54px;
+                    height: 54px;
+                    border-width: 1px;
+                    border-color: root.theme-color;
+                    border-radius: root.button-radius * 1px;
+                    backdrop-blur: root.button-bar-blur * 1px;
+                    background: library-ta.pressed ? #ffffff26 : (library-ta.has-hover ? #ffffff1f : #00000099);
+                    Image {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 24px;
+                        height: 24px;
+                        source: @image-url("library.svg");
+                        colorize: root.theme-color;
+                    }
+                    library-ta := TouchArea {
+                        clicked => { root.library-requested(); }
+                    }
+                }
                 Rectangle {
                     horizontal-stretch: 1;
                     background: transparent;
@@ -1383,6 +1414,124 @@ export component AppWindow inherits Window {
                                 width: 100%;
                                 height: 1px;
                                 background: transparent;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.screen == "library" : Rectangle {
+        background: transparent;
+        VerticalLayout {
+            padding: 18px;
+            spacing: 12px;
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: 12px;
+                Rectangle {
+                    width: 180px;
+                    vertical-stretch: 1;
+                    background: transparent;
+                    VerticalLayout {
+                        padding: 0;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            height: 44px;
+                            spacing: 8px;
+                            Rectangle {
+                                width: 44px;
+                                height: 44px;
+                                border-radius: root.button-radius * 1px;
+                                background: transparent;
+                                border-width: 0;
+                                Image {
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    width: 22px;
+                                    height: 22px;
+                                    source: @image-url("back.svg");
+                                    colorize: root.theme-color;
+                                }
+                                library-back-ta := TouchArea {
+                                    clicked => { root.back-requested(); }
+                                }
+                            }
+                            Text {
+                                text: "Library";
+                                color: #bbbbbb;
+                                font-size: 12px;
+                                font-weight: 600;
+                                horizontal-alignment: left;
+                                vertical-alignment: center;
+                            }
+                        }
+                        for tab[idx] in root.library-tabs : Rectangle {
+                            width: 100%;
+                            height: 42px;
+                            border-radius: 0;
+                            background: transparent;
+                            if root.library-tab == idx : Rectangle {
+                                x: 0;
+                                y: 0;
+                                width: 3px;
+                                height: 100%;
+                                border-radius: 0;
+                                background: root.theme-color;
+                            }
+                            Text {
+                                x: 14px;
+                                y: 0;
+                                width: parent.width - 28px;
+                                height: parent.height;
+                                text: tab;
+                                color: root.library-tab == idx ? white : #bbbbbb;
+                                font-size: 15px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                horizontal-alignment: left;
+                                overflow: elide;
+                            }
+                            lib-tab-ta := TouchArea {
+                                clicked => { root.library-tab = idx; }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    width: 1px;
+                    vertical-stretch: 1;
+                    background: #ffffff33;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    vertical-stretch: 1;
+                    background: transparent;
+                    clip: true;
+                    VerticalLayout {
+                        width: 100%;
+                        spacing: 10px;
+                        Text {
+                            text: root.library-tabs[root.library-tab];
+                            color: white;
+                            font-size: 22px;
+                            font-weight: 600;
+                        }
+                        Rectangle {
+                            width: 100%;
+                            vertical-stretch: 1;
+                            background: @linear-gradient(155deg, #000000b8 0%, #00000066 100%);
+                            backdrop-blur: root.card-blur * 1px;
+                            border-width: 1px;
+                            border-color: #ffffff26;
+                            border-radius: root.card-radius * 1px;
+                            Text {
+                                text: "Nothing here yet";
+                                color: #ffffff80;
+                                font-size: 14px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
                             }
                         }
                     }
