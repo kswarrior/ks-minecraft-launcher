@@ -24,7 +24,7 @@
   - `./gradlew :app:assembleRelease --no-daemon`
 - Rebuilt APK copied to `release/KS-MCL-1.0.0-release.apk`:
   - Size: 39,743,964 bytes.
-  - SHA-256: `9bb9f47e163af8585aaf78d88a22ee8d982a0157da1ecef37c7e224bed085b64`.
+  - SHA-256: `f4b86664439ee98d36fa87464317701a04cb204936c419471fc229f58a84cc97` (latest rebuild; previous build was `9bb9f47e163af8585aaf78d88a22ee8d982a0157da1ecef37c7e224bed085b64`).
 - APK signing verified with `apksigner verify --verbose --print-certs`:
   - Verified using APK Signature Scheme v2: true.
   - Number of signers: 1.
@@ -38,12 +38,13 @@
   - `android/app/build.gradle.kts` declares `com.google.android.gms:play-services-games-v2:21.0.0`.
   - `android/app/src/main/AndroidManifest.xml` declares the `VIEW` + `BROWSABLE` + `https` query and the `CustomTabsService` query.
 - Re-verified `release/KS-MCL-1.0.0-release.apk` directly:
-  - Size: 39,743,964 bytes; SHA-256 still `9bb9f47e163af8585aaf78d88a22ee8d982a0157da1ecef37c7e224bed085b64`.
+  - Size: 39,743,964 bytes; latest SHA-256 `f4b86664439ee98d36fa87464317701a04cb204936c419471fc229f58a84cc97`.
   - `apksigner verify --verbose --print-certs`: v2 signature valid, 1 signer, certificate SHA-256 `2016f64a9ce35ae923e6ad4d18d00adfcb48dbcb61580b5ecf510381b088caf6`.
   - `aapt2 dump xmltree`: confirmed both new `<queries>` entries and `com.google.android.gms.games.APP_ID` metadata in the packaged manifest.
   - DEX scan: 232 unique `Lcom/google/android/gms/games/...;` descriptors, including `GamesClient`, `GamesSignInClient`, `AchievementsClient`, and `LeaderboardsClient`.
-- Confirmed the only commits after the APK rebuild (`c728647`) touch `issue1.md` and `.github/workflows/android.yml`; no app source, manifest, or dependency files changed after the verified APK was built.
+- Confirmed the only commits after the previous APK build (`c728647`) touch `issue1.md` and `.github/workflows/android.yml`; no app source, manifest, or dependency files changed.
 - Independently checked upstream LeviLauncher-Android commit `e698ee5` metadata: it adds exactly `com.google.android.gms:play-services-games-v2:21.0.0`, and upstream HEAD `b2be0e4` still carries the same version plus the same two `<queries>` entries. No additional code change is required for this issue.
+- Rebuilt from current source on 2026-12-31 with `rustup target add aarch64-linux-android` followed by `./gradlew :app:assembleRelease --no-daemon` under JDK 21 / Gradle 8.13; build completed successfully and the resulting `android/app/build/outputs/apk/release/app-release.apk` was copied to `release/KS-MCL-1.0.0-release.apk`. Re-verified the new APK's v2 signature, 232 Play Games classes, and `<queries>` entries.
 
 ## Previously audited facts retained
 - KS MCL package: `com.ks.android.minecrft.launcher`; Minecraft package: `com.mojang.minecraftpe`; ABI `arm64-v8a`; minSdk 28, compileSdk 36, targetSdk 35.
