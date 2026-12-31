@@ -127,7 +127,7 @@ component LoaderCube inherits Rectangle {
 export component CubeLoader inherits Rectangle {
     in property <float> scale: 1.0;
     in property <bool> running: true;
-    property <float> phase: 0.0;
+    in-out property <float> phase: 0.0;
 
     property <float> ground-scale: root.phase <= 0.65 ? 0.0 : (root.phase <= 0.75 ? (root.phase - 0.65) / 0.10 : (root.phase <= 0.90 ? 1.0 : 1.0 - (root.phase - 0.90) / 0.10));
     property <float> shine-opacity: root.phase <= 0.70 ? 0.0 : (root.phase <= 0.75 ? 0.2 * (root.phase - 0.70) / 0.05 : (root.phase <= 0.87 ? 0.2 : 0.2 * (1.0 - (root.phase - 0.87) / 0.13)));
