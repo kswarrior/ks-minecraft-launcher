@@ -752,10 +752,13 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
         });
     }
 
-    // Leave the loading screen after initial registry load.
+    // Leave the loading screen only after the initial registry load and at
+    // least one complete CubeLoader animation cycle (187.5 ticks * 16 ms =
+    // 3000 ms), with a small buffer for timer scheduling drift.
+    const MIN_LOADING_DURATION: Duration = Duration::from_millis(3250);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(700));
+        std::thread::sleep(MIN_LOADING_DURATION);
         let _ = weak.upgrade_in_event_loop(|ui| {
             if ui.get_screen() == "loading" {
                 ui.set_screen(SharedString::from("home"));
