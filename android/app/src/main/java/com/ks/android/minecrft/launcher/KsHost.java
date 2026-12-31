@@ -62,6 +62,7 @@ public final class KsHost {
     private static volatile String PACK_PICKER_VERSION_ID = "";
     private static volatile int PACK_IMPORT_SEQUENCE = 0;
     private static final int MAX_PLUGIN_FILE_BYTES = 256 * 1024;
+    private static final int MAX_PLUGIN_PACKAGE_BYTES = 64 * 1024 * 1024;
 
     private static final class ImportCancelledException extends IOException {
         ImportCancelledException() {
@@ -289,14 +290,15 @@ public final class KsHost {
         final Uri uri = data.getData();
         final Context appContext = context.getApplicationContext();
         Thread thread = new Thread(() -> {
+            File raw = null;
             File temp = null;
             try {
                 File dir = new File(new File(appContext.getFilesDir(), "ksmcl"), "plugins");
                 ensureDir(dir, "plugin");
-                temp = new File(dir, ".import-" + UUID.randomUUID() + ".json");
+                raw = new File(dir, ".import-" + UUID.randomUUID() + ".pkg");
                 long copied = 0;
                 try (InputStream input = appContext.getContentResolver().openInputStream(uri);
-                     OutputStream output = new BufferedOutputStream(new FileOutputStream(temp))) {
+                     OutputStream output = new BufferedOutputStream(new FileOutputStream(raw))) {
                     if (input == null) {
                         throw new IOException("Could not open selected plugin");
                     }
@@ -304,8 +306,8 @@ public final class KsHost {
                     int count;
                     while ((count = input.read(buffer)) != -1) {
                         copied += count;
-                        if (copied > MAX_PLUGIN_FILE_BYTES) {
-                            throw new IOException("Plugin file is too large (maximum 256 KB)");
+                        if (copied > MAX_PLUGIN_PACKAGE_BYTES) {
+                            throw new IOException("Plugin package is too large (maximum 64 MB)");
                         }
                         output.write(buffer, 0, count);
                     }
@@ -313,15 +315,113 @@ public final class KsHost {
                 if (copied <= 0) {
                     throw new IOException("Selected plugin file is empty");
                 }
+                if (isZipPluginPackage(raw)) {
+                    temp = new File(dir, ".import-" + UUID.randomUUID() + ".json");
+                    extractPluginJsonFromPackage(raw, temp);
+                } else {
+                    if (copied > MAX_PLUGIN_FILE_BYTES) {
+                        throw new IOException("Plugin file is too large (maximum 256 KB)");
+                    }
+                    temp = new File(dir, ".import-" + UUID.randomUUID() + ".json");
+                    if (!raw.renameTo(temp)) {
+                        try (InputStream in = new FileInputStream(raw);
+                             OutputStream out = new BufferedOutputStream(new FileOutputStream(temp))) {
+                            copyStream(in, out);
+                        }
+                    }
+                    raw = null;
+                }
                 emit(14, "import|" + temp.getAbsolutePath());
+                temp = null;
             } catch (Throwable error) {
+                emit(14, "error|" + describe(error));
+            } finally {
+                if (raw != null && raw.exists()) {
+                    raw.delete();
+                }
                 if (temp != null && temp.exists()) {
                     temp.delete();
                 }
-                emit(14, "error|" + describe(error));
             }
         }, "ks-import-plugin");
         thread.start();
+    }
+
+    private static boolean isZipPluginPackage(File file) {
+        try (InputStream in = new FileInputStream(file)) {
+            byte[] header = new byte[4];
+            int read = in.read(header);
+            return read >= 2 && header[0] == 'P' && header[1] == 'K';
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static void extractPluginJsonFromPackage(File packageFile, File destination)
+            throws IOException {
+        try (ZipFile zip = new ZipFile(packageFile)) {
+            ZipEntry chosen = null;
+            ZipEntry fallback = null;
+            Enumeration<? extends ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                if (entry == null || entry.isDirectory()) {
+                    continue;
+                }
+                String name = entry.getName();
+                if (name == null || name.startsWith("__MACOSX/")
+                        || name.endsWith("/.DS_Store")) {
+                    continue;
+                }
+                String normalized = name.replace('\\', '/');
+                String base = normalized.contains("/")
+                        ? normalized.substring(normalized.lastIndexOf('/') + 1)
+                        : normalized;
+                if (base.equalsIgnoreCase("plugin.json")) {
+                    chosen = entry;
+                    break;
+                }
+                if (base.equalsIgnoreCase("manifest.json") && fallback == null) {
+                    fallback = entry;
+                } else if (base.toLowerCase(Locale.ROOT).endsWith(".json")
+                        && fallback == null) {
+                    fallback = entry;
+                }
+            }
+            if (chosen == null) {
+                chosen = fallback;
+            }
+            if (chosen == null) {
+                throw new IOException(
+                        "Plugin package must contain plugin.json or manifest.json");
+            }
+            long total = 0;
+            try (InputStream in = zip.getInputStream(chosen);
+                 OutputStream out = new BufferedOutputStream(new FileOutputStream(destination))) {
+                byte[] buffer = new byte[8192];
+                int count;
+                while ((count = in.read(buffer)) != -1) {
+                    total += count;
+                    if (total > MAX_PLUGIN_FILE_BYTES) {
+                        throw new IOException("Plugin JSON is too large (maximum 256 KB)");
+                    }
+                    out.write(buffer, 0, count);
+                }
+            }
+            if (total <= 0) {
+                throw new IOException("Plugin JSON inside package is empty");
+            }
+        } catch (IOException error) {
+            if (destination.exists()) {
+                destination.delete();
+            }
+            throw error;
+        } catch (Throwable error) {
+            if (destination.exists()) {
+                destination.delete();
+            }
+            throw new IOException("Invalid plugin package: " + describe(error));
+        }
     }
 
     public static void importInstalled(Context context) {

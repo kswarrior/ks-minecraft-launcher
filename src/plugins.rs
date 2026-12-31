@@ -94,16 +94,25 @@ fn parse_plugin(value: &Value, id_override: Option<String>) -> Result<PluginInfo
     let description = text_field(value.get("description"), 160);
     let features = parse_features(value)?;
     check_script_length(value, "script")?;
+    check_script_length(value, "handler")?;
     if let Some(items) = value.get("features").and_then(Value::as_array) {
         for item in items {
             if let Some(object) = item.as_object() {
                 check_script_length(item, "script")?;
                 check_script_length(item, "code")?;
+                check_script_length(item, "js")?;
+                check_script_length(item, "handler")?;
+                check_script_length(item, "function")?;
+                check_script_length(item, "callback")?;
                 if let Some(on) = object.get("on") {
                     check_script_length(on, "script")?;
                 }
                 if let Some(off) = object.get("off") {
                     check_script_length(off, "script")?;
+                }
+                if let Some(action) = object.get("action") {
+                    check_script_length(action, "code")?;
+                    check_script_length(action, "script")?;
                 }
             }
         }
@@ -346,6 +355,32 @@ mod tests {
 
         delete_plugin(&root, &loaded[0].id).unwrap();
         assert!(load_plugins(&root).is_empty());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn preserves_handlers_and_rejects_huge_scripts() {
+        let root = temp_root("handlers");
+        let source = root.join("incoming.json");
+        fs::write(
+            &source,
+            r#"{"name":"Handler Plugin","features":[{"name":"Custom","handler":"myFeatureHandler","side":"right","action":{"type":"handler","name":"run"}}]}"#,
+        )
+        .unwrap();
+        let installed = install_from_file(&root, &source).unwrap();
+        let stored: Value = serde_json::from_str(
+            &fs::read_to_string(root.join("ksmcl/plugins").join(format!("{}.json", installed.id)))
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(stored["features"][0]["handler"], "myFeatureHandler");
+        assert_eq!(stored["features"][0]["action"]["type"], "handler");
+        let huge = format!(
+            r#"{{"name":"Huge","features":["One"],"script":"{}"}}"#,
+            "x".repeat(MAX_SCRIPT_CHARS + 1)
+        );
+        fs::write(&source, huge).unwrap();
+        assert!(install_from_file(&root, &source).is_err());
         fs::remove_dir_all(&root).unwrap();
     }
 

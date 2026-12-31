@@ -85,11 +85,13 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.zip.CRC32;
 
 /**
  * Per-version Minecraft host activity.
@@ -905,6 +907,15 @@ public class GameHostActivity extends MainActivity {
                 Log.i("KsPlugin/" + feature.plugin.name,
                         actionText(action, "text", "message", "value"));
                 break;
+            case "check_texture":
+            case "inspect_texture":
+            case "texture_report":
+            case "scan_textures":
+            case "list_textures":
+            case "list_packs":
+            case "list_game_files":
+                runPluginTextureAction(feature, action, type);
+                break;
             case "handler":
             case "function":
             case "callback": {
@@ -1570,6 +1581,911 @@ public class GameHostActivity extends MainActivity {
         }
     }
 
+
+    private static void putJson(JSONObject object, String key, Object value) {
+        try {
+            object.put(key, value);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void putJson(JSONArray array, Object value) {
+        try {
+            array.put(value);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static String[] packFoldersForKind(String kind) {
+        String value = kind == null ? "" : kind.trim().toLowerCase(Locale.ROOT);
+        if (value.isEmpty() || value.equals("all") || value.equals("*")) {
+            return new String[] {
+                    "resource_packs", "development_resource_packs",
+                    "behavior_packs", "development_behavior_packs",
+                    "skin_packs", "minecraftWorlds", "worlds"
+            };
+        }
+        if (value.contains("skin")) {
+            return new String[] { "skin_packs" };
+        }
+        if (value.contains("behavior")) {
+            return new String[] { "behavior_packs", "development_behavior_packs" };
+        }
+        if (value.contains("world")) {
+            return new String[] { "minecraftWorlds", "worlds" };
+        }
+        if (value.contains("resource") || value.contains("texture")) {
+            return new String[] { "resource_packs", "development_resource_packs" };
+        }
+        return new String[] { value };
+    }
+
+    private static String packKindForFolder(String folder) {
+        if (folder.contains("world")) {
+            return "world";
+        }
+        if (folder.contains("behavior")) {
+            return "behavior";
+        }
+        if (folder.contains("skin")) {
+            return "skin";
+        }
+        return "resource";
+    }
+
+    private List<File> contentRootsForFolders(String[] folders) {
+        ArrayList<File> roots = new ArrayList<>();
+        HashSet<String> seen = new HashSet<>();
+        ArrayList<File> bases = new ArrayList<>();
+        if (gameExternalDir != null) {
+            bases.add(gameExternalDir);
+        }
+        if (gameFilesDir != null) {
+            bases.add(gameFilesDir);
+        }
+        for (File base : bases) {
+            for (String folder : folders) {
+                File[] candidates = new File[] {
+                        new File(new File(new File(base, "games"), "com.mojang"), folder),
+                        new File(base, folder)
+                };
+                for (File candidate : candidates) {
+                    File absolute = candidate.getAbsoluteFile();
+                    if (seen.add(absolute.getPath())) {
+                        roots.add(absolute);
+                    }
+                }
+            }
+        }
+        return roots;
+    }
+
+    private static boolean isTextureExtension(String name) {
+        String lower = name.toLowerCase(Locale.ROOT);
+        return lower.endsWith(".png") || lower.endsWith(".tga")
+                || lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+                || lower.endsWith(".webp") || lower.endsWith(".bmp");
+    }
+
+    private static boolean isPackTextureFile(File file, File packRoot) {
+        if (file == null || !file.isFile() || !isTextureExtension(file.getName())) {
+            return false;
+        }
+        if (packRoot != null && file.getParentFile() != null
+                && file.getParentFile().equals(packRoot)
+                && file.getName().equalsIgnoreCase("pack_icon.png")) {
+            return false;
+        }
+        return true;
+    }
+
+    private static void collectFiles(File root, List<File> out, int maxFiles,
+            boolean textureOnly, boolean includeDirectories) {
+        if (root == null || out == null || root == null || !root.exists()) {
+            return;
+        }
+        ArrayDeque<File> stack = new ArrayDeque<>();
+        stack.add(root);
+        while (!stack.isEmpty() && out.size() < maxFiles) {
+            File current = stack.removeLast();
+            File[] children = current.listFiles();
+            if (children == null) {
+                continue;
+            }
+            Arrays.sort(children, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+            for (int i = children.length - 1; i >= 0 && out.size() < maxFiles; i--) {
+                File child = children[i];
+                String name = child.getName();
+                if (name.startsWith(".")) {
+                    continue;
+                }
+                if (child.isDirectory()) {
+                    if (includeDirectories) {
+                        out.add(child);
+                    }
+                    stack.addLast(child);
+                } else if (!textureOnly || isPackTextureFile(child, root)) {
+                    out.add(child);
+                }
+            }
+        }
+    }
+
+    private static int countPackTextures(File root) {
+        if (root == null || !root.isDirectory()) {
+            return 0;
+        }
+        ArrayList<File> files = new ArrayList<>();
+        collectTextureFiles(root, root, files, 5000);
+        return files.size();
+    }
+
+    private static void collectTextureFiles(File dir, File packRoot,
+            List<File> out, int maxFiles) {
+        if (dir == null || out == null || !dir.isDirectory()) {
+            return;
+        }
+        ArrayDeque<File> stack = new ArrayDeque<>();
+        stack.add(dir);
+        while (!stack.isEmpty() && out.size() < maxFiles) {
+            File current = stack.removeLast();
+            File[] children = current.listFiles();
+            if (children == null) {
+                continue;
+            }
+            Arrays.sort(children, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+            for (int i = children.length - 1; i >= 0 && out.size() < maxFiles; i--) {
+                File child = children[i];
+                String name = child.getName();
+                if (name.startsWith(".")) {
+                    continue;
+                }
+                if (child.isDirectory()) {
+                    stack.addLast(child);
+                } else if (isPackTextureFile(child, packRoot)) {
+                    out.add(child);
+                }
+            }
+        }
+    }
+
+    private static String manifestVersionText(Object version) {
+        if (version == null || version == JSONObject.NULL) {
+            return "";
+        }
+        if (version instanceof JSONArray) {
+            JSONArray array = (JSONArray) version;
+            StringBuilder builder = new StringBuilder();
+            for (int i = 0; i < array.length(); i++) {
+                if (i > 0) {
+                    builder.append('.');
+                }
+                builder.append(array.optString(i, ""));
+            }
+            return builder.toString();
+        }
+        return String.valueOf(version);
+    }
+
+    private JSONObject readPackManifestInfo(File packDir, String folder, String kind) {
+        JSONObject info = new JSONObject();
+        putJson(info, "id", folder);
+        putJson(info, "folder", folder);
+        putJson(info, "kind", kind);
+        putJson(info, "name", folder);
+        putJson(info, "path", packDir.getAbsolutePath());
+        putJson(info, "uuid", "");
+        putJson(info, "version", "");
+        putJson(info, "manifest_valid", false);
+        putJson(info, "manifest_file", "");
+        putJson(info, "manifest_error", "");
+        try {
+            File manifest = new File(packDir, "pack_manifest.json");
+            if (!manifest.isFile()) {
+                manifest = new File(packDir, "manifest.json");
+            }
+            if (manifest.isFile()) {
+                putJson(info, "manifest_file", manifest.getName());
+                String raw = new String(Files.readAllBytes(manifest.toPath()),
+                        StandardCharsets.UTF_8);
+                JSONObject root = new JSONObject(raw);
+                JSONObject header = root.optJSONObject("header");
+                if (header == null) {
+                    header = root;
+                }
+                String name = header.optString("name", "").trim();
+                String uuid = header.optString("uuid", "").trim();
+                String version = manifestVersionText(header.opt("version"));
+                if (!name.isEmpty()) {
+                    putJson(info, "name", name);
+                }
+                putJson(info, "uuid", uuid);
+                putJson(info, "version", version);
+                boolean valid = !header.optString("name", "").trim().isEmpty()
+                        || !header.optString("uuid", "").trim().isEmpty()
+                        || header.has("version");
+                putJson(info, "manifest_valid", valid);
+                if (!valid) {
+                    putJson(info, "manifest_error", "manifest header is empty");
+                }
+            } else if (!kind.equals("world")) {
+                putJson(info, "manifest_error", "pack_manifest.json not found");
+            }
+            File icon = new File(packDir, "pack_icon.png");
+            if (!icon.isFile()) {
+                icon = new File(packDir, "world_icon.jpeg");
+            }
+            if (!icon.isFile()) {
+                icon = new File(packDir, "world_icon.jpg");
+            }
+            if (!icon.isFile()) {
+                icon = new File(packDir, "world_icon.png");
+            }
+            putJson(info, "has_icon", icon.isFile());
+            putJson(info, "icon", icon.isFile() ? icon.getName() : "");
+            putJson(info, "texture_count", countPackTextures(packDir));
+            if (kind.equals("world")) {
+                File level = new File(packDir, "levelname.txt");
+                if (level.isFile()) {
+                    try {
+                        String levelName = new String(Files.readAllBytes(level.toPath()),
+                                StandardCharsets.UTF_8).trim();
+                        if (!levelName.isEmpty()) {
+                            putJson(info, "name", levelName);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        } catch (Throwable error) {
+            putJson(info, "manifest_error", safeMessage(error));
+        }
+        return info;
+    }
+
+    private static final class ContentPackRef {
+        File dir;
+        String folder;
+        String kind;
+        String name;
+        String uuid;
+    }
+
+    private List<ContentPackRef> findPackRefs(String kind, String filter) {
+        String wanted = filter == null ? "" : filter.trim().toLowerCase(Locale.ROOT);
+        ArrayList<ContentPackRef> refs = new ArrayList<>();
+        HashSet<String> seen = new HashSet<>();
+        String[] folders = packFoldersForKind(kind);
+        for (File root : contentRootsForFolders(folders)) {
+            if (!root.isDirectory()) {
+                continue;
+            }
+            File[] children = root.listFiles();
+            if (children == null) {
+                continue;
+            }
+            Arrays.sort(children, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+            for (File child : children) {
+                if (child == null || !child.isDirectory() || child.getName().startsWith(".")) {
+                    continue;
+                }
+                String canonical;
+                try {
+                    canonical = child.getCanonicalPath();
+                } catch (Throwable error) {
+                    canonical = child.getAbsolutePath();
+                }
+                if (!seen.add(canonical)) {
+                    continue;
+                }
+                String folder = child.getName();
+                String packKind = packKindForFolder(root.getName());
+                String[] folderParts = root.getPath().split(java.util.regex.Pattern.quote(File.separator));
+                if (folderParts.length > 0) {
+                    packKind = packKindForFolder(folderParts[folderParts.length - 1]);
+                }
+                JSONObject info = readPackManifestInfo(child, folder, packKind);
+                String name = info.optString("name", folder);
+                String uuid = info.optString("uuid", "");
+                if (!wanted.isEmpty() && !wanted.equals("all") && !wanted.equals("*")) {
+                    boolean matches = folder.toLowerCase(Locale.ROOT).contains(wanted)
+                            || name.toLowerCase(Locale.ROOT).contains(wanted)
+                            || uuid.toLowerCase(Locale.ROOT).contains(wanted)
+                            || child.getAbsolutePath().toLowerCase(Locale.ROOT).contains(wanted);
+                    if (!matches) {
+                        continue;
+                    }
+                }
+                ContentPackRef ref = new ContentPackRef();
+                ref.dir = child;
+                ref.folder = folder;
+                ref.kind = packKind;
+                ref.name = name;
+                ref.uuid = uuid;
+                refs.add(ref);
+            }
+        }
+        return refs;
+    }
+
+    private String listPacksJson(String kind) {
+        JSONArray result = new JSONArray();
+        try {
+            for (ContentPackRef ref : findPackRefs(kind, null)) {
+                putJson(result, readPackManifestInfo(ref.dir, ref.folder, ref.kind));
+            }
+        } catch (Throwable error) {
+            JSONObject errorObject = new JSONObject();
+            putJson(errorObject, "error", safeMessage(error));
+            return errorObject.toString();
+        }
+        return result.toString();
+    }
+
+    private JSONObject inspectTextureFile(File file, String relativePath) {
+        JSONObject result = new JSONObject();
+        putJson(result, "path", relativePath);
+        putJson(result, "file", file != null ? file.getName() : "");
+        putJson(result, "valid", false);
+        putJson(result, "width", 0);
+        putJson(result, "height", 0);
+        putJson(result, "bitDepth", 0);
+        putJson(result, "colorType", -1);
+        putJson(result, "hasAlpha", false);
+        putJson(result, "format", "");
+        putJson(result, "size", 0L);
+        putJson(result, "sha256", "");
+        putJson(result, "error", "");
+        if (file == null || !file.isFile()) {
+            putJson(result, "error", "Texture file not found");
+            return result;
+        }
+        try {
+            long size = file.length();
+            putJson(result, "size", size);
+            if (size > 64L * 1024L * 1024L) {
+                putJson(result, "error", "Texture is too large to inspect (over 64 MB)");
+                return result;
+            }
+            byte[] bytes = Files.readAllBytes(file.toPath());
+            String extension = "";
+            int dot = file.getName().lastIndexOf('.');
+            if (dot >= 0) {
+                extension = file.getName().substring(dot + 1).toUpperCase(Locale.ROOT);
+            }
+            putJson(result, "format", extension);
+            putJson(result, "sha256", sha256Hex(bytes));
+            boolean png = bytes.length >= 8
+                    && (bytes[0] & 0xFF) == 0x89 && bytes[1] == 0x50
+                    && bytes[2] == 0x4E && bytes[3] == 0x47
+                    && bytes[4] == 0x0D && bytes[5] == 0x0A
+                    && bytes[6] == 0x1A && bytes[7] == 0x0A;
+            if (png) {
+                inspectPngBytes(bytes, result);
+                return result;
+            }
+            if (bytes.length >= 2 && (bytes[0] & 0xFF) == 0xFF
+                    && (bytes[1] & 0xFF) == 0xD8) {
+                putJson(result, "format", "JPEG");
+            } else if (bytes.length >= 12
+                    && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+                    && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P') {
+                putJson(result, "format", "WEBP");
+            } else if (bytes.length >= 2 && bytes[0] == 'B' && bytes[1] == 'M') {
+                putJson(result, "format", "BMP");
+            }
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+            int width = options.outWidth;
+            int height = options.outHeight;
+            if ((width <= 0 || height <= 0)
+                    && (extension.equals("TGA") || result.optString("format").equals("TGA"))
+                    && bytes.length >= 18) {
+                width = (bytes[12] & 0xFF) | ((bytes[13] & 0xFF) << 8);
+                height = (bytes[14] & 0xFF) | ((bytes[15] & 0xFF) << 8);
+                int bits = bytes[16] & 0xFF;
+                putJson(result, "bitDepth", bits);
+                putJson(result, "hasAlpha", bits == 32 || bits == 16);
+                putJson(result, "format", "TGA");
+            }
+            putJson(result, "width", Math.max(0, width));
+            putJson(result, "height", Math.max(0, height));
+            if (width > 0 && height > 0) {
+                putJson(result, "valid", true);
+            } else {
+                putJson(result, "error", "Unable to decode texture dimensions");
+            }
+        } catch (Throwable error) {
+            putJson(result, "error", safeMessage(error));
+            putJson(result, "valid", false);
+        }
+        return result;
+    }
+
+    private void inspectPngBytes(byte[] bytes, JSONObject result) {
+        int position = 8;
+        boolean sawHeader = false;
+        boolean sawData = false;
+        boolean sawEnd = false;
+        boolean valid = true;
+        String firstError = "";
+        int chunkCount = 0;
+        while (position + 12 <= bytes.length) {
+            long lengthLong = ((bytes[position] & 0xFFL) << 24)
+                    | ((bytes[position + 1] & 0xFFL) << 16)
+                    | ((bytes[position + 2] & 0xFFL) << 8)
+                    | (bytes[position + 3] & 0xFFL);
+            if (lengthLong < 0 || lengthLong > 64L * 1024L * 1024L
+                    || position + 12L + lengthLong > bytes.length) {
+                if (firstError.isEmpty()) {
+                    firstError = "Truncated PNG chunk";
+                }
+                valid = false;
+                break;
+            }
+            int length = (int) lengthLong;
+            String type = new String(bytes, position + 4, 4, StandardCharsets.US_ASCII);
+            int dataStart = position + 8;
+            CRC32 crc = new CRC32();
+            crc.update(bytes, position + 4, 4 + length);
+            int storedCrcPosition = dataStart + length;
+            long storedCrc = ((bytes[storedCrcPosition] & 0xFFL) << 24)
+                    | ((bytes[storedCrcPosition + 1] & 0xFFL) << 16)
+                    | ((bytes[storedCrcPosition + 2] & 0xFFL) << 8)
+                    | (bytes[storedCrcPosition + 3] & 0xFFL);
+            if (crc.getValue() != storedCrc) {
+                if (firstError.isEmpty()) {
+                    firstError = "CRC mismatch in " + type + " chunk";
+                }
+                valid = false;
+            }
+            chunkCount++;
+            if (type.equals("IHDR")) {
+                sawHeader = true;
+                if (length >= 13) {
+                    int width = ((bytes[dataStart] & 0xFF) << 24)
+                            | ((bytes[dataStart + 1] & 0xFF) << 16)
+                            | ((bytes[dataStart + 2] & 0xFF) << 8)
+                            | (bytes[dataStart + 3] & 0xFF);
+                    int height = ((bytes[dataStart + 4] & 0xFF) << 24)
+                            | ((bytes[dataStart + 5] & 0xFF) << 16)
+                            | ((bytes[dataStart + 6] & 0xFF) << 8)
+                            | (bytes[dataStart + 7] & 0xFF);
+                    int bitDepth = bytes[dataStart + 8] & 0xFF;
+                    int colorType = bytes[dataStart + 9] & 0xFF;
+                    int interlace = bytes[dataStart + 12] & 0xFF;
+                    putJson(result, "width", Math.max(0, width));
+                    putJson(result, "height", Math.max(0, height));
+                    putJson(result, "bitDepth", bitDepth);
+                    putJson(result, "colorType", colorType);
+                    putJson(result, "interlace", interlace);
+                    putJson(result, "hasAlpha", colorType == 4 || colorType == 6);
+                    if (width <= 0 || height <= 0) {
+                        if (firstError.isEmpty()) {
+                            firstError = "Invalid PNG dimensions";
+                        }
+                        valid = false;
+                    }
+                    if (bitDepth != 1 && bitDepth != 2 && bitDepth != 4
+                            && bitDepth != 8 && bitDepth != 16) {
+                        if (firstError.isEmpty()) {
+                            firstError = "Invalid PNG bit depth";
+                        }
+                        valid = false;
+                    }
+                    if (colorType != 0 && colorType != 2 && colorType != 3
+                            && colorType != 4 && colorType != 6) {
+                        if (firstError.isEmpty()) {
+                            firstError = "Invalid PNG color type";
+                        }
+                        valid = false;
+                    }
+                } else {
+                    if (firstError.isEmpty()) {
+                        firstError = "Invalid PNG IHDR length";
+                    }
+                    valid = false;
+                }
+            } else if (type.equals("tRNS")) {
+                putJson(result, "hasAlpha", true);
+            } else if (type.equals("IDAT")) {
+                sawData = true;
+            } else if (type.equals("IEND")) {
+                sawEnd = true;
+            }
+            position = storedCrcPosition + 4;
+            if (sawEnd) {
+                break;
+            }
+        }
+        putJson(result, "chunkCount", chunkCount);
+        putJson(result, "format", "PNG");
+        if (!sawHeader) {
+            if (firstError.isEmpty()) {
+                firstError = "Missing PNG IHDR chunk";
+            }
+            valid = false;
+        }
+        if (!sawData) {
+            if (firstError.isEmpty()) {
+                firstError = "Missing PNG IDAT chunk";
+            }
+            valid = false;
+        }
+        if (!sawEnd) {
+            if (firstError.isEmpty()) {
+                firstError = "Missing PNG IEND chunk";
+            }
+            valid = false;
+        }
+        putJson(result, "valid", valid && result.optInt("width", 0) > 0
+                && result.optInt("height", 0) > 0);
+        if (!firstError.isEmpty()) {
+            putJson(result, "error", firstError);
+        } else if (!valid) {
+            putJson(result, "error", "Invalid PNG texture");
+        }
+    }
+
+    private static String sha256Hex(byte[] bytes) {
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(bytes);
+            StringBuilder builder = new StringBuilder(hash.length * 2);
+            for (byte value : hash) {
+                builder.append(String.format(Locale.ROOT, "%02x", value & 0xFF));
+            }
+            return builder.toString();
+        } catch (Throwable error) {
+            return "";
+        }
+    }
+
+    private static boolean matchesPathFilter(String path, String filter) {
+        if (filter == null || filter.trim().isEmpty() || filter.trim().equals("*")) {
+            return true;
+        }
+        String value = filter.trim().replace('\\', '/');
+        String target = path.replace('\\', '/');
+        if (!value.contains("*") && !value.contains("?")) {
+            return target.toLowerCase(Locale.ROOT).contains(value.toLowerCase(Locale.ROOT));
+        }
+        StringBuilder regex = new StringBuilder("^");
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (ch == '*') {
+                regex.append(".*");
+            } else if (ch == '?') {
+                regex.append('.');
+            } else {
+                regex.append(java.util.regex.Pattern.quote(String.valueOf(ch)));
+            }
+        }
+        regex.append('$');
+        try {
+            return java.util.regex.Pattern.compile(regex.toString(),
+                    java.util.regex.Pattern.CASE_INSENSITIVE).matcher(target).matches();
+        } catch (Throwable error) {
+            return target.toLowerCase(Locale.ROOT).contains(value.toLowerCase(Locale.ROOT));
+        }
+    }
+
+    private String listTexturesJson(String packFilter, String pathFilter) {
+        JSONArray result = new JSONArray();
+        try {
+            List<ContentPackRef> refs = findPackRefs("all", packFilter);
+            int emitted = 0;
+            for (ContentPackRef ref : refs) {
+                ArrayList<File> files = new ArrayList<>();
+                collectTextureFiles(ref.dir, ref.dir, files, 5000);
+                for (File file : files) {
+                    if (emitted >= 3000) {
+                        break;
+                    }
+                    String relative = ref.dir.toPath().relativize(file.toPath())
+                            .toString().replace('\\', '/');
+                    if (!matchesPathFilter(relative, pathFilter)) {
+                        continue;
+                    }
+                    JSONObject detail = inspectTextureFile(file, relative);
+                    putJson(detail, "pack", ref.folder);
+                    putJson(detail, "packName", ref.name);
+                    putJson(detail, "packPath", ref.dir.getAbsolutePath());
+                    putJson(result, detail);
+                    emitted++;
+                }
+                if (emitted >= 3000) {
+                    break;
+                }
+            }
+        } catch (Throwable error) {
+            JSONObject errorObject = new JSONObject();
+            putJson(errorObject, "error", safeMessage(error));
+            return errorObject.toString();
+        }
+        return result.toString();
+    }
+
+    private String checkTextureJson(String packFilter, String pathFilter) {
+        JSONObject errorObject = new JSONObject();
+        try {
+            if (pathFilter == null || pathFilter.trim().isEmpty()) {
+                putJson(errorObject, "error", "Missing texture path");
+                return errorObject.toString();
+            }
+            String wantedPath = pathFilter.trim().replace('\\', '/');
+            List<ContentPackRef> refs = findPackRefs("all", packFilter);
+            if (refs.isEmpty()) {
+                putJson(errorObject, "error", "Texture pack not found");
+                return errorObject.toString();
+            }
+            for (ContentPackRef ref : refs) {
+                File direct = new File(ref.dir, wantedPath);
+                String rootPath = ref.dir.getCanonicalPath();
+                String targetPath = direct.getCanonicalPath();
+                if (!targetPath.startsWith(rootPath + File.separator)) {
+                    continue;
+                }
+                if (direct.isFile()) {
+                    String relative = ref.dir.toPath().relativize(direct.toPath())
+                            .toString().replace('\\', '/');
+                    JSONObject detail = inspectTextureFile(direct, relative);
+                    putJson(detail, "pack", ref.folder);
+                    putJson(detail, "packName", ref.name);
+                    putJson(detail, "packPath", ref.dir.getAbsolutePath());
+                    return detail.toString();
+                }
+                ArrayList<File> files = new ArrayList<>();
+                collectTextureFiles(ref.dir, ref.dir, files, 5000);
+                for (File file : files) {
+                    String relative = ref.dir.toPath().relativize(file.toPath())
+                            .toString().replace('\\', '/');
+                    if (matchesPathFilter(relative, wantedPath)) {
+                        JSONObject detail = inspectTextureFile(file, relative);
+                        putJson(detail, "pack", ref.folder);
+                        putJson(detail, "packName", ref.name);
+                        putJson(detail, "packPath", ref.dir.getAbsolutePath());
+                        return detail.toString();
+                    }
+                }
+            }
+            putJson(errorObject, "error", "Texture not found: " + wantedPath);
+            return errorObject.toString();
+        } catch (Throwable error) {
+            putJson(errorObject, "error", safeMessage(error));
+            return errorObject.toString();
+        }
+    }
+
+    private JSONObject textureReportForPack(ContentPackRef ref, boolean includeDetails,
+            int detailLimit) {
+        JSONObject report = readPackManifestInfo(ref.dir, ref.folder, ref.kind);
+        JSONArray textures = new JSONArray();
+        JSONArray invalid = new JSONArray();
+        JSONObject formats = new JSONObject();
+        JSONObject resolutions = new JSONObject();
+        int total = 0;
+        int valid = 0;
+        int invalidCount = 0;
+        long totalBytes = 0L;
+        boolean truncated = false;
+        try {
+            ArrayList<File> files = new ArrayList<>();
+            collectTextureFiles(ref.dir, ref.dir, files, 5001);
+            if (files.size() > 5000) {
+                truncated = true;
+                files = new ArrayList<>(files.subList(0, 5000));
+            }
+            for (File file : files) {
+                String relative = ref.dir.toPath().relativize(file.toPath())
+                        .toString().replace('\\', '/');
+                JSONObject detail = inspectTextureFile(file, relative);
+                total++;
+                totalBytes += detail.optLong("size", 0L);
+                if (detail.optBoolean("valid", false)) {
+                    valid++;
+                } else {
+                    invalidCount++;
+                    if (invalid.length() < 100) {
+                        JSONObject issue = new JSONObject();
+                        putJson(issue, "path", relative);
+                        putJson(issue, "error", detail.optString("error", "Invalid texture"));
+                        putJson(issue, "size", detail.optLong("size", 0L));
+                        putJson(invalid, issue);
+                    }
+                }
+                String format = detail.optString("format", "UNKNOWN");
+                putJson(formats, format, formats.optInt(format, 0) + 1);
+                int width = detail.optInt("width", 0);
+                int height = detail.optInt("height", 0);
+                if (width > 0 && height > 0) {
+                    String resolution = width + "x" + height;
+                    putJson(resolutions, resolution, resolutions.optInt(resolution, 0) + 1);
+                }
+                if (includeDetails && textures.length() < detailLimit) {
+                    putJson(textures, detail);
+                }
+            }
+        } catch (Throwable error) {
+            putJson(report, "scan_error", safeMessage(error));
+        }
+        putJson(report, "texture_count", total);
+        putJson(report, "valid_textures", valid);
+        putJson(report, "invalid_textures", invalidCount);
+        putJson(report, "total_bytes", totalBytes);
+        putJson(report, "formats", formats);
+        putJson(report, "resolutions", resolutions);
+        putJson(report, "invalid", invalid);
+        putJson(report, "truncated", truncated);
+        if (includeDetails) {
+            putJson(report, "textures", textures);
+            putJson(report, "textures_truncated", total > textures.length());
+        }
+        return report;
+    }
+
+    private String textureReportJson(String packFilter, boolean includeDetails) {
+        try {
+            List<ContentPackRef> refs = findPackRefs("all", packFilter);
+            if (refs.isEmpty()) {
+                JSONObject errorObject = new JSONObject();
+                putJson(errorObject, "error", "Pack not found");
+                if (packFilter != null) {
+                    putJson(errorObject, "filter", packFilter);
+                }
+                return errorObject.toString();
+            }
+            if (refs.size() == 1) {
+                return textureReportForPack(refs.get(0), includeDetails, 300).toString();
+            }
+            JSONObject aggregate = new JSONObject();
+            JSONArray packs = new JSONArray();
+            int totalTextures = 0;
+            int totalInvalid = 0;
+            int totalValid = 0;
+            for (ContentPackRef ref : refs) {
+                JSONObject report = textureReportForPack(ref, includeDetails, 100);
+                putJson(packs, report);
+                totalTextures += report.optInt("texture_count", 0);
+                totalInvalid += report.optInt("invalid_textures", 0);
+                totalValid += report.optInt("valid_textures", 0);
+            }
+            putJson(aggregate, "pack_count", refs.size());
+            putJson(aggregate, "texture_count", totalTextures);
+            putJson(aggregate, "valid_textures", totalValid);
+            putJson(aggregate, "invalid_textures", totalInvalid);
+            putJson(aggregate, "packs", packs);
+            return aggregate.toString();
+        } catch (Throwable error) {
+            JSONObject errorObject = new JSONObject();
+            putJson(errorObject, "error", safeMessage(error));
+            return errorObject.toString();
+        }
+    }
+
+    private void runPluginTextureAction(PluginFeatureDef feature, JSONObject action,
+            String type) {
+        final String pack = actionText(action, "pack", "packId", "packName", "value");
+        final String path = actionText(action, "path", "texture", "file", "name");
+        final boolean silent = action.optBoolean("silent", false);
+        final boolean forceToast = action.optBoolean("toast", false);
+        final String actionType = type;
+        new Thread(() -> {
+            String result;
+            if (actionType.equals("check_texture") || actionType.equals("inspect_texture")) {
+                result = checkTextureJson(pack, path);
+                JSONObject parsed = null;
+                try {
+                    parsed = new JSONObject(result);
+                } catch (Throwable ignored) {
+                }
+                if (parsed != null) {
+                    if (parsed.optBoolean("valid", false)) {
+                        result = parsed.optString("path", path) + " - OK "
+                                + parsed.optInt("width", 0) + "x"
+                                + parsed.optInt("height", 0) + " "
+                                + parsed.optString("format", "")
+                                + " (" + parsed.optLong("size", 0L) + " bytes)";
+                    } else if (parsed.has("error")) {
+                        result = "Texture check: " + parsed.optString("error");
+                    }
+                }
+            } else if (actionType.equals("texture_report")
+                    || actionType.equals("scan_textures")) {
+                result = textureReportJson(pack, false);
+                try {
+                    JSONObject parsed = new JSONObject(result);
+                    result = "Textures: " + parsed.optInt("texture_count", 0)
+                            + " total, " + parsed.optInt("valid_textures", 0)
+                            + " valid, " + parsed.optInt("invalid_textures", 0)
+                            + " invalid";
+                } catch (Throwable ignored) {
+                }
+            } else if (actionType.equals("list_textures")) {
+                result = "Found textures: "
+                        + countTexturesInResult(listTexturesJson(pack, path));
+            } else if (actionType.equals("list_packs")) {
+                result = "Found packs: " + countTexturesInResult(listPacksJson(pack));
+            } else {
+                result = listGameFilesJson(path);
+                result = "Found game files: " + countTexturesInResult(result);
+            }
+            if (!silent && (forceToast || !action.optBoolean("label", false))) {
+                final String message = limitText(result, 400);
+                runOnUiThread(() -> showToast(message));
+            }
+        }, "ks-plugin-texture").start();
+    }
+
+    private static int countTexturesInResult(String json) {
+        try {
+            JSONArray array = new JSONArray(json);
+            return array.length();
+        } catch (Throwable error) {
+            return 0;
+        }
+    }
+
+    private String listGameFilesJson(String filter) {
+        JSONArray result = new JSONArray();
+        try {
+            ArrayList<File> bases = new ArrayList<>();
+            if (gameFilesDir != null) {
+                bases.add(gameFilesDir);
+            }
+            if (gameExternalDir != null) {
+                bases.add(gameExternalDir);
+            }
+            int emitted = 0;
+            for (File base : bases) {
+                if (base == null || !base.isDirectory()) {
+                    continue;
+                }
+                ArrayList<File> files = new ArrayList<>();
+                collectFiles(base, files, 4000, false, true);
+                for (File file : files) {
+                    if (emitted >= 3000) {
+                        break;
+                    }
+                    String relative = base.toPath().relativize(file.toPath())
+                            .toString().replace('\\', '/');
+                    if (!matchesPathFilter(relative, filter)) {
+                        continue;
+                    }
+                    JSONObject item = new JSONObject();
+                    putJson(item, "root", base == gameFilesDir ? "files" : "external");
+                    putJson(item, "path", relative);
+                    putJson(item, "directory", file.isDirectory());
+                    putJson(item, "size", file.isFile() ? file.length() : 0L);
+                    putJson(result, item);
+                    emitted++;
+                }
+            }
+        } catch (Throwable error) {
+            JSONObject errorObject = new JSONObject();
+            putJson(errorObject, "error", safeMessage(error));
+            return errorObject.toString();
+        }
+        return result.toString();
+    }
+
+    private String pluginGamePathsJson() {
+        JSONObject result = new JSONObject();
+        try {
+            putJson(result, "version", versionName);
+            putJson(result, "files", gameFilesDir == null ? "" : gameFilesDir.getAbsolutePath());
+            putJson(result, "external", gameExternalDir == null
+                    ? "" : gameExternalDir.getAbsolutePath());
+            putJson(result, "data", gameDataDir == null ? "" : gameDataDir.getAbsolutePath());
+            putJson(result, "cache", gameCacheDir == null ? "" : gameCacheDir.getAbsolutePath());
+            putJson(result, "root", getFilesDir().getAbsolutePath());
+        } catch (Throwable error) {
+            putJson(result, "error", safeMessage(error));
+        }
+        return result.toString();
+    }
+
     private final class PluginJsBridge {
         private PluginFeatureDef currentFeature() {
             return activeScriptFeature;
@@ -1745,6 +2661,56 @@ public class GameHostActivity extends MainActivity {
             } catch (Throwable error) {
                 return false;
             }
+        }
+
+        @JavascriptInterface
+        public String listPacks(final String kind) {
+            return listPacksJson(kind);
+        }
+
+        @JavascriptInterface
+        public String listResourcePacks() {
+            return listPacksJson("resource");
+        }
+
+        @JavascriptInterface
+        public String listBehaviorPacks() {
+            return listPacksJson("behavior");
+        }
+
+        @JavascriptInterface
+        public String listTextures(final String pack, final String filter) {
+            return listTexturesJson(pack, filter);
+        }
+
+        @JavascriptInterface
+        public String checkTexture(final String pack, final String path) {
+            return checkTextureJson(pack, path);
+        }
+
+        @JavascriptInterface
+        public String textureCheck(final String pack, final String path) {
+            return checkTextureJson(pack, path);
+        }
+
+        @JavascriptInterface
+        public String textureReport(final String pack) {
+            return textureReportJson(pack, true);
+        }
+
+        @JavascriptInterface
+        public String scanTextures(final String pack) {
+            return textureReportJson(pack, true);
+        }
+
+        @JavascriptInterface
+        public String listGameFiles(final String filter) {
+            return listGameFilesJson(filter);
+        }
+
+        @JavascriptInterface
+        public String getGamePaths() {
+            return pluginGamePathsJson();
         }
 
         @JavascriptInterface

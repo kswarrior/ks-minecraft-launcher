@@ -1108,7 +1108,7 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
         let weak = ui.as_weak();
         ui.on_plugin_import_requested(move || {
             let Some(ui) = weak.upgrade() else { return };
-            ui.set_plugin_message(SharedString::from("Choose a plugin JSON file..."));
+            ui.set_plugin_message(SharedString::from("Choose a plugin JSON, .zip, .levipack or .mcmod file..."));
             if let Err(error) = platform::host_open_plugin_picker() {
                 ui.set_plugin_message(SharedString::from(
                     format!("Plugin import failed: {error}").as_str(),
