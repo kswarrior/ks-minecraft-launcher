@@ -1,5 +1,6 @@
 package com.ks.android.minecrft.launcher;
 
+import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -32,6 +33,7 @@ import android.os.Vibrator;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.PixelCopy;
 import android.view.View;
@@ -41,7 +43,9 @@ import android.view.Window;
 import android.view.animation.AccelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
+import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -176,7 +180,17 @@ public class GameHostActivity extends MainActivity {
     private volatile PluginFeatureDef activeScriptFeature;
     private LinearLayout modeMenuLeftList;
     private LinearLayout modeMenuRightList;
+    private LinearLayout modeMenuLeftFeatures;
+    private LinearLayout leftControlPanel;
+    private LinearLayout leftFeaturePanel;
+    private TextView controlDropdownLabel;
+    private FrameLayout controlOverlayLayer;
+    private View controlEditorTopBar;
+    private boolean controlEditorActive;
     private int dynamicFeatureCounter;
+    private final ArrayList<ControlPreset> controlPresets = new ArrayList<>();
+    private ControlPreset activeControlPreset;
+    private int controlIdCounter;
     private final Handler pluginHandler = new Handler(Looper.getMainLooper());
     private final Object statusLock = new Object();
 
@@ -186,6 +200,45 @@ public class GameHostActivity extends MainActivity {
         String script = "";
         boolean scriptQueued;
     }
+
+    private static final class ControlItem {
+        String id = "";
+        String type = "button";
+        String label = "Button";
+        String keyName = "Unassigned";
+        int keyCode = 0;
+        float x = 0.5f;
+        float y = 0.5f;
+    }
+
+    private static final class ControlPreset {
+        String name = "Default";
+        final ArrayList<ControlItem> items = new ArrayList<>();
+    }
+
+    private interface ControlNameCallback {
+        void onName(String name);
+    }
+
+    private static final String[] CONTROL_KEY_LABELS = {
+            "W", "A", "S", "D", "Space", "Left Shift", "Left Ctrl",
+            "E", "Q", "R", "F", "G", "T", "Tab", "Esc", "Enter", "Backspace",
+            "Up", "Down", "Left", "Right",
+            "1", "2", "3", "4", "5", "6", "7", "8", "9"
+    };
+
+    private static final int[] CONTROL_KEY_CODES = {
+            KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_D,
+            KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_CTRL_LEFT,
+            KeyEvent.KEYCODE_E, KeyEvent.KEYCODE_Q, KeyEvent.KEYCODE_R, KeyEvent.KEYCODE_F,
+            KeyEvent.KEYCODE_G, KeyEvent.KEYCODE_T, KeyEvent.KEYCODE_TAB,
+            KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DEL,
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_3,
+            KeyEvent.KEYCODE_4, KeyEvent.KEYCODE_5, KeyEvent.KEYCODE_6,
+            KeyEvent.KEYCODE_7, KeyEvent.KEYCODE_8, KeyEvent.KEYCODE_9
+    };
 
     private static final class PluginFeatureDef {
         PluginDef plugin;
@@ -1100,7 +1153,11 @@ public class GameHostActivity extends MainActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
         featureParams.topMargin = dp(9);
         if (useLeft) {
-            modeMenuLeftList.addView(featureView, featureParams);
+            if (modeMenuLeftFeatures != null) {
+                modeMenuLeftFeatures.addView(featureView, featureParams);
+            } else {
+                modeMenuLeftList.addView(featureView, featureParams);
+            }
         } else {
             modeMenuRightList.addView(featureView, featureParams);
         }
@@ -2823,6 +2880,635 @@ public class GameHostActivity extends MainActivity {
         }
     }
 
+
+    private File controlStoreFile() {
+        return new File(new File(getApplicationContext().getFilesDir(), "ksmcl"),
+                "controls.json");
+    }
+
+    private ControlPreset findControlPreset(String name) {
+        if (name == null) {
+            return null;
+        }
+        for (ControlPreset preset : controlPresets) {
+            if (preset.name.equalsIgnoreCase(name.trim())) {
+                return preset;
+            }
+        }
+        return null;
+    }
+
+    private void loadControlPresets() {
+        controlPresets.clear();
+        String selectedName = "Default";
+        File file = controlStoreFile();
+        if (file.isFile()) {
+            try {
+                String raw = new String(Files.readAllBytes(file.toPath()),
+                        StandardCharsets.UTF_8);
+                JSONObject root = new JSONObject(raw);
+                selectedName = root.optString("selected", "Default");
+                JSONArray presets = root.optJSONArray("presets");
+                if (presets != null) {
+                    for (int i = 0; i < presets.length(); i++) {
+                        JSONObject presetJson = presets.optJSONObject(i);
+                        if (presetJson == null) {
+                            continue;
+                        }
+                        String name = presetJson.optString("name", "").trim();
+                        if (name.isEmpty() || findControlPreset(name) != null) {
+                            continue;
+                        }
+                        ControlPreset preset = new ControlPreset();
+                        preset.name = name;
+                        JSONArray controls = presetJson.optJSONArray("controls");
+                        if (controls != null) {
+                            for (int j = 0; j < controls.length(); j++) {
+                                JSONObject itemJson = controls.optJSONObject(j);
+                                if (itemJson == null) {
+                                    continue;
+                                }
+                                ControlItem item = new ControlItem();
+                                item.id = itemJson.optString("id",
+                                        "ctrl-" + (++controlIdCounter));
+                                String type = itemJson.optString("type", "button")
+                                        .trim().toLowerCase(Locale.ROOT);
+                                item.type = type.equals("joystick") ? "joystick" : "button";
+                                item.label = itemJson.optString("label",
+                                        item.type.equals("joystick") ? "Joystick" : "Button")
+                                        .trim();
+                                if (item.label.isEmpty()) {
+                                    item.label = item.type.equals("joystick")
+                                            ? "Joystick" : "Button";
+                                }
+                                item.keyName = itemJson.optString("keyName", "Unassigned")
+                                        .trim();
+                                if (item.keyName.isEmpty()) {
+                                    item.keyName = "Unassigned";
+                                }
+                                item.keyCode = itemJson.optInt("keyCode", 0);
+                                item.x = clamp01((float) itemJson.optDouble("x", 0.35));
+                                item.y = clamp01((float) itemJson.optDouble("y", 0.35));
+                                preset.items.add(item);
+                            }
+                        }
+                        controlPresets.add(preset);
+                    }
+                }
+            } catch (Throwable error) {
+                Log.w(TAG, "Unable to load control presets", error);
+            }
+        }
+        ControlPreset defaultPreset = findControlPreset("Default");
+        if (defaultPreset == null) {
+            defaultPreset = new ControlPreset();
+            defaultPreset.name = "Default";
+            controlPresets.add(0, defaultPreset);
+        }
+        ControlPreset selected = findControlPreset(selectedName);
+        activeControlPreset = selected != null ? selected : defaultPreset;
+        updateControlDropdownLabel();
+    }
+
+    private static float clamp01(float value) {
+        return Math.max(0f, Math.min(1f, value));
+    }
+
+    private boolean saveControlPresets(boolean announce) {
+        if (activeControlPreset == null) {
+            loadControlPresets();
+        }
+        try {
+            JSONObject root = new JSONObject();
+            root.put("selected", activeControlPreset != null
+                    ? activeControlPreset.name : "Default");
+            JSONArray presets = new JSONArray();
+            for (ControlPreset preset : controlPresets) {
+                JSONObject presetJson = new JSONObject();
+                presetJson.put("name", preset.name);
+                JSONArray controls = new JSONArray();
+                for (ControlItem item : preset.items) {
+                    JSONObject itemJson = new JSONObject();
+                    itemJson.put("id", item.id);
+                    itemJson.put("type", item.type);
+                    itemJson.put("label", item.label);
+                    itemJson.put("keyName", item.keyName);
+                    itemJson.put("keyCode", item.keyCode);
+                    itemJson.put("x", item.x);
+                    itemJson.put("y", item.y);
+                    controls.put(itemJson);
+                }
+                presetJson.put("controls", controls);
+                presets.put(presetJson);
+            }
+            root.put("presets", presets);
+            File file = controlStoreFile();
+            File parent = file.getParentFile();
+            if (parent != null) {
+                parent.mkdirs();
+            }
+            try (FileOutputStream out = new FileOutputStream(file)) {
+                out.write(root.toString(2).getBytes(StandardCharsets.UTF_8));
+                out.flush();
+            }
+            if (announce) {
+                showToast("Control saved");
+            }
+            return true;
+        } catch (Throwable error) {
+            Log.w(TAG, "Unable to save control presets", error);
+            if (announce) {
+                showToast("Unable to save control");
+            }
+            return false;
+        }
+    }
+
+    private void updateControlDropdownLabel() {
+        if (controlDropdownLabel == null) {
+            return;
+        }
+        String name = activeControlPreset == null ? "Default" : activeControlPreset.name;
+        controlDropdownLabel.setText(name + "  \u25BE");
+    }
+
+    private TextView menuActionButton(String label, View.OnClickListener listener) {
+        TextView button = new TextView(this);
+        button.setText(label);
+        button.setTextColor(0xFFF2F4F7);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setGravity(Gravity.CENTER);
+        button.setSingleLine(true);
+        button.setPadding(dp(10), 0, dp(10), 0);
+        button.setBackground(pressableBackground(
+                0xFF242A32, dp(10), 0x40FFFFFF, dp(1)));
+        button.setClickable(true);
+        button.setFocusable(true);
+        button.setOnClickListener(listener);
+        return button;
+    }
+
+    private LinearLayout buildControlPanel() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setGravity(Gravity.TOP);
+
+        TextView label = new TextView(this);
+        label.setText("Select Control");
+        label.setTextColor(0xFFB0B7C3);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        panel.addView(label, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        controlDropdownLabel = new TextView(this);
+        controlDropdownLabel.setText("Default  \u25BE");
+        controlDropdownLabel.setTextColor(0xFFF2F4F7);
+        controlDropdownLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        controlDropdownLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        controlDropdownLabel.setGravity(Gravity.CENTER_VERTICAL);
+        controlDropdownLabel.setSingleLine(true);
+        controlDropdownLabel.setPadding(dp(12), 0, dp(12), 0);
+        controlDropdownLabel.setBackground(pressableBackground(
+                0xFF242A32, dp(10), 0x40FFFFFF, dp(1)));
+        controlDropdownLabel.setClickable(true);
+        controlDropdownLabel.setFocusable(true);
+        controlDropdownLabel.setOnClickListener(v -> showControlPresetMenu());
+        LinearLayout.LayoutParams dropdownParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        dropdownParams.topMargin = dp(6);
+        panel.addView(controlDropdownLabel, dropdownParams);
+
+        TextView edit = menuActionButton("Edit", v -> openControlEditor());
+        LinearLayout.LayoutParams editParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        editParams.topMargin = dp(12);
+        panel.addView(edit, editParams);
+        return panel;
+    }
+
+    private void showControlPresetMenu() {
+        final String[] labels = new String[controlPresets.size() + 1];
+        for (int i = 0; i < controlPresets.size(); i++) {
+            labels[i] = controlPresets.get(i).name;
+        }
+        final int addIndex = labels.length - 1;
+        labels[addIndex] = "+ Add new control";
+        new AlertDialog.Builder(this)
+                .setTitle("Select Control")
+                .setItems(labels, (dialog, which) -> {
+                    if (which == addIndex) {
+                        promptNewControlPreset();
+                    } else {
+                        selectControlPreset(controlPresets.get(which));
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void promptControlName(String title, String initial, String positive,
+            ControlNameCallback callback) {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("Control name");
+        if (initial != null) {
+            input.setText(initial);
+            input.setSelection(input.getText().length());
+        }
+        FrameLayout container = new FrameLayout(this);
+        int pad = dp(20);
+        container.setPadding(pad, dp(8), pad, 0);
+        container.addView(input, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(container)
+                .setPositiveButton(positive, (dialog, which) -> {
+                    String name = input.getText() == null
+                            ? "" : input.getText().toString().trim();
+                    if (name.isEmpty()) {
+                        showToast("Enter a control name");
+                        return;
+                    }
+                    callback.onName(name);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void promptNewControlPreset() {
+        promptControlName("New Control", "", "Create", name -> {
+            ControlPreset existing = findControlPreset(name);
+            if (existing != null) {
+                selectControlPreset(existing);
+                showToast("Control already exists");
+                return;
+            }
+            ControlPreset preset = new ControlPreset();
+            preset.name = name;
+            controlPresets.add(preset);
+            selectControlPreset(preset);
+            showToast("Created control: " + name);
+        });
+    }
+
+    private void selectControlPreset(ControlPreset preset) {
+        if (preset == null) {
+            return;
+        }
+        activeControlPreset = preset;
+        updateControlDropdownLabel();
+        renderControlOverlay();
+        saveControlPresets(false);
+    }
+
+    private ControlPreset cloneControlPreset(ControlPreset source, String newName) {
+        ControlPreset copy = new ControlPreset();
+        copy.name = newName;
+        for (ControlItem item : source.items) {
+            ControlItem cloned = new ControlItem();
+            cloned.id = "ctrl-" + System.currentTimeMillis()
+                    + "-" + (++controlIdCounter);
+            cloned.type = item.type;
+            cloned.label = item.label;
+            cloned.keyName = item.keyName;
+            cloned.keyCode = item.keyCode;
+            cloned.x = item.x;
+            cloned.y = item.y;
+            copy.items.add(cloned);
+        }
+        return copy;
+    }
+
+    private void openControlEditor() {
+        if (controlEditorActive) {
+            return;
+        }
+        if (activeControlPreset == null) {
+            loadControlPresets();
+        }
+        controlEditorActive = true;
+        setModeMenuOpen(false);
+        if (modeMenuButton != null) {
+            modeMenuButton.setVisibility(View.GONE);
+        }
+        renderControlOverlay();
+        final FrameLayout overlay = modeMenuOverlay;
+        if (overlay != null && controlEditorTopBar != null) {
+            controlEditorTopBar.setVisibility(View.GONE);
+            overlay.postDelayed(() -> {
+                if (controlEditorActive && controlEditorTopBar != null) {
+                    controlEditorTopBar.setVisibility(View.VISIBLE);
+                    controlEditorTopBar.setAlpha(0f);
+                    controlEditorTopBar.animate().alpha(1f)
+                            .setDuration(160).start();
+                }
+            }, 240);
+        } else if (controlEditorTopBar != null) {
+            controlEditorTopBar.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void closeControlEditor(boolean reloadFromDisk) {
+        controlEditorActive = false;
+        if (controlEditorTopBar != null) {
+            controlEditorTopBar.animate().cancel();
+            controlEditorTopBar.setVisibility(View.GONE);
+        }
+        if (modeMenuButton != null) {
+            modeMenuButton.setVisibility(View.VISIBLE);
+        }
+        if (reloadFromDisk) {
+            loadControlPresets();
+        }
+        renderControlOverlay();
+    }
+
+    private View buildControlEditorTopBar() {
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroll.setBackground(roundedBackground(0xE615181D, dp(12), 0x40FFFFFF, dp(1)));
+        scroll.setPadding(dp(6), dp(6), dp(6), dp(6));
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+
+        String[] labels = {"Add", "Save", "Save As", "Exit"};
+        View.OnClickListener[] actions = {
+                v -> showAddControlMenu(),
+                v -> {
+                    if (saveControlPresets(true)) {
+                        closeControlEditor(false);
+                    }
+                },
+                v -> promptSaveControlAs(),
+                v -> closeControlEditor(true)
+        };
+        for (int i = 0; i < labels.length; i++) {
+            TextView button = menuActionButton(labels[i], actions[i]);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+            if (i > 0) {
+                params.leftMargin = dp(6);
+            }
+            row.addView(button, params);
+        }
+        scroll.addView(row, new HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        return scroll;
+    }
+
+    private void promptSaveControlAs() {
+        if (activeControlPreset == null) {
+            return;
+        }
+        promptControlName("Save Control As", activeControlPreset.name + " Copy",
+                "Save", name -> {
+                    if (findControlPreset(name) != null) {
+                        showToast("Control name already exists");
+                        return;
+                    }
+                    ControlPreset copy = cloneControlPreset(activeControlPreset, name);
+                    controlPresets.add(copy);
+                    activeControlPreset = copy;
+                    updateControlDropdownLabel();
+                    if (saveControlPresets(true)) {
+                        closeControlEditor(false);
+                    }
+                });
+    }
+
+    private void showAddControlMenu() {
+        if (!controlEditorActive) {
+            return;
+        }
+        String[] options = {"Button", "Joystick"};
+        new AlertDialog.Builder(this)
+                .setTitle("Add Control")
+                .setItems(options, (dialog, which) -> {
+                    addControlItem(which == 0 ? "button" : "joystick");
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void addControlItem(String type) {
+        if (activeControlPreset == null) {
+            loadControlPresets();
+        }
+        ControlItem item = new ControlItem();
+        item.id = "ctrl-" + System.currentTimeMillis() + "-" + (++controlIdCounter);
+        item.type = type;
+        item.label = type.equals("joystick") ? "Joystick" : "Button";
+        item.keyName = "Unassigned";
+        item.keyCode = 0;
+        int count = activeControlPreset.items.size();
+        item.x = Math.min(0.82f, 0.32f + (count % 4) * 0.09f);
+        item.y = Math.min(0.78f, 0.32f + (count % 4) * 0.09f);
+        activeControlPreset.items.add(item);
+        renderControlOverlay();
+        showToast("Added " + item.label);
+    }
+
+    private void renderControlOverlay() {
+        if (controlOverlayLayer == null) {
+            return;
+        }
+        controlOverlayLayer.removeAllViews();
+        if (activeControlPreset == null) {
+            return;
+        }
+        for (ControlItem item : activeControlPreset.items) {
+            createControlView(item);
+        }
+        positionAllControlViews();
+    }
+
+    private View createControlView(ControlItem item) {
+        boolean joystick = item.type.equals("joystick");
+        TextView view = new TextView(this);
+        view.setGravity(Gravity.CENTER);
+        view.setTextColor(0xFFFFFFFF);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        view.setClickable(true);
+        view.setFocusable(true);
+        view.setTag(item);
+        updateControlView(view, item);
+        int width = joystick ? dp(92) : dp(78);
+        int height = joystick ? dp(92) : dp(52);
+        controlOverlayLayer.addView(view, new FrameLayout.LayoutParams(width, height));
+        view.post(() -> positionControlView(view, item));
+        view.setOnTouchListener(createControlTouchListener(item, view));
+        return view;
+    }
+
+    private void updateControlView(TextView view, ControlItem item) {
+        boolean joystick = item.type.equals("joystick");
+        String label = item.label == null || item.label.trim().isEmpty()
+                ? (joystick ? "Joystick" : "Button") : item.label;
+        String key = item.keyName == null || item.keyName.trim().isEmpty()
+                || item.keyName.equals("Unassigned") ? "Unassigned" : item.keyName;
+        view.setText(label + "\n" + key);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setShape(joystick ? GradientDrawable.OVAL : GradientDrawable.RECTANGLE);
+        shape.setColor(controlEditorActive ? 0xDD242A32 : 0xCC15181D);
+        shape.setStroke(dp(2), controlEditorActive
+                ? (overlayAccent | 0xFF000000) : 0x99FFFFFF);
+        if (!joystick) {
+            shape.setCornerRadius(dp(10));
+        }
+        view.setBackground(shape);
+        view.setAlpha(controlEditorActive ? 1f : 0.88f);
+    }
+
+    private void positionAllControlViews() {
+        if (controlOverlayLayer == null) {
+            return;
+        }
+        for (int i = 0; i < controlOverlayLayer.getChildCount(); i++) {
+            View child = controlOverlayLayer.getChildAt(i);
+            if (child != null && child.getTag() instanceof ControlItem) {
+                positionControlView(child, (ControlItem) child.getTag());
+            }
+        }
+    }
+
+    private void positionControlView(View view, ControlItem item) {
+        if (controlOverlayLayer == null || view == null) {
+            return;
+        }
+        int layerWidth = controlOverlayLayer.getWidth();
+        int layerHeight = controlOverlayLayer.getHeight();
+        if (layerWidth <= 0) {
+            layerWidth = getResources().getDisplayMetrics().widthPixels;
+        }
+        if (layerHeight <= 0) {
+            layerHeight = getResources().getDisplayMetrics().heightPixels;
+        }
+        float maxX = Math.max(0f, layerWidth - view.getWidth());
+        float maxY = Math.max(0f, layerHeight - view.getHeight());
+        view.setX(clamp01(item.x) * maxX);
+        view.setY(clamp01(item.y) * maxY);
+    }
+
+    private View.OnTouchListener createControlTouchListener(ControlItem item, View view) {
+        final int touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
+        return new View.OnTouchListener() {
+            private float downRawX;
+            private float downRawY;
+            private float startX;
+            private float startY;
+            private boolean moved;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                if (!controlEditorActive) {
+                    int action = event.getActionMasked();
+                    if (action == MotionEvent.ACTION_DOWN) {
+                        v.setPressed(true);
+                        v.setAlpha(0.72f);
+                        return true;
+                    }
+                    if (action == MotionEvent.ACTION_UP) {
+                        v.setPressed(false);
+                        updateControlView((TextView) v, item);
+                        dispatchControlKey(item);
+                        return true;
+                    }
+                    if (action == MotionEvent.ACTION_CANCEL) {
+                        v.setPressed(false);
+                        updateControlView((TextView) v, item);
+                        return true;
+                    }
+                    return false;
+                }
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downRawX = event.getRawX();
+                        downRawY = event.getRawY();
+                        startX = v.getX();
+                        startY = v.getY();
+                        moved = false;
+                        v.setPressed(true);
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        float dx = event.getRawX() - downRawX;
+                        float dy = event.getRawY() - downRawY;
+                        if (!moved && Math.hypot(dx, dy) > touchSlop) {
+                            moved = true;
+                        }
+                        if (moved) {
+                            float maxX = Math.max(0f,
+                                    controlOverlayLayer.getWidth() - v.getWidth());
+                            float maxY = Math.max(0f,
+                                    controlOverlayLayer.getHeight() - v.getHeight());
+                            float nx = Math.max(0f, Math.min(maxX, startX + dx));
+                            float ny = Math.max(0f, Math.min(maxY, startY + dy));
+                            v.setX(nx);
+                            v.setY(ny);
+                            item.x = maxX > 0f ? nx / maxX : 0f;
+                            item.y = maxY > 0f ? ny / maxY : 0f;
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP:
+                        v.setPressed(false);
+                        updateControlView((TextView) v, item);
+                        if (!moved) {
+                            showControlConfigDialog(item, (TextView) v);
+                        }
+                        return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        v.setPressed(false);
+                        updateControlView((TextView) v, item);
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        };
+    }
+
+    private void dispatchControlKey(ControlItem item) {
+        if (item == null || item.keyCode <= 0) {
+            return;
+        }
+        long now = android.os.SystemClock.uptimeMillis();
+        dispatchKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, item.keyCode, 0));
+        dispatchKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, item.keyCode, 0));
+    }
+
+    private void showControlConfigDialog(ControlItem item, TextView view) {
+        int checked = -1;
+        if (item.keyCode > 0) {
+            for (int i = 0; i < CONTROL_KEY_CODES.length; i++) {
+                if (CONTROL_KEY_CODES[i] == item.keyCode) {
+                    checked = i;
+                    break;
+                }
+            }
+        }
+        final String controlLabel = item.label == null || item.label.trim().isEmpty()
+                ? "Control" : item.label;
+        new AlertDialog.Builder(this)
+                .setTitle("Config - " + controlLabel)
+                .setSingleChoiceItems(CONTROL_KEY_LABELS, checked, (dialog, which) -> {
+                    item.keyName = CONTROL_KEY_LABELS[which];
+                    item.keyCode = CONTROL_KEY_CODES[which];
+                    updateControlView(view, item);
+                    showToast("Key set to " + item.keyName);
+                    dialog.dismiss();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     private static final class BottomBorderDrawable extends Drawable {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final int borderHeightPx;
@@ -2934,6 +3620,15 @@ public class GameHostActivity extends MainActivity {
             item.border.setBorderColor(selected ? accent : 0xFF6B7280);
             item.label.setTextColor(selected ? 0xFFFFFFFF : 0xFFB0B7C3);
         }
+        if (left) {
+            boolean showControl = selectedIndex == 0;
+            if (leftControlPanel != null) {
+                leftControlPanel.setVisibility(showControl ? View.VISIBLE : View.GONE);
+            }
+            if (leftFeaturePanel != null) {
+                leftFeaturePanel.setVisibility(showControl ? View.GONE : View.VISIBLE);
+            }
+        }
     }
 
     private LinearLayout menuFullbrightToggle() {
@@ -2995,6 +3690,15 @@ public class GameHostActivity extends MainActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
+        loadControlPresets();
+        controlOverlayLayer = new FrameLayout(this);
+        controlOverlayLayer.setClipChildren(false);
+        controlOverlayLayer.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->
+                positionAllControlViews());
+        root.addView(controlOverlayLayer, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
         int screenWidth = getResources().getDisplayMetrics().widthPixels;
         int sidebarWidth = Math.round(
                 Math.min(dp(210), Math.max(dp(150), screenWidth * 30 / 100)) * 1.75f);
@@ -3036,7 +3740,17 @@ public class GameHostActivity extends MainActivity {
         LinearLayout leftList = new LinearLayout(this);
         modeMenuLeftList = leftList;
         leftList.setOrientation(LinearLayout.VERTICAL);
-        leftList.setGravity(Gravity.CENTER_VERTICAL);
+        leftList.setGravity(Gravity.TOP);
+        leftControlPanel = buildControlPanel();
+        leftFeaturePanel = new LinearLayout(this);
+        modeMenuLeftFeatures = leftFeaturePanel;
+        leftFeaturePanel.setOrientation(LinearLayout.VERTICAL);
+        leftFeaturePanel.setGravity(Gravity.CENTER_VERTICAL);
+        leftFeaturePanel.setVisibility(View.GONE);
+        leftList.addView(leftControlPanel, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        leftList.addView(leftFeaturePanel, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         ScrollView leftScroll = new ScrollView(this);
         leftScroll.setFillViewport(true);
         leftScroll.setVerticalScrollBarEnabled(false);
@@ -3066,7 +3780,7 @@ public class GameHostActivity extends MainActivity {
             if (i > 0) {
                 featureParams.topMargin = dp(9);
             }
-            leftList.addView(featureView, featureParams);
+            leftFeaturePanel.addView(featureView, featureParams);
         }
         for (int i = 0; i < rightBuiltins.size(); i++) {
             View featureView;
@@ -3100,11 +3814,12 @@ public class GameHostActivity extends MainActivity {
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
             featureParams.topMargin = dp(9);
             if (useLeft) {
-                leftList.addView(featureView, featureParams);
+                leftFeaturePanel.addView(featureView, featureParams);
             } else {
                 rightList.addView(featureView, featureParams);
             }
         }
+        updateMenuTabSelection(true, 0);
 
         FrameLayout.LayoutParams leftParams = new FrameLayout.LayoutParams(
                 sidebarWidth, ViewGroup.LayoutParams.MATCH_PARENT);
@@ -3190,6 +3905,14 @@ public class GameHostActivity extends MainActivity {
         });
         root.addView(button, buttonParams);
 
+        controlEditorTopBar = buildControlEditorTopBar();
+        controlEditorTopBar.setVisibility(View.GONE);
+        FrameLayout.LayoutParams editorBarParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        editorBarParams.gravity = Gravity.TOP;
+        editorBarParams.setMargins(dp(8), dp(10), dp(8), 0);
+        root.addView(controlEditorTopBar, editorBarParams);
+
         modeMenuOverlay = root;
         modeMenuScrim = scrim;
         modeMenuLeft = leftSidebar;
@@ -3198,6 +3921,7 @@ public class GameHostActivity extends MainActivity {
         addContentView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
+        renderControlOverlay();
         preloadPluginScripts();
     }
 
