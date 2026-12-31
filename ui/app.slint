@@ -543,8 +543,8 @@ export component AppWindow inherits Window {
     if root.screen == "version" : Rectangle {
         background: transparent;
         VerticalLayout {
-            padding: 18px;
-            spacing: 12px;
+            padding: 12px;
+            spacing: 10px;
             HorizontalLayout {
                 height: 44px;
                 spacing: 10px;
@@ -624,57 +624,54 @@ export component AppWindow inherits Window {
                     content-width: self.width;
                     VerticalLayout {
                         width: 100%;
-                        padding: 8px;
-                        spacing: 8px;
+                        padding: 4px;
+                        spacing: 6px;
                         GridLayout {
                             width: 100%;
-                            spacing: 8px;
+                            spacing: 6px;
                             for item[idx] in root.versions : Rectangle {
-                                height: 82px;
+                                height: 44px;
                                 col: Math.mod(idx, 2);
                                 row: Math.floor(idx / 2);
                                 horizontal-stretch: 1;
-                                border-radius: 5px;
+                                border-radius: 0;
                                 background: transparent;
                                 backdrop-blur: root.card-blur * 1px;
-                                border-width: 1px;
-                                border-color: idx == root.selected-index ? root.theme-color : #444444;
+                                border-width: 0;
+                                if idx == root.selected-index : Rectangle {
+                                    x: 0;
+                                    y: 0;
+                                    width: 3px;
+                                    height: 100%;
+                                    border-radius: 0;
+                                    background: root.theme-color;
+                                }
                                 Image {
                                     x: 10px;
-                                    y: 8px;
-                                    width: 24px;
-                                    height: 24px;
+                                    y: 11px;
+                                    width: 22px;
+                                    height: 22px;
                                     source: @image-url("minecraft_logo.png");
                                     image-fit: contain;
                                 }
                                 Text {
-                                    x: 42px;
-                                    y: 8px;
-                                    width: parent.width - 52px;
+                                    x: 38px;
+                                    y: 4px;
+                                    width: parent.width - 48px;
                                     text: item.title;
                                     color: white;
-                                    font-size: 16px;
+                                    font-size: 15px;
                                     font-weight: 600;
                                     overflow: elide;
                                 }
                                 Text {
-                                    x: 42px;
-                                    y: 32px;
-                                    width: parent.width - 52px;
+                                    x: 38px;
+                                    y: 24px;
+                                    width: parent.width - 48px;
                                     text: item.subtitle;
                                     color: #bbbbbb;
                                     font-size: 11px;
                                     overflow: elide;
-                                }
-                                if idx == root.selected-index : Text {
-                                    x: 10px;
-                                    y: 54px;
-                                    width: parent.width - 20px;
-                                    text: "Selected";
-                                    color: root.theme-color;
-                                    font-size: 11px;
-                                    horizontal-alignment: left;
-                                    vertical-alignment: center;
                                 }
                                 TouchArea {
                                     x: 0;
@@ -688,7 +685,7 @@ export component AppWindow inherits Window {
                             // has only one card, so a lone card stays half-width
                             // instead of stretching across the whole row.
                             if Math.mod(root.versions.length, 2) == 1 : Rectangle {
-                                height: 82px;
+                                height: 44px;
                                 col: 1;
                                 row: Math.floor(root.versions.length / 2);
                                 horizontal-stretch: 1;
