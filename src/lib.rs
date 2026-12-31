@@ -276,6 +276,28 @@ pub fn handle_host_event(kind: i32, message: String) {
     }
 }
 
+fn parse_hex_color(input: &str) -> Option<slint::Color> {
+    let hex = input.trim().trim_start_matches('#');
+    let expanded = match hex.len() {
+        3 if hex.bytes().all(|b| b.is_ascii_hexdigit()) => {
+            let mut value = String::with_capacity(6);
+            for ch in hex.chars() {
+                value.push(ch);
+                value.push(ch);
+            }
+            value
+        }
+        6 if hex.bytes().all(|b| b.is_ascii_hexdigit()) => hex.to_string(),
+        _ => return None,
+    };
+    let value = u32::from_str_radix(&expanded, 16).ok()?;
+    Some(slint::Color::from_rgb_u8(
+        ((value >> 16) & 0xff) as u8,
+        ((value >> 8) & 0xff) as u8,
+        (value & 0xff) as u8,
+    ))
+}
+
 fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
     *UI.get_or_init(|| Mutex::new(None)).lock().unwrap() = Some(ui.as_weak());
     let versions = store::load_versions(&files_root);
@@ -324,6 +346,24 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
             let Some(ui) = weak.upgrade() else { return };
             refresh_versions(&ui, None);
             ui.set_screen(SharedString::from("version"));
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_settings_requested(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            ui.set_screen(SharedString::from("settings"));
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_apply_custom_color(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let value = ui.get_custom_hex().to_string();
+            if let Some(color) = parse_hex_color(&value) {
+                ui.set_theme_color(color);
+                ui.set_theme_index(100);
+            }
         });
     }
     {
