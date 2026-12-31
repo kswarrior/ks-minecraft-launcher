@@ -379,21 +379,48 @@ pub fn handle_host_event(kind: i32, message: String) {
                     }
                 }
                 ui.set_busy(false);
+                ui.set_import_running(false);
+                ui.set_import_progress(1.0);
+                ui.set_import_status(SharedString::from(""));
+                ui.set_import_background(false);
                 ui.set_message(SharedString::from(if message.is_empty() {
                     "Import complete".to_string()
                 } else {
                     message.clone()
                 }
                 .as_str()));
-                ui.set_screen(SharedString::from("version"));
             });
         }
         2 => {
             // Import failed / cancelled
             let _ = ui_weak.upgrade_in_event_loop(move |ui| {
                 ui.set_busy(false);
+                ui.set_import_running(false);
+                ui.set_import_progress(0.0);
+                ui.set_import_status(SharedString::from(""));
+                ui.set_import_background(false);
                 ui.set_message(SharedString::from(message.as_str()));
-                ui.set_screen(SharedString::from("version"));
+            });
+        }
+        11 => {
+            // Import progress: "percent|status"
+            let (percent_text, status) = message
+                .split_once('|')
+                .map(|(p, s)| (p, s.to_string()))
+                .unwrap_or((message.as_str(), String::new()));
+            let percent = percent_text
+                .trim()
+                .parse::<f32>()
+                .unwrap_or(0.0)
+                .clamp(0.0, 100.0)
+                / 100.0;
+            let _ = ui_weak.upgrade_in_event_loop(move |ui| {
+                if !ui.get_import_running() {
+                    return;
+                }
+                ui.set_busy(true);
+                ui.set_import_progress(percent);
+                ui.set_import_status(SharedString::from(status.as_str()));
             });
         }
         3 => {
@@ -871,9 +898,16 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
         ui.on_import_requested(move || {
             let Some(ui) = weak.upgrade() else { return };
             ui.set_busy(true);
+            ui.set_import_running(true);
+            ui.set_import_progress(0.0);
+            ui.set_import_status(SharedString::from("Choose a Minecraft APK"));
+            ui.set_import_background(false);
             ui.set_message(SharedString::from("Choose a Minecraft APK"));
             if let Err(e) = platform::host_open_picker() {
                 ui.set_busy(false);
+                ui.set_import_running(false);
+                ui.set_import_progress(0.0);
+                ui.set_import_status(SharedString::from(""));
                 ui.set_message(SharedString::from(format!("Import failed: {e}").as_str()));
             }
         });
@@ -883,11 +917,38 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
         ui.on_import_installed_requested(move || {
             let Some(ui) = weak.upgrade() else { return };
             ui.set_busy(true);
+            ui.set_import_running(true);
+            ui.set_import_progress(0.0);
+            ui.set_import_status(SharedString::from("Preparing installed Minecraft..."));
+            ui.set_import_background(false);
             ui.set_message(SharedString::from("Importing installed Minecraft..."));
             if let Err(e) = platform::host_import_installed() {
                 ui.set_busy(false);
+                ui.set_import_running(false);
+                ui.set_import_progress(0.0);
+                ui.set_import_status(SharedString::from(""));
                 ui.set_message(SharedString::from(format!("Import failed: {e}").as_str()));
             }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_import_cancel_requested(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let _ = platform::host_cancel_import();
+            ui.set_busy(false);
+            ui.set_import_running(false);
+            ui.set_import_progress(0.0);
+            ui.set_import_status(SharedString::from(""));
+            ui.set_import_background(false);
+            ui.set_message(SharedString::from("Import cancelled"));
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_import_background_toggle(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            ui.set_import_background(!ui.get_import_background());
         });
     }
     {
@@ -980,6 +1041,15 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
         let weak = ui.as_weak();
         ui.on_back_requested(move || {
             let Some(ui) = weak.upgrade() else { return };
+            if ui.get_import_running() && !ui.get_import_background() {
+                let _ = platform::host_cancel_import();
+                ui.set_busy(false);
+                ui.set_import_running(false);
+                ui.set_import_progress(0.0);
+                ui.set_import_status(SharedString::from(""));
+                ui.set_import_background(false);
+                ui.set_message(SharedString::from("Import cancelled"));
+            }
             stop_polling();
             ui.set_launch_failed(false);
             refresh_versions(&ui, None);

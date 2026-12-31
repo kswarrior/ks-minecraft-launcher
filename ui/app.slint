@@ -352,6 +352,10 @@ export component AppWindow inherits Window {
     in-out property <string> launch-log: "";
     in-out property <float> progress: 0.0;
     in-out property <bool> busy: false;
+    in-out property <bool> import-running: false;
+    in-out property <float> import-progress: 0.0;
+    in-out property <string> import-status: "";
+    in-out property <bool> import-background: false;
     in-out property <bool> launch-failed: false;
     in-out property <bool> installed-available: false;
     in-out property <color> theme-color: #006400;
@@ -396,6 +400,8 @@ export component AppWindow inherits Window {
 
     callback import-requested();
     callback import-installed-requested();
+    callback import-cancel-requested();
+    callback import-background-toggle();
     callback launch-requested();
     callback delete-requested();
     callback back-requested();
@@ -720,7 +726,7 @@ export component AppWindow inherits Window {
                                 overflow: elide;
                             }
                             version-ta := TouchArea {
-                                enabled: !root.busy;
+                                enabled: !root.busy || root.import-running;
                                 clicked => { root.versions-requested(); }
                             }
                         }
@@ -960,7 +966,91 @@ export component AppWindow inherits Window {
                             vertical-stretch: 1;
                             background: transparent;
                         }
-                        FlatButton {
+                        if root.import-running : VerticalLayout {
+                            width: 100%;
+                            spacing: 8px;
+                            Text {
+                                width: 100%;
+                                height: 30px;
+                                text: root.import-status == "" ? "Importing..." : root.import-status;
+                                color: #bbbbbb;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                                overflow: elide;
+                            }
+                            Rectangle {
+                                width: 100%;
+                                height: 10px;
+                                border-radius: 5px;
+                                background: #ffffff1f;
+                                border-width: 1px;
+                                border-color: #ffffff26;
+                                clip: true;
+                                Rectangle {
+                                    x: 0;
+                                    y: 0;
+                                    height: 100%;
+                                    width: parent.width * clamp(root.import-progress, 0.0, 1.0);
+                                    border-radius: 5px;
+                                    background: root.theme-color;
+                                }
+                            }
+                            Text {
+                                text: round(clamp(root.import-progress, 0.0, 1.0) * 100) + "%";
+                                color: white;
+                                font-size: 13px;
+                                font-weight: 700;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                            Rectangle {
+                                width: 100%;
+                                height: 38px;
+                                border-radius: root.button-radius * 1px;
+                                border-width: 1px;
+                                border-color: root.theme-color;
+                                background: bg-toggle-ta.pressed
+                                    ? #bbbbbb
+                                    : (root.import-background
+                                        ? root.theme-color
+                                        : (bg-toggle-ta.has-hover ? #ffffff1f : #00000099));
+                                Text {
+                                    width: 100%;
+                                    height: 100%;
+                                    text: root.import-background ? "Background: On" : "Background";
+                                    color: root.import-background ? black : white;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                bg-toggle-ta := TouchArea {
+                                    clicked => { root.import-background-toggle(); }
+                                }
+                            }
+                            Rectangle {
+                                width: 100%;
+                                height: 38px;
+                                border-radius: root.button-radius * 1px;
+                                border-width: 1px;
+                                border-color: #ffffff80;
+                                background: stop-import-ta.pressed ? #ffffff26 : (stop-import-ta.has-hover ? #ffffff1f : #00000099);
+                                Text {
+                                    width: 100%;
+                                    height: 100%;
+                                    text: "Stop";
+                                    color: white;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                stop-import-ta := TouchArea {
+                                    clicked => { root.import-cancel-requested(); }
+                                }
+                            }
+                        }
+                        if !root.import-running : FlatButton {
                             label: "Import APK";
                             label-size: 14px;
                             width: 100%;
@@ -969,7 +1059,7 @@ export component AppWindow inherits Window {
                             accent-color: root.theme-color;
                             clicked => { root.import-requested(); }
                         }
-                        FlatButton {
+                        if !root.import-running : FlatButton {
                             label: "Use Installed Minecraft";
                             label-size: 13px;
                             width: 100%;

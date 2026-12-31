@@ -761,6 +761,7 @@ public final class KsHost {
         if (backup != null) {
             deleteRecursively(backup);
         }
+        checkImportCancelled();
         emitImportProgress(100, "Import complete");
         emit(1, "Imported Minecraft " + versionName);
     }
