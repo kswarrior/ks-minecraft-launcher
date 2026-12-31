@@ -617,9 +617,7 @@ export component AppWindow inherits Window {
                 vertical-stretch: 1;
                 width: 100%;
                 background: transparent;
-                border-width: 1px;
-                border-color: #666666;
-                border-radius: 5px;
+                border-width: 0;
                 clip: true;
                 Flickable {
                     width: 100%;
@@ -678,6 +676,16 @@ export component AppWindow inherits Window {
                                     height: 100%;
                                     clicked => { root.version-selected(idx); }
                                 }
+                            }
+                            // Keep the second column reserved when the last row
+                            // has only one card, so a lone card stays half-width
+                            // instead of stretching across the whole row.
+                            if Math.mod(root.versions.length, 2) == 1 : Rectangle {
+                                height: 82px;
+                                col: 1;
+                                row: Math.floor(root.versions.length / 2);
+                                horizontal-stretch: 1;
+                                background: transparent;
                             }
                         }
                     }
