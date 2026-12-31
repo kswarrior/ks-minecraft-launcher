@@ -572,7 +572,7 @@ export component AppWindow inherits Window {
                     background: transparent;
                 }
                 Rectangle {
-                    width: 300px;
+                    width: 230px;
                     height: 54px;
                     border-width: 1px;
                     border-color: root.theme-color;
@@ -583,27 +583,17 @@ export component AppWindow inherits Window {
                         Rectangle {
                             horizontal-stretch: 1;
                             background: version-ta.pressed ? #bbbbbb : (version-ta.has-hover ? #e0e0e0 : root.theme-color);
-                            if root.selected-title == "" : Text {
-                                text: "Not selected";
-                                x: 14px;
-                                width: parent.width - 28px;
+                            Text {
+                                text: "Version";
+                                x: 0;
+                                y: 0;
+                                width: parent.width;
                                 height: parent.height;
                                 color: black;
                                 font-size: 16px;
                                 font-weight: 600;
+                                horizontal-alignment: center;
                                 vertical-alignment: center;
-                                overflow: elide;
-                            }
-                            if root.selected-title != "" : Text {
-                                text: root.selected-title;
-                                x: 14px;
-                                width: parent.width - 28px;
-                                height: parent.height;
-                                color: black;
-                                font-size: 16px;
-                                font-weight: 600;
-                                vertical-alignment: center;
-                                overflow: elide;
                             }
                             version-ta := TouchArea {
                                 enabled: !root.busy;
