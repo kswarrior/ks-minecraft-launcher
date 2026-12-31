@@ -1,5 +1,8 @@
 package com.ks.android.minecrft.launcher;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.res.AssetManager;
 import android.content.res.ColorStateList;
@@ -20,9 +23,12 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -42,31 +48,47 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 
 import com.mojang.minecraftpe.MainActivity;
 import com.microsoft.xal.androidjava.XalInitTelemetry;
 
 import org.conscrypt.Conscrypt;
 import org.json.JSONArray;
+import org.json.JSONObject;
 import org.levimc.launcher.util.NativeBridgeHelper;
 import org.levimc.launcher.util.NativeImageGuard;
 
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.lang.reflect.Method;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.security.Security;
 import java.text.SimpleDateFormat;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Per-version Minecraft host activity.
@@ -101,9 +123,18 @@ public class GameHostActivity extends MainActivity {
     static final String EXTRA_MENU_BLUR = "ks.menu_blur";
     static final String EXTRA_MENU_OPACITY = "ks.menu_opacity";
     static final String EXTRA_PLUGIN_FEATURES = "ks.plugin_features";
+    static final String EXTRA_PLUGINS = "ks.plugins";
     private static final int DEFAULT_THEME_COLOR = 0xFF006400;
     private static final float DEFAULT_MENU_BLUR = 18f;
     private static final float DEFAULT_MENU_OPACITY = 78f;
+
+    static {
+        try {
+            System.loadLibrary("ks_game_host");
+        } catch (Throwable error) {
+            Log.w(TAG, "Unable to load ks_game_host", error);
+        }
+    }
 
     private String statusFile;
     private String versionName = "";
@@ -133,8 +164,43 @@ public class GameHostActivity extends MainActivity {
     private boolean modeMenuOpen;
     private int menuCaptureToken;
     private boolean fullbrightEnabled;
-    private final ArrayList<String> pluginFeatures = new ArrayList<>();
+    private final ArrayList<PluginDef> pluginDefs = new ArrayList<>();
+    private final ArrayList<PluginFeatureDef> pluginFeatures = new ArrayList<>();
+    private final Map<String, PluginFeatureDef> pluginFeatureById = new HashMap<>();
+    private WebView pluginWebView;
+    private boolean pluginWebViewReady;
+    private final ArrayDeque<String> pendingPluginScripts = new ArrayDeque<>();
+    private volatile PluginFeatureDef activeScriptFeature;
+    private final Handler pluginHandler = new Handler(Looper.getMainLooper());
     private final Object statusLock = new Object();
+
+    private static final class PluginDef {
+        String id = "";
+        String name = "";
+        String script = "";
+        boolean scriptQueued;
+    }
+
+    private static final class PluginFeatureDef {
+        PluginDef plugin;
+        String key = "";
+        String id = "";
+        String name = "";
+        String side = "";
+        String type = "button";
+        String script = "";
+        String onLabel = "";
+        String offLabel = "";
+        JSONArray actions;
+        JSONArray onActions;
+        JSONArray offActions;
+        boolean toggle;
+        boolean active;
+        boolean placeholder;
+        TextView buttonView;
+        TextView labelView;
+        Switch switchView;
+    }
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -169,20 +235,7 @@ public class GameHostActivity extends MainActivity {
                     launchIntent.getFloatExtra(EXTRA_MENU_BLUR, DEFAULT_MENU_BLUR)));
             overlayMenuOpacity = Math.max(20f, Math.min(100f,
                     launchIntent.getFloatExtra(EXTRA_MENU_OPACITY, DEFAULT_MENU_OPACITY)));
-            String pluginJson = launchIntent.getStringExtra(EXTRA_PLUGIN_FEATURES);
-            if (pluginJson != null && !pluginJson.isEmpty()) {
-                try {
-                    JSONArray features = new JSONArray(pluginJson);
-                    for (int i = 0; i < features.length(); i++) {
-                        String label = features.optString(i, "").trim();
-                        if (!label.isEmpty()) {
-                            pluginFeatures.add(label);
-                        }
-                    }
-                } catch (Throwable error) {
-                    Log.w(TAG, "Unable to read plugin features", error);
-                }
-            }
+            parsePluginsFromIntent(launchIntent);
         }
         if (savedInstanceState != null) {
             // Match LeviLauncher: never restore a second native Minecraft

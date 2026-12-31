@@ -4,7 +4,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const MAX_PLUGIN_BYTES: u64 = 256 * 1024;
-const MAX_FEATURES: usize = 24;
+const MAX_FEATURES: usize = 64;
+const MAX_SCRIPT_CHARS: usize = 200_000;
 
 #[derive(Clone, Debug)]
 pub struct PluginInfo {
@@ -12,8 +13,11 @@ pub struct PluginInfo {
     pub name: String,
     pub version: String,
     pub description: String,
+    /// Human readable feature labels for the launcher card.
     pub features: Vec<String>,
     pub enabled: bool,
+    /// Full plugin document, including actions/scripts/custom fields.
+    raw: Value,
 }
 
 pub fn plugins_root(files_root: &Path) -> PathBuf {
@@ -44,11 +48,12 @@ fn parse_features(value: &Value) -> Result<Vec<String>, String> {
                 .get("name")
                 .or_else(|| object.get("label"))
                 .or_else(|| object.get("title"))
+                .or_else(|| object.get("id"))
                 .and_then(Value::as_str)
                 .unwrap_or(""),
             _ => "",
         };
-        let label: String = raw.trim().chars().take(40).collect();
+        let label: String = raw.trim().chars().take(48).collect();
         if label.is_empty() {
             continue;
         }
@@ -65,6 +70,15 @@ fn parse_features(value: &Value) -> Result<Vec<String>, String> {
     Ok(features)
 }
 
+fn check_script_length(value: &Value, field: &str) -> Result<(), String> {
+    if let Some(script) = value.get(field).and_then(Value::as_str) {
+        if script.chars().count() > MAX_SCRIPT_CHARS {
+            return Err(format!("{field} is too long"));
+        }
+    }
+    Ok(())
+}
+
 fn parse_plugin(value: &Value, id_override: Option<String>) -> Result<PluginInfo, String> {
     if !value.is_object() {
         return Err("Plugin file must contain a JSON object".to_string());
@@ -79,11 +93,36 @@ fn parse_plugin(value: &Value, id_override: Option<String>) -> Result<PluginInfo
     }
     let description = text_field(value.get("description"), 160);
     let features = parse_features(value)?;
+    check_script_length(value, "script")?;
+    if let Some(items) = value.get("features").and_then(Value::as_array) {
+        for item in items {
+            if let Some(object) = item.as_object() {
+                check_script_length(item, "script")?;
+                check_script_length(item, "code")?;
+                if let Some(on) = object.get("on") {
+                    check_script_length(on, "script")?;
+                }
+                if let Some(off) = object.get("off") {
+                    check_script_length(off, "script")?;
+                }
+            }
+        }
+    }
     let enabled = value
         .get("enabled")
         .and_then(Value::as_bool)
         .unwrap_or(true);
     let id = id_override.unwrap_or_else(|| plugin_id(&name));
+
+    let mut raw = value.clone();
+    if let Some(object) = raw.as_object_mut() {
+        object.insert("id".to_string(), json!(id));
+        object.insert("name".to_string(), json!(name));
+        object.insert("version".to_string(), json!(version));
+        object.insert("description".to_string(), json!(description));
+        object.insert("enabled".to_string(), json!(enabled));
+    }
+
     Ok(PluginInfo {
         id,
         name,
@@ -91,6 +130,7 @@ fn parse_plugin(value: &Value, id_override: Option<String>) -> Result<PluginInfo
         description,
         features,
         enabled,
+        raw,
     })
 }
 
@@ -134,14 +174,7 @@ fn plugin_path(files_root: &Path, id: &str) -> Result<PathBuf, String> {
 }
 
 fn plugin_json(plugin: &PluginInfo) -> Value {
-    json!({
-        "id": plugin.id,
-        "name": plugin.name,
-        "version": plugin.version,
-        "description": plugin.description,
-        "features": plugin.features,
-        "enabled": plugin.enabled,
-    })
+    plugin.raw.clone()
 }
 
 fn write_plugin(files_root: &Path, plugin: &PluginInfo) -> Result<(), String> {
@@ -217,10 +250,16 @@ pub fn install_from_file(files_root: &Path, source: &Path) -> Result<PluginInfo,
         if let Ok(existing_value) = serde_json::from_str::<Value>(&existing_raw) {
             if let Ok(existing) = parse_plugin(&existing_value, Some(id.clone())) {
                 plugin.enabled = existing.enabled;
+                if let Some(object) = plugin.raw.as_object_mut() {
+                    object.insert("enabled".to_string(), json!(plugin.enabled));
+                }
             }
         }
     }
     plugin.id = id;
+    if let Some(object) = plugin.raw.as_object_mut() {
+        object.insert("id".to_string(), json!(plugin.id));
+    }
     write_plugin(files_root, &plugin)?;
     Ok(plugin)
 }
@@ -232,6 +271,9 @@ pub fn toggle_plugin(files_root: &Path, id: &str) -> Result<bool, String> {
         serde_json::from_str(&raw).map_err(|e| format!("Invalid plugin file: {e}"))?;
     let mut plugin = parse_plugin(&value, Some(id.to_string()))?;
     plugin.enabled = !plugin.enabled;
+    if let Some(object) = plugin.raw.as_object_mut() {
+        object.insert("enabled".to_string(), json!(plugin.enabled));
+    }
     let enabled = plugin.enabled;
     write_plugin(files_root, &plugin)?;
     Ok(enabled)
@@ -266,12 +308,12 @@ mod tests {
     }
 
     #[test]
-    fn installs_lists_toggles_and_deletes_plugins() {
+    fn installs_lists_toggles_and_preserves_actions() {
         let root = temp_root("lifecycle");
         let source = root.join("incoming.json");
         fs::write(
             &source,
-            r#"{"name":"Test Plugin","version":"2.0","description":"Adds a feature","features":["Feature One",{"name":"Feature Two"}]}"#,
+            r#"{"name":"Test Plugin","version":"2.0","description":"Adds a feature","script":"ks.toast('loaded')","features":["Feature One",{"name":"Feature Two","action":{"type":"toast","text":"Hello"},"side":"left"}]}"#,
         )
         .unwrap();
         let installed = install_from_file(&root, &source).unwrap();
@@ -282,9 +324,23 @@ mod tests {
         let loaded = load_plugins(&root);
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].version, "2.0");
+        let stored: Value = serde_json::from_str(
+            &fs::read_to_string(root.join("ksmcl/plugins").join(format!("{}.json", loaded[0].id)))
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(stored["script"], "ks.toast('loaded')");
+        assert_eq!(stored["features"][1]["action"]["type"], "toast");
+        assert_eq!(stored["features"][1]["side"], "left");
 
         assert!(!toggle_plugin(&root, &loaded[0].id).unwrap());
-        assert!(!load_plugins(&root)[0].enabled);
+        let stored: Value = serde_json::from_str(
+            &fs::read_to_string(root.join("ksmcl/plugins").join(format!("{}.json", loaded[0].id)))
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(stored["enabled"], false);
+        assert_eq!(stored["script"], "ks.toast('loaded')");
         assert!(toggle_plugin(&root, &loaded[0].id).unwrap());
         assert!(load_plugins(&root)[0].enabled);
 

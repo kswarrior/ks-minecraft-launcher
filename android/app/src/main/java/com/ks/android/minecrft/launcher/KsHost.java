@@ -506,8 +506,8 @@ public final class KsHost {
                     readThemeFloat(filesRoot, "menu_blur", 18f));
             intent.putExtra(GameHostActivity.EXTRA_MENU_OPACITY,
                     readThemeFloat(filesRoot, "menu_opacity", 78f));
-            intent.putExtra(GameHostActivity.EXTRA_PLUGIN_FEATURES,
-                    readPluginFeaturesJson(filesRoot));
+            intent.putExtra(GameHostActivity.EXTRA_PLUGINS,
+                    readEnabledPluginsJson(filesRoot));
             context.startActivity(intent);
             return null;
         } catch (Throwable error) {
@@ -560,13 +560,13 @@ public final class KsHost {
         return fallback;
     }
 
-    private static String readPluginFeaturesJson(File filesRoot) {
-        JSONArray features = new JSONArray();
+    private static String readEnabledPluginsJson(File filesRoot) {
+        JSONArray plugins = new JSONArray();
         try {
             File dir = new File(new File(filesRoot, "ksmcl"), "plugins");
             File[] files = dir.listFiles();
             if (files == null) {
-                return features.toString();
+                return plugins.toString();
             }
             Arrays.sort(files, (a, b) -> a.getName().compareTo(b.getName()));
             for (File file : files) {
@@ -575,37 +575,62 @@ public final class KsHost {
                     continue;
                 }
                 try {
-                    JSONObject plugin = new JSONObject(
+                    JSONObject source = new JSONObject(
                             new String(readAllBytes(file), StandardCharsets.UTF_8));
-                    if (!plugin.optBoolean("enabled", true)) {
+                    if (!source.optBoolean("enabled", true)) {
                         continue;
                     }
-                    JSONArray pluginFeatures = plugin.optJSONArray("features");
-                    if (pluginFeatures == null) {
+                    JSONArray sourceFeatures = source.optJSONArray("features");
+                    if (sourceFeatures == null) {
                         continue;
                     }
-                    for (int i = 0; i < pluginFeatures.length(); i++) {
-                        Object entry = pluginFeatures.opt(i);
-                        String label = "";
+                    String id = file.getName().substring(0, file.getName().length() - 5);
+                    JSONArray features = new JSONArray();
+                    for (int i = 0; i < sourceFeatures.length(); i++) {
+                        Object entry = sourceFeatures.opt(i);
+                        JSONObject feature;
                         if (entry instanceof String) {
-                            label = ((String) entry).trim();
+                            feature = new JSONObject();
+                            feature.put("name", ((String) entry).trim());
                         } else if (entry instanceof JSONObject) {
-                            JSONObject object = (JSONObject) entry;
-                            label = object.optString("name",
-                                    object.optString("label",
-                                            object.optString("title", ""))).trim();
+                            feature = new JSONObject(entry.toString());
+                        } else {
+                            continue;
                         }
-                        if (!label.isEmpty()) {
-                            features.put(label);
+                        String name = feature.optString("name",
+                                feature.optString("label",
+                                        feature.optString("title",
+                                                feature.optString("id", "")))).trim();
+                        if (name.isEmpty()) {
+                            continue;
                         }
+                        feature.put("name", name);
+                        if (feature.optString("id", "").trim().isEmpty()) {
+                            feature.put("id", "feature-" + (i + 1));
+                        }
+                        features.put(feature);
                     }
-                } catch (Throwable ignored) {
+                    if (features.length() == 0) {
+                        continue;
+                    }
+                    JSONObject entry = new JSONObject();
+                    entry.put("id", id);
+                    entry.put("name", source.optString("name", "Plugin").trim());
+                    entry.put("version", source.optString("version", "1.0.0").trim());
+                    entry.put("script", source.optString("script", ""));
+                    entry.put("features", features);
+                    if (source.has("config")) {
+                        entry.put("config", source.opt("config"));
+                    }
+                    plugins.put(entry);
+                } catch (Throwable error) {
+                    Log.w(TAG, "Skipping invalid plugin file " + file.getName(), error);
                 }
             }
         } catch (Throwable error) {
-            Log.w(TAG, "Unable to read plugin features", error);
+            Log.w(TAG, "Unable to read plugins", error);
         }
-        return features.toString();
+        return plugins.toString();
     }
 
     public static void cancelImport() {
