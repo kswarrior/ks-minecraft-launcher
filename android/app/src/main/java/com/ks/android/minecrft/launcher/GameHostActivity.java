@@ -1606,6 +1606,56 @@ public class GameHostActivity extends MainActivity {
         }
     }
 
+    private LinearLayout menuTabsRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        for (int i = 1; i <= 5; i++) {
+            final String label = "Tap-" + i;
+            LinearLayout tab = new LinearLayout(this);
+            tab.setOrientation(LinearLayout.VERTICAL);
+            tab.setGravity(Gravity.CENTER);
+            tab.setPadding(dp(2), dp(6), dp(2), dp(6));
+            tab.setBackground(pressableBackground(0x26FFFFFF, dp(8), 0, 0));
+            tab.setClickable(true);
+            tab.setFocusable(true);
+            tab.setContentDescription(label);
+
+            ImageView icon = new ImageView(this);
+            icon.setImageResource(R.drawable.ic_menu_tab_plus);
+            icon.setColorFilter(0xFFF2F4F7);
+            LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(16), dp(16));
+            iconParams.gravity = Gravity.CENTER_HORIZONTAL;
+            tab.addView(icon, iconParams);
+
+            TextView text = new TextView(this);
+            text.setText(label);
+            text.setTextColor(0xFFF2F4F7);
+            text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+            text.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            text.setGravity(Gravity.CENTER);
+            text.setSingleLine(true);
+            LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            textParams.topMargin = dp(2);
+            tab.addView(text, textParams);
+
+            tab.setOnClickListener(v -> Toast.makeText(
+                    GameHostActivity.this,
+                    label + " - coming soon",
+                    Toast.LENGTH_SHORT).show());
+
+            LinearLayout.LayoutParams tabParams = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 1) {
+                tabParams.leftMargin = dp(4);
+            }
+            row.addView(tab, tabParams);
+        }
+        return row;
+    }
+
     private LinearLayout menuFullbrightToggle() {
         int accent = overlayAccent | 0xFF000000;
         LinearLayout row = new LinearLayout(this);
@@ -1675,32 +1725,33 @@ public class GameHostActivity extends MainActivity {
 
         LinearLayout leftSidebar = new LinearLayout(this);
         leftSidebar.setOrientation(LinearLayout.VERTICAL);
-        leftSidebar.setGravity(Gravity.CENTER_VERTICAL);
+        leftSidebar.setGravity(Gravity.TOP);
         leftSidebar.setPadding(dp(14), dp(14), dp(12), dp(14));
         leftSidebar.setBackground(modeMenuLeftBackground);
         leftSidebar.setElevation(dp(12));
         leftSidebar.setClickable(true);
         leftSidebar.setVisibility(View.GONE);
+        LinearLayout.LayoutParams leftTabParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        leftTabParams.bottomMargin = dp(10);
+        leftSidebar.addView(menuTabsRow(), leftTabParams);
 
         LinearLayout rightSidebar = new LinearLayout(this);
         rightSidebar.setOrientation(LinearLayout.VERTICAL);
-        rightSidebar.setGravity(Gravity.CENTER_VERTICAL);
+        rightSidebar.setGravity(Gravity.TOP);
         rightSidebar.setPadding(dp(12), dp(14), dp(14), dp(14));
         rightSidebar.setBackground(modeMenuRightBackground);
         rightSidebar.setElevation(dp(12));
         rightSidebar.setClickable(true);
         rightSidebar.setVisibility(View.GONE);
+        LinearLayout.LayoutParams rightTabParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rightTabParams.bottomMargin = dp(10);
+        rightSidebar.addView(menuTabsRow(), rightTabParams);
 
-        ArrayList<String> leftBuiltins = new ArrayList<>(Arrays.asList(
-                "Fullbright",
-                "Fly Mode",
-                "Speed",
-                "No Fall"));
+        ArrayList<String> leftBuiltins = new ArrayList<>();
         ArrayList<String> rightBuiltins = new ArrayList<>(Arrays.asList(
-                "X-Ray",
-                "ESP / Tracers",
-                "Auto Clicker",
-                "Reach"));
+                "Fullbright"));
 
         LinearLayout leftList = new LinearLayout(this);
         leftList.setOrientation(LinearLayout.VERTICAL);
@@ -1712,7 +1763,7 @@ public class GameHostActivity extends MainActivity {
         leftScroll.addView(leftList, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         leftSidebar.addView(leftScroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         LinearLayout rightList = new LinearLayout(this);
         rightList.setOrientation(LinearLayout.VERTICAL);
@@ -1724,17 +1775,10 @@ public class GameHostActivity extends MainActivity {
         rightScroll.addView(rightList, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         rightSidebar.addView(rightScroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         for (int i = 0; i < leftBuiltins.size(); i++) {
-            View featureView;
-            if (i == 0) {
-                fullbrightButton = menuFullbrightToggle();
-                fullbrightButton.setOnClickListener(v -> toggleFullbright());
-                featureView = fullbrightButton;
-            } else {
-                featureView = menuFeatureButton(leftBuiltins.get(i));
-            }
+            View featureView = menuFeatureButton(leftBuiltins.get(i));
             LinearLayout.LayoutParams featureParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
             if (i > 0) {
@@ -1743,13 +1787,20 @@ public class GameHostActivity extends MainActivity {
             leftList.addView(featureView, featureParams);
         }
         for (int i = 0; i < rightBuiltins.size(); i++) {
-            TextView feature = menuFeatureButton(rightBuiltins.get(i));
+            View featureView;
+            if (i == 0) {
+                fullbrightButton = menuFullbrightToggle();
+                fullbrightButton.setOnClickListener(v -> toggleFullbright());
+                featureView = fullbrightButton;
+            } else {
+                featureView = menuFeatureButton(rightBuiltins.get(i));
+            }
             LinearLayout.LayoutParams featureParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
             if (i > 0) {
                 featureParams.topMargin = dp(9);
             }
-            rightList.addView(feature, featureParams);
+            rightList.addView(featureView, featureParams);
         }
         int autoPluginIndex = 0;
         for (PluginFeatureDef feature : pluginFeatures) {
