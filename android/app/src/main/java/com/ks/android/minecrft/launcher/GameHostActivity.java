@@ -92,7 +92,9 @@ public class GameHostActivity extends MainActivity {
     private View modeMenuScrim;
     private View modeMenuPanel;
     private TextView modeMenuButton;
+    private TextView fullbrightButton;
     private boolean modeMenuOpen;
+    private boolean fullbrightEnabled;
     private final Object statusLock = new Object();
 
     @Override
@@ -332,6 +334,10 @@ public class GameHostActivity extends MainActivity {
                     continue;
                 }
                 TextView feature = menuFeatureButton(features[index]);
+                if (index == 0) {
+                    fullbrightButton = feature;
+                    feature.setOnClickListener(v -> toggleFullbright());
+                }
                 LinearLayout.LayoutParams featureParams = new LinearLayout.LayoutParams(
                         0, dp(38), 1f);
                 if (column == 0) {
@@ -383,6 +389,48 @@ public class GameHostActivity extends MainActivity {
         addContentView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private native int nativeSetFullbright(boolean enabled);
+
+    private void updateFullbrightButton() {
+        if (fullbrightButton == null) {
+            return;
+        }
+        fullbrightButton.setText(fullbrightEnabled ? "Fullbright: ON" : "Fullbright");
+        if (fullbrightEnabled) {
+            fullbrightButton.setTextColor(0xFFFFFFFF);
+            fullbrightButton.setBackground(pressableBackground(
+                    overlayAccent | 0xFF000000, dp(10), 0x99FFFFFF, dp(1)));
+        } else {
+            fullbrightButton.setTextColor(0xFFF2F4F7);
+            fullbrightButton.setBackground(pressableBackground(
+                    0xFF242A32, dp(10), 0x40FFFFFF, dp(1)));
+        }
+    }
+
+    private void toggleFullbright() {
+        boolean next = !fullbrightEnabled;
+        int hooks;
+        try {
+            hooks = nativeSetFullbright(next);
+        } catch (Throwable error) {
+            Log.w(TAG, "Fullbright toggle failed", error);
+            hooks = 0;
+        }
+        if (next && hooks <= 0) {
+            fullbrightEnabled = false;
+            updateFullbrightButton();
+            Toast.makeText(this,
+                    "Fullbright is not supported for this version",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        fullbrightEnabled = next && hooks > 0;
+        updateFullbrightButton();
+        Toast.makeText(this,
+                fullbrightEnabled ? "Fullbright enabled" : "Fullbright disabled",
+                Toast.LENGTH_SHORT).show();
     }
 
     private void setModeMenuOpen(boolean open) {
