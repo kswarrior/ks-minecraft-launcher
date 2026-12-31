@@ -661,6 +661,11 @@ fn load_theme_settings(ui: &AppWindow, files_root: &Path) {
             ui.set_player_skin(skin);
         }
     }
+    if let Some(emote) = props.get("selected_emote").and_then(|v| v.parse::<i32>().ok()) {
+        if (0..=4).contains(&emote) {
+            ui.set_selected_emote(emote);
+        }
+    }
 }
 
 fn save_theme_settings(ui: &AppWindow, files_root: &Path) {
@@ -674,7 +679,7 @@ fn save_theme_settings(ui: &AppWindow, files_root: &Path) {
         .replace('\n', "")
         .replace('\r', "");
     let content = format!(
-        "theme_color=#{:02x}{:02x}{:02x}\ntheme_index={}\ncustom_hex={}\ncard_blur={}\nbackground_blur={}\nbutton_bar_blur={}\ncard_radius={}\nbutton_radius={}\nplayer_skin={}\n",
+        "theme_color=#{:02x}{:02x}{:02x}\ntheme_index={}\ncustom_hex={}\ncard_blur={}\nbackground_blur={}\nbutton_bar_blur={}\ncard_radius={}\nbutton_radius={}\nplayer_skin={}\nselected_emote={}\n",
         color.red(),
         color.green(),
         color.blue(),
@@ -686,6 +691,7 @@ fn save_theme_settings(ui: &AppWindow, files_root: &Path) {
         ui.get_card_radius(),
         ui.get_button_radius(),
         ui.get_player_skin(),
+        ui.get_selected_emote(),
     );
     let _ = fs::write(path, content);
 }
@@ -1009,12 +1015,11 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
     {
         let weak = ui.as_weak();
         let timer = slint::Timer::default();
-        let emote_request = Arc::new(Mutex::new(0i32));
+        let emote_request = Arc::new(Mutex::new(-1i32));
         let request_for_timer = emote_request.clone();
+        let mut current_kind = ui.get_selected_emote().clamp(0, 4);
         let mut walk_frame: i32 = 0;
-        let mut emote_kind: i32 = 0;
         let mut emote_frame: i32 = 0;
-        let mut emote_loops: i32 = 0;
         timer.start(
             slint::TimerMode::Repeated,
             Duration::from_millis(90),
@@ -1026,35 +1031,39 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
                 let requested = {
                     let mut request = request_for_timer.lock().unwrap();
                     let value = *request;
-                    *request = 0;
+                    *request = -1;
                     value
                 };
-                if requested != 0 {
-                    emote_kind = requested;
+                if requested >= 0 {
+                    current_kind = requested.clamp(0, 4);
+                    walk_frame = 0;
                     emote_frame = 0;
-                    emote_loops = if emote_kind == 3 { 3 } else { 2 };
                 }
 
-                if emote_kind != 0 {
-                    let base_row = match emote_kind {
-                        1 => 10, // Hi
-                        2 => 18, // Clapping
-                        3 => 26, // Running
-                        _ => 10,
-                    };
-                    ui.set_player_emote_frame(base_row + emote_frame);
-                    emote_frame += 1;
-                    if emote_frame >= 8 {
-                        emote_frame = 0;
-                        emote_loops -= 1;
-                        if emote_loops <= 0 {
-                            emote_kind = 0;
-                        }
+                match current_kind {
+                    0 => {
+                        // Stand still by default.
+                        ui.set_player_frame(0);
+                        ui.set_player_emote_frame(-1);
                     }
-                } else {
-                    walk_frame = (walk_frame + 1) % 10;
-                    ui.set_player_frame(walk_frame);
-                    ui.set_player_emote_frame(-1);
+                    1 => {
+                        // Walk loop
+                        walk_frame = (walk_frame + 1) % 10;
+                        ui.set_player_frame(walk_frame);
+                        ui.set_player_emote_frame(-1);
+                    }
+                    2 => {
+                        ui.set_player_emote_frame(10 + emote_frame);
+                        emote_frame = (emote_frame + 1) % 8;
+                    }
+                    3 => {
+                        ui.set_player_emote_frame(18 + emote_frame);
+                        emote_frame = (emote_frame + 1) % 8;
+                    }
+                    _ => {
+                        ui.set_player_emote_frame(26 + emote_frame);
+                        emote_frame = (emote_frame + 1) % 8;
+                    }
                 }
             },
         );
@@ -1064,20 +1073,21 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
         let weak = ui.as_weak();
         ui.on_emote_selected(move |index| {
             let Some(ui) = weak.upgrade() else { return };
-            let kind = match index {
-                0 => 1, // Hi
-                1 => 2, // Clapping
-                2 => 3, // Running
-                _ => 1,
-            };
+            let kind = index.clamp(0, 4);
             *emote_request.lock().unwrap() = kind;
-            let base_row = match kind {
-                1 => 10,
-                2 => 18,
-                3 => 26,
-                _ => 10,
-            };
-            ui.set_player_emote_frame(base_row);
+            match kind {
+                0 => {
+                    ui.set_player_frame(0);
+                    ui.set_player_emote_frame(-1);
+                }
+                1 => {
+                    ui.set_player_frame(1);
+                    ui.set_player_emote_frame(-1);
+                }
+                2 => ui.set_player_emote_frame(10),
+                3 => ui.set_player_emote_frame(18),
+                _ => ui.set_player_emote_frame(26),
+            }
         });
     }
 
