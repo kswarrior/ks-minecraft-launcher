@@ -607,7 +607,6 @@ export component AppWindow inherits Window {
                 vertical-stretch: 1;
                 width: 100%;
                 background: transparent;
-                backdrop-blur: root.card-blur * 1px;
                 border-width: 1px;
                 border-color: #666666;
                 border-radius: 5px;
@@ -624,7 +623,8 @@ export component AppWindow inherits Window {
                             height: 66px;
                             width: 100%;
                             border-radius: 5px;
-                            background: #000000b3;
+                            background: transparent;
+                            backdrop-blur: root.card-blur * 1px;
                             border-width: 1px;
                             border-color: idx == root.selected-index ? root.theme-color : #444444;
                             Text {
@@ -646,22 +646,16 @@ export component AppWindow inherits Window {
                                 font-size: 13px;
                                 overflow: elide;
                             }
-                            if idx == root.selected-index : Rectangle {
-                                x: parent.width - self.width - 12px;
-                                y: (parent.height - self.height) / 2;
+                            if idx == root.selected-index : Text {
+                                x: parent.width - self.width - 14px;
+                                y: 0;
                                 width: 82px;
-                                height: 28px;
-                                border-width: 1px;
-                                border-color: root.theme-color;
-                                border-radius: 5px;
-                                background: #000000b3;
-                                Text {
-                                    text: "Selected";
-                                    color: root.theme-color;
-                                    font-size: 12px;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                }
+                                height: parent.height;
+                                text: "Selected";
+                                color: root.theme-color;
+                                font-size: 12px;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
                             }
                             TouchArea {
                                 x: 0;
