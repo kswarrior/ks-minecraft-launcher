@@ -63,8 +63,9 @@
             android:name="com.ks.android.minecrft.launcher.AccountLoginActivity"
             android:configChanges="fontScale|density|smallestScreenSize|screenSize|uiMode|screenLayout|orientation|navigation|keyboardHidden|keyboard|touchscreen|locale|mnc|mcc"
             android:exported="false"
+            android:hardwareAccelerated="true"
             android:screenOrientation="sensorLandscape"
-            android:theme="@style/AppTheme" />
+            android:theme="@style/LoginTheme" />
 
         <activity
             android:name="com.ks.android.minecrft.launcher.GameHostActivity"

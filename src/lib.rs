@@ -379,9 +379,6 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
         ui.on_accounts_requested(move || {
             let Some(ui) = weak.upgrade() else { return };
             let open = !ui.get_accounts_open();
-            if open {
-                refresh_accounts(&ui);
-            }
             ui.set_accounts_open(open);
         });
     }

@@ -1,7 +1,7 @@
 package com.ks.android.minecrft.launcher;
 
 import android.annotation.SuppressLint;
-import android.content.Context;
+import android.app.Activity;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -25,9 +25,6 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.activity.OnBackPressedCallback;
-import androidx.appcompat.app.AppCompatActivity;
-
 import net.raphimc.minecraftauth.bedrock.BedrockAuthManager;
 
 import org.levimc.launcher.core.auth.MsftAccountStore;
@@ -40,7 +37,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
 
 /** Adds a Microsoft account using an in-app Microsoft sign-in WebView. */
-public class AccountLoginActivity extends AppCompatActivity {
+public class AccountLoginActivity extends Activity {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final AtomicLong generation = new AtomicLong();
     private Future<?> loginTask;
@@ -55,20 +52,43 @@ public class AccountLoginActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        SystemUi.hideSystemBars(this);
-        buildUi();
-        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
-            @Override
-            public void handleOnBackPressed() {
-                if (webView != null && webView.canGoBack()) {
-                    webView.goBack();
-                } else {
-                    cancelLogin();
-                    finish();
-                }
-            }
-        });
-        startWebLogin();
+        try {
+            SystemUi.hideSystemBars(this);
+            buildUi();
+            startWebLogin();
+        } catch (Throwable error) {
+            showFallback(error);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override
+    public void onBackPressed() {
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack();
+        } else {
+            cancelLogin();
+            super.onBackPressed();
+        }
+    }
+
+    private void showFallback(Throwable error) {
+        try {
+            LinearLayout root = new LinearLayout(this);
+            root.setOrientation(LinearLayout.VERTICAL);
+            root.setGravity(Gravity.CENTER);
+            root.setBackgroundColor(Color.BLACK);
+            root.setPadding(dp(24), dp(24), dp(24), dp(24));
+            TextView message = new TextView(this);
+            message.setText("Microsoft sign-in could not be opened.\n" + error.getMessage());
+            message.setTextColor(Color.WHITE);
+            message.setTextSize(16);
+            message.setGravity(Gravity.CENTER);
+            root.addView(message);
+            setContentView(root);
+        } catch (Throwable ignored) {
+            finish();
+        }
     }
 
     @Override
