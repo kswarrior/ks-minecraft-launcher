@@ -7,6 +7,8 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 import org.json.JSONArray;
@@ -143,12 +145,23 @@ public final class KsHost {
         }
     }
 
-    public static void openAccountLogin(Context context) {
-        Intent intent = new Intent(context, AccountLoginActivity.class);
-        if (!(context instanceof Activity)) {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        }
-        context.startActivity(intent);
+    public static void openAccountLogin(final Context context) {
+        final Context hostContext = context instanceof Activity
+                ? context
+                : context.getApplicationContext();
+        final boolean needsNewTask = !(hostContext instanceof Activity);
+        new Handler(Looper.getMainLooper()).post(() -> {
+            try {
+                Intent intent = new Intent(hostContext, AccountLoginActivity.class);
+                if (needsNewTask) {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                }
+                hostContext.startActivity(intent);
+            } catch (Throwable error) {
+                Log.e(TAG, "Unable to open Microsoft sign-in", error);
+                emit(6, "Could not open Microsoft sign-in: " + describe(error));
+            }
+        });
     }
 
     public static String prepareAccountForLaunch(Context context) {

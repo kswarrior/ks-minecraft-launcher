@@ -40,14 +40,15 @@
 
 2. **Adding an account (`+ Add`)**
    - Calls Rust callback `add-account-requested` → `platform::host_open_account_login()`.
-   - Opens `AccountLoginActivity` using the Microsoft device-code flow:
-     - requests a device code,
-     - displays the code and verification URL,
-     - `Open Microsoft Login` opens the browser with the code pre-filled,
-     - `Copy Code` copies the code,
-     - on success saves/activates the account and notifies Rust event kind `5`,
-     - Rust refreshes accounts and reopens the dropdown.
+   - `KsHost.openAccountLogin` now posts `startActivity` onto the Android main looper and catches launch errors instead of letting a JNI-thread activity launch crash the app.
+   - Opens `AccountLoginActivity`, which displays Microsoft sign-in **inside the app frame** using an embedded WebView:
+     - black app frame with top bar and back control,
+     - Microsoft authorization page loaded in a bordered WebView,
+     - OAuth redirect intercepted in-app, authorization code exchanged with `MsftAuthManager.loginWithCode`,
+     - account saved/activated, Rust notified via event kind `5`, dropdown refreshed and reopened,
+     - load/auth errors shown in-frame with a `Retry` control.
    - `AccountLoginActivity` uses the same black/white palette and `5px` corner radius.
+   - If the login screen cannot be launched, event kind `6` reports the error to Rust so the launcher shows a message instead of crashing.
 
 3. **Account selection**
    - Selecting a row calls Rust `account-selected(idx)` → `platform::host_select_account(id)`.

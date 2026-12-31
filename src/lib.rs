@@ -316,6 +316,12 @@ pub fn handle_host_event(kind: i32, message: String) {
                 ui.set_accounts_open(true);
             });
         }
+        6 => {
+            // Account sign-in could not be opened
+            let _ = ui_weak.upgrade_in_event_loop(move |ui| {
+                ui.set_message(SharedString::from(message.as_str()));
+            });
+        }
         _ => {}
     }
 }
