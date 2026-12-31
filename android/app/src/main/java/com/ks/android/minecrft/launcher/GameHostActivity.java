@@ -295,77 +295,21 @@ public class GameHostActivity extends MainActivity {
 
         LinearLayout leftSidebar = new LinearLayout(this);
         leftSidebar.setOrientation(LinearLayout.VERTICAL);
+        leftSidebar.setGravity(Gravity.CENTER_VERTICAL);
         leftSidebar.setPadding(dp(14), dp(14), dp(12), dp(14));
         leftSidebar.setBackground(sidebarBackground(true, 0x66FFFFFF, dp(1)));
         leftSidebar.setElevation(dp(12));
         leftSidebar.setClickable(true);
         leftSidebar.setVisibility(View.GONE);
 
-        LinearLayout leftHeader = new LinearLayout(this);
-        leftHeader.setOrientation(LinearLayout.HORIZONTAL);
-        leftHeader.setGravity(Gravity.CENTER_VERTICAL);
-
-        TextView title = new TextView(this);
-        title.setText("Mode Menu");
-        title.setTextColor(0xFFFFFFFF);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        title.setSingleLine(true);
-        leftHeader.addView(title, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        leftSidebar.addView(leftHeader, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        TextView subtitle = new TextView(this);
-        subtitle.setText("Future features - buttons are placeholders for now");
-        subtitle.setTextColor(0xFF98A2B3);
-        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-        subtitle.setMaxLines(2);
-        LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        subtitleParams.topMargin = dp(3);
-        subtitleParams.bottomMargin = dp(8);
-        leftSidebar.addView(subtitle, subtitleParams);
-
         LinearLayout rightSidebar = new LinearLayout(this);
         rightSidebar.setOrientation(LinearLayout.VERTICAL);
+        rightSidebar.setGravity(Gravity.CENTER_VERTICAL);
         rightSidebar.setPadding(dp(12), dp(14), dp(14), dp(14));
         rightSidebar.setBackground(sidebarBackground(false, 0x66FFFFFF, dp(1)));
         rightSidebar.setElevation(dp(12));
         rightSidebar.setClickable(true);
         rightSidebar.setVisibility(View.GONE);
-
-        LinearLayout rightHeader = new LinearLayout(this);
-        rightHeader.setOrientation(LinearLayout.HORIZONTAL);
-        rightHeader.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-
-        TextView close = new TextView(this);
-        close.setText("X");
-        close.setTextColor(0xFFD0D5DD);
-        close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        close.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        close.setGravity(Gravity.CENTER);
-        close.setBackground(pressableBackground(
-                0xFF242A32, dp(9), 0x40FFFFFF, dp(1)));
-        close.setClickable(true);
-        close.setFocusable(true);
-        close.setOnClickListener(v -> setModeMenuOpen(false));
-        LinearLayout.LayoutParams closeParams = new LinearLayout.LayoutParams(dp(32), dp(30));
-        closeParams.leftMargin = dp(8);
-        rightHeader.addView(close, closeParams);
-        rightSidebar.addView(rightHeader, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        View rightSubtitleSpacer = new View(this);
-        LinearLayout.LayoutParams rightSpacerParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(35));
-        rightSpacerParams.topMargin = dp(3);
-        rightSpacerParams.bottomMargin = dp(8);
-        // Match the left title/subtitle block so both columns align.
-        rightSidebar.addView(rightSubtitleSpacer, rightSpacerParams);
 
         String[] leftFeatures = new String[] {
                 "Fullbright",
