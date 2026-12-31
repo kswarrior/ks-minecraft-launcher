@@ -406,7 +406,7 @@ export component AppWindow inherits Window {
                     width: 44px;
                     height: 44px;
                     border-radius: 5px;
-                    background: back-ta.pressed ? #bbbbbb : (back-ta.has-hover ? #e0e0e0 : root.theme-color);
+                    background: transparent;
                     border-width: 1px;
                     border-color: root.theme-color;
                     Image {
@@ -415,6 +415,7 @@ export component AppWindow inherits Window {
                         width: 22px;
                         height: 22px;
                         source: @image-url("back.svg");
+                        colorize: root.theme-color;
                     }
                     back-ta := TouchArea {
                         clicked => {
@@ -586,7 +587,7 @@ export component AppWindow inherits Window {
                     width: 44px;
                     height: 44px;
                     border-radius: 5px;
-                    background: settings-back-ta.pressed ? #bbbbbb : (settings-back-ta.has-hover ? #e0e0e0 : root.theme-color);
+                    background: transparent;
                     border-width: 1px;
                     border-color: root.theme-color;
                     Image {
@@ -595,6 +596,7 @@ export component AppWindow inherits Window {
                         width: 22px;
                         height: 22px;
                         source: @image-url("back.svg");
+                        colorize: root.theme-color;
                     }
                     settings-back-ta := TouchArea {
                         clicked => { root.back-requested(); }
