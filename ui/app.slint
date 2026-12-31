@@ -210,7 +210,15 @@ export component AppWindow inherits Window {
             padding: 24px;
             spacing: 0;
             HorizontalLayout {
+                spacing: 12px;
+                Image {
+                    width: 84px;
+                    height: 84px;
+                    source: @image-url("logo.png");
+                    image-fit: contain;
+                }
                 VerticalLayout {
+                    alignment: center;
                     spacing: 2px;
                     Text {
                         text: "KS MCL";
