@@ -578,6 +578,14 @@ export component AppWindow inherits Window {
 
     if root.screen == "settings" : Rectangle {
         background: transparent;
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            background: transparent;
+            backdrop-blur: 12px;
+        }
         VerticalLayout {
             padding: 18px;
             spacing: 12px;
@@ -610,7 +618,8 @@ export component AppWindow inherits Window {
             Rectangle {
                 width: 100%;
                 vertical-stretch: 1;
-                background: black;
+                background: transparent;
+                backdrop-blur: 18px;
                 border-width: 1px;
                 border-color: #666666;
                 border-radius: 5px;
