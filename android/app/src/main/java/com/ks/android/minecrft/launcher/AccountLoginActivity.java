@@ -1,18 +1,26 @@
 package com.ks.android.minecrft.launcher;
 
-import android.content.ActivityNotFoundException;
-import android.content.ClipData;
-import android.content.ClipboardManager;
+import android.annotation.SuppressLint;
 import android.content.Context;
-import android.content.Intent;
+import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.net.http.SslError;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.Button;
+import android.view.ViewGroup;
+import android.webkit.CookieManager;
+import android.webkit.SslErrorHandler;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -21,31 +29,28 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
 
 import net.raphimc.minecraftauth.bedrock.BedrockAuthManager;
-import net.raphimc.minecraftauth.msa.model.MsaDeviceCode;
 
 import org.levimc.launcher.core.auth.MsftAccountStore;
 import org.levimc.launcher.core.auth.MsftAuthManager;
 
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** Adds a Microsoft account using the Microsoft device-code sign-in flow. */
+/** Adds a Microsoft account using an in-app Microsoft sign-in WebView. */
 public class AccountLoginActivity extends AppCompatActivity {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final AtomicLong generation = new AtomicLong();
-    private final AtomicBoolean cancelled = new AtomicBoolean(false);
-
-    private TextView statusText;
-    private TextView codeText;
-    private TextView hintText;
-    private Button primaryButton;
-    private Button copyButton;
-    private MsaDeviceCode deviceCode;
     private Future<?> loginTask;
-    private boolean failed;
+
+    private WebView webView;
+    private TextView statusText;
+    private TextView retryButton;
+    private String authState;
+    private boolean redirectHandled;
+    private boolean completed;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -55,11 +60,15 @@ public class AccountLoginActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                cancelLogin();
-                finish();
+                if (webView != null && webView.canGoBack()) {
+                    webView.goBack();
+                } else {
+                    cancelLogin();
+                    finish();
+                }
             }
         });
-        startLogin();
+        startWebLogin();
     }
 
     @Override
@@ -79,148 +88,239 @@ public class AccountLoginActivity extends AppCompatActivity {
     private void buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setGravity(Gravity.CENTER);
-        root.setBackgroundColor(android.graphics.Color.BLACK);
-        int padding = dp(24);
-        root.setPadding(padding, padding, padding, padding);
+        root.setBackgroundColor(Color.BLACK);
 
-        TextView title = new TextView(this);
-        title.setText("Add Microsoft Account");
-        title.setTextColor(android.graphics.Color.WHITE);
-        title.setTextSize(26);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setGravity(Gravity.CENTER);
-        root.addView(title);
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setPadding(dp(18), dp(12), dp(18), dp(8));
 
-        statusText = new TextView(this);
-        statusText.setText("Requesting sign-in code...");
-        statusText.setTextColor(0xFFCCCCCC);
-        statusText.setTextSize(15);
-        statusText.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        statusParams.topMargin = dp(12);
-        root.addView(statusText, statusParams);
-
-        codeText = new TextView(this);
-        codeText.setText("");
-        codeText.setTextColor(android.graphics.Color.WHITE);
-        codeText.setTextSize(34);
-        codeText.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        codeText.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams codeParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        codeParams.topMargin = dp(16);
-        root.addView(codeText, codeParams);
-
-        hintText = new TextView(this);
-        hintText.setText("");
-        hintText.setTextColor(0xFFBBBBBB);
-        hintText.setTextSize(13);
-        hintText.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        hintParams.topMargin = dp(8);
-        root.addView(hintText, hintParams);
-
-        LinearLayout buttons = new LinearLayout(this);
-        buttons.setOrientation(LinearLayout.HORIZONTAL);
-        buttons.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams buttonsParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        buttonsParams.topMargin = dp(20);
-
-        primaryButton = makeButton("Open Microsoft Login", true);
-        primaryButton.setOnClickListener(v -> {
-            if (failed) {
-                startLogin();
-            } else {
-                openLoginPage();
-            }
-        });
-        buttons.addView(primaryButton);
-
-        copyButton = makeButton("Copy Code", true);
-        copyButton.setEnabled(false);
-        copyButton.setOnClickListener(v -> copyCode());
-        LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        copyParams.leftMargin = dp(10);
-        buttons.addView(copyButton, copyParams);
-
-        Button cancelButton = makeButton("Cancel", false);
-        cancelButton.setOnClickListener(v -> {
+        TextView backButton = new TextView(this);
+        backButton.setText("<");
+        backButton.setTextColor(Color.BLACK);
+        backButton.setTextSize(24);
+        backButton.setTypeface(Typeface.DEFAULT_BOLD);
+        backButton.setGravity(Gravity.CENTER);
+        backButton.setBackground(buttonBackground(Color.WHITE, Color.WHITE));
+        backButton.setOnClickListener(v -> {
             cancelLogin();
             finish();
         });
-        LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        cancelParams.leftMargin = dp(10);
-        buttons.addView(cancelButton, cancelParams);
-        root.addView(buttons, buttonsParams);
+        topBar.addView(backButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
+
+        TextView title = new TextView(this);
+        title.setText("Microsoft Sign In");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(20);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        titleParams.leftMargin = dp(12);
+        topBar.addView(title, titleParams);
+
+        retryButton = new TextView(this);
+        retryButton.setText("Retry");
+        retryButton.setTextColor(Color.WHITE);
+        retryButton.setTextSize(14);
+        retryButton.setGravity(Gravity.CENTER);
+        retryButton.setBackground(buttonBackground(0xFF333333, 0xFF666666));
+        retryButton.setVisibility(View.GONE);
+        retryButton.setOnClickListener(v -> startWebLogin());
+        topBar.addView(retryButton, new LinearLayout.LayoutParams(dp(82), dp(40)));
+        root.addView(topBar);
+
+        statusText = new TextView(this);
+        statusText.setText("Loading Microsoft sign-in...");
+        statusText.setTextColor(0xFFCCCCCC);
+        statusText.setTextSize(13);
+        statusText.setPadding(dp(18), 0, dp(18), dp(8));
+        root.addView(statusText);
+
+        FrameLayout webFrame = new FrameLayout(this);
+        GradientDrawable frameBackground = new GradientDrawable();
+        frameBackground.setColor(Color.BLACK);
+        frameBackground.setCornerRadius(dp(5));
+        frameBackground.setStroke(dp(1), 0xFF666666);
+        webFrame.setBackground(frameBackground);
+        webFrame.setPadding(dp(1), dp(1), dp(1), dp(1));
+        LinearLayout.LayoutParams frameParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+        frameParams.leftMargin = dp(18);
+        frameParams.rightMargin = dp(18);
+        frameParams.bottomMargin = dp(18);
+
+        try {
+            configureWebView();
+            webFrame.addView(webView, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        } catch (Throwable error) {
+            showError("Microsoft sign-in is unavailable on this device.");
+        }
+        root.addView(webFrame, frameParams);
         setContentView(root);
     }
 
-    private Button makeButton(String label, boolean primary) {
-        Button button = new Button(this);
-        button.setText(label);
-        button.setAllCaps(false);
-        button.setTextSize(14);
-        button.setTextColor(primary ? android.graphics.Color.BLACK : android.graphics.Color.WHITE);
+    private GradientDrawable buttonBackground(int fill, int stroke) {
         GradientDrawable background = new GradientDrawable();
+        background.setColor(fill);
         background.setCornerRadius(dp(5));
-        if (primary) {
-            background.setColor(android.graphics.Color.WHITE);
-        } else {
-            background.setColor(0xFF333333);
-            background.setStroke(dp(1), 0xFF666666);
-        }
-        button.setBackground(background);
-        button.setPadding(dp(14), dp(8), dp(14), dp(8));
-        return button;
+        background.setStroke(dp(1), stroke);
+        return background;
     }
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
-    private void startLogin() {
-        cancelLogin();
-        long currentGeneration = generation.incrementAndGet();
-        cancelled.set(false);
-        failed = false;
-        deviceCode = null;
-        statusText.setText("Requesting sign-in code...");
-        codeText.setText("");
-        hintText.setText("");
-        copyButton.setEnabled(false);
-        primaryButton.setText("Open Microsoft Login");
-        primaryButton.setEnabled(false);
+    @SuppressLint("SetJavaScriptEnabled")
+    private void configureWebView() {
+        webView = new WebView(this);
+        webView.setBackgroundColor(Color.WHITE);
 
+        CookieManager cookieManager = CookieManager.getInstance();
+        cookieManager.setAcceptCookie(true);
+        cookieManager.setAcceptThirdPartyCookies(webView, true);
+
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        settings.setSupportMultipleWindows(false);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setSafeBrowsingEnabled(true);
+
+        webView.setWebChromeClient(new WebChromeClient());
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return handleWebNavigation(url);
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                String url = request != null && request.getUrl() != null
+                        ? request.getUrl().toString()
+                        : null;
+                return handleWebNavigation(url);
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (!redirectHandled && !completed) {
+                    statusText.setText("Sign in with your Microsoft account");
+                }
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (request != null && request.isForMainFrame() && !redirectHandled) {
+                    String message = error != null && error.getDescription() != null
+                            ? error.getDescription().toString()
+                            : "Unable to load Microsoft sign-in";
+                    showError(message);
+                }
+            }
+
+            @Override
+            public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+                handler.cancel();
+                showError("A secure connection to Microsoft could not be established.");
+            }
+        });
+    }
+
+    private void startWebLogin() {
+        cancelLogin();
+        completed = false;
+        redirectHandled = false;
+        authState = UUID.randomUUID().toString().replace("-", "");
+        runOnUiThread(() -> {
+            if (retryButton != null) {
+                retryButton.setVisibility(View.GONE);
+            }
+            if (statusText != null) {
+                statusText.setText("Loading Microsoft sign-in...");
+            }
+        });
+        if (webView == null) {
+            showError("Microsoft sign-in is unavailable on this device.");
+            return;
+        }
+        webView.stopLoading();
+        webView.loadUrl(MsftAuthManager.buildAuthorizeUrl(authState));
+    }
+
+    private boolean handleWebNavigation(String url) {
+        if (TextUtils.isEmpty(url)) {
+            return false;
+        }
+        Uri current = Uri.parse(url);
+        Uri redirect = Uri.parse(MsftAuthManager.getAppConfig().getRedirectUri());
+        boolean matches = TextUtils.equals(current.getScheme(), redirect.getScheme())
+                && TextUtils.equals(current.getHost(), redirect.getHost())
+                && TextUtils.equals(current.getPath(), redirect.getPath());
+        if (!matches) {
+            return false;
+        }
+        if (!redirectHandled) {
+            redirectHandled = true;
+            handleWebRedirect(url);
+        }
+        return true;
+    }
+
+    private void handleWebRedirect(String url) {
+        if (completed) {
+            return;
+        }
+        Uri uri = Uri.parse(url);
+        String returnedState = uri.getQueryParameter("state");
+        String error = uri.getQueryParameter("error");
+        String errorDescription = uri.getQueryParameter("error_description");
+        String code = uri.getQueryParameter("code");
+
+        if (!TextUtils.equals(authState, returnedState)) {
+            showError("Microsoft sign-in returned an invalid response.");
+            return;
+        }
+        if (!TextUtils.isEmpty(error)) {
+            showError(!TextUtils.isEmpty(errorDescription) ? errorDescription : error);
+            return;
+        }
+        if (TextUtils.isEmpty(code)) {
+            showError("Microsoft did not return a sign-in code.");
+            return;
+        }
+
+        if (webView != null) {
+            webView.stopLoading();
+        }
+        showStatus("Signing in and saving account...");
+
+        long currentGeneration = generation.get();
         loginTask = executor.submit(() -> {
             try {
-                BedrockAuthManager authManager = MsftAuthManager.loginWithDeviceCode(
-                        code -> runOnUiThread(() -> showCode(code, currentGeneration)),
-                        () -> !isCurrent(currentGeneration),
-                        state -> runOnUiThread(() -> updateState(state, currentGeneration))
-                );
+                BedrockAuthManager authManager = MsftAuthManager.loginWithCode(code);
                 if (!isCurrent(currentGeneration)) {
                     return;
                 }
                 runOnUiThread(() -> {
                     if (isCurrent(currentGeneration)) {
-                        statusText.setText("Signing in and saving account...");
-                        codeText.setText("");
-                        hintText.setText("Please wait");
-                        copyButton.setEnabled(false);
-                        primaryButton.setEnabled(false);
+                        showStatus("Fetching Minecraft account...");
                     }
                 });
                 MsftAccountStore.MsftAccount account = MsftAuthManager.saveAccountAndActivateWithRetry(
                         getApplicationContext(),
                         authManager,
                         () -> !isCurrent(currentGeneration),
-                        null
+                        () -> runOnUiThread(() -> {
+                            if (isCurrent(currentGeneration)) {
+                                showStatus("Reconnecting to Microsoft...");
+                            }
+                        })
                 );
                 if (!isCurrent(currentGeneration)) {
                     return;
@@ -233,7 +333,8 @@ public class AccountLoginActivity extends AppCompatActivity {
                     if (!isCurrent(currentGeneration)) {
                         return;
                     }
-                    cancelled.set(true);
+                    completed = true;
+                    showStatus("Added account: " + name);
                     KsHost.emit(5, name);
                     Toast.makeText(this, "Added account: " + name, Toast.LENGTH_SHORT).show();
                     setResult(RESULT_OK);
@@ -241,100 +342,68 @@ public class AccountLoginActivity extends AppCompatActivity {
                 });
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
-            } catch (Exception error) {
+            } catch (Exception error2) {
                 if (!isCurrent(currentGeneration)) {
                     return;
                 }
-                String message = MsftAuthManager.describeError(error);
-                runOnUiThread(() -> {
-                    if (!isCurrent(currentGeneration)) {
-                        return;
-                    }
-                    failed = true;
-                    deviceCode = null;
-                    statusText.setText(message);
-                    codeText.setText("");
-                    hintText.setText("");
-                    copyButton.setEnabled(false);
-                    primaryButton.setText("Try Again");
-                    primaryButton.setEnabled(true);
-                });
+                showError(MsftAuthManager.describeError(error2));
             }
         });
     }
 
-    private void showCode(MsaDeviceCode code, long currentGeneration) {
-        if (!isCurrent(currentGeneration)) {
-            return;
-        }
-        deviceCode = code;
-        failed = false;
-        statusText.setText("Enter this code on the Microsoft sign-in page");
-        codeText.setText(code.getUserCode());
-        hintText.setText(code.getVerificationUri());
-        copyButton.setEnabled(true);
-        primaryButton.setText("Open Microsoft Login");
-        primaryButton.setEnabled(true);
+    private void showStatus(String message) {
+        runOnUiThread(() -> {
+            if (!isFinishing() && !isDestroyed()) {
+                statusText.setText(message);
+            }
+        });
     }
 
-    private void updateState(MsftAuthManager.DeviceCodeState state, long currentGeneration) {
-        if (!isCurrent(currentGeneration) || deviceCode == null) {
-            return;
-        }
-        if (state == MsftAuthManager.DeviceCodeState.RETRYING) {
-            statusText.setText("Reconnecting to Microsoft...");
-        } else if (state == MsftAuthManager.DeviceCodeState.AUTHORIZED) {
-            statusText.setText("Code accepted. Signing in...");
-        } else {
-            statusText.setText("Waiting for Microsoft sign-in...");
-        }
-    }
-
-    private void openLoginPage() {
-        MsaDeviceCode current = deviceCode;
-        if (current == null) {
-            return;
-        }
-        try {
-            Uri uri = Uri.parse(current.getVerificationUri()).buildUpon()
-                    .appendQueryParameter("otc", current.getUserCode()).build();
-            Intent intent = new Intent(Intent.ACTION_VIEW, uri);
-            intent.addCategory(Intent.CATEGORY_BROWSABLE);
-            startActivity(intent);
-        } catch (ActivityNotFoundException | IllegalArgumentException error) {
-            Toast.makeText(this, "No browser available. Open the address manually.", Toast.LENGTH_LONG).show();
-        }
-    }
-
-    private void copyCode() {
-        MsaDeviceCode current = deviceCode;
-        if (current == null) {
-            return;
-        }
-        ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        clipboard.setPrimaryClip(ClipData.newPlainText("Microsoft sign-in code", current.getUserCode()));
-        Toast.makeText(this, "Code copied", Toast.LENGTH_SHORT).show();
+    private void showError(String message) {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            statusText.setText(message);
+            if (retryButton != null) {
+                retryButton.setVisibility(View.VISIBLE);
+            }
+        });
     }
 
     private boolean isCurrent(long value) {
-        return value == generation.get() && !cancelled.get() && !isFinishing() && !isDestroyed();
+        return value == generation.get() && !isFinishing() && !isDestroyed();
     }
 
     private void cancelLogin() {
         generation.incrementAndGet();
-        cancelled.set(true);
         Future<?> task = loginTask;
         loginTask = null;
         if (task != null) {
             task.cancel(true);
         }
-        deviceCode = null;
+        if (webView != null) {
+            webView.stopLoading();
+        }
     }
 
     @Override
     protected void onDestroy() {
         cancelLogin();
         executor.shutdownNow();
+        if (webView != null) {
+            ViewGroup parent = (ViewGroup) webView.getParent();
+            if (parent != null) {
+                parent.removeView(webView);
+            }
+            webView.setWebChromeClient(null);
+            webView.setWebViewClient(null);
+            webView.loadUrl("about:blank");
+            webView.clearHistory();
+            webView.removeAllViews();
+            webView.destroy();
+            webView = null;
+        }
         super.onDestroy();
     }
 }
