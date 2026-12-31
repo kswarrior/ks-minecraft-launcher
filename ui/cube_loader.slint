@@ -224,12 +224,50 @@ export component CubeLoader inherits Rectangle {
         Close { }
     }
 
+    // Ground plane, split diagonally like the original 45deg gradient and
+    // intersected with the mask silhouette.
+    Path {
+        visible: root.ground-shown;
+        x: 0;
+        y: 0;
+        width: 200px * root.scale;
+        height: 320px * root.scale;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 200;
+        viewbox-height: 320;
+        fit: ImageFit.fill;
+        fill: #275efe;
+        MoveTo { x: root.ground-tx; y: root.ground-ty; }
+        LineTo { x: root.ground-plx; y: root.ground-ply; }
+        LineTo { x: root.ground-dx; y: root.ground-dy; }
+        Close { }
+    }
+
+    Path {
+        visible: root.ground-shown;
+        x: 0;
+        y: 0;
+        width: 200px * root.scale;
+        height: 320px * root.scale;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 200;
+        viewbox-height: 320;
+        fit: ImageFit.fill;
+        fill: #2f71ff;
+        MoveTo { x: root.ground-tx; y: root.ground-ty; }
+        LineTo { x: root.ground-dx; y: root.ground-dy; }
+        LineTo { x: root.ground-prx; y: root.ground-pry; }
+        Close { }
+    }
+
     // The mask silhouette clips the falling cubes; before 66% the masks are hidden.
     Rectangle {
         x: 0;
         y: 0;
         width: 200px * root.scale;
-        height: root.phase < 0.66 ? 2000px : 226px * root.scale;
+        height: root.phase < 0.66 ? 2000px : 207px * root.scale;
         background: transparent;
         clip: root.phase >= 0.66;
 
@@ -297,43 +335,5 @@ export component CubeLoader inherits Rectangle {
             move-start: 0.40; move-end: 0.52;
             scale-start: 0.34; scale-end: 0.42;
         }
-    }
-
-    // Ground plane, split diagonally like the original 45deg gradient and
-    // intersected with the mask silhouette.
-    Path {
-        visible: root.ground-shown;
-        x: 0;
-        y: 0;
-        width: 200px * root.scale;
-        height: 320px * root.scale;
-        viewbox-x: 0;
-        viewbox-y: 0;
-        viewbox-width: 200;
-        viewbox-height: 320;
-        fit: ImageFit.fill;
-        fill: #275efe;
-        MoveTo { x: root.ground-tx; y: root.ground-ty; }
-        LineTo { x: root.ground-plx; y: root.ground-ply; }
-        LineTo { x: root.ground-dx; y: root.ground-dy; }
-        Close { }
-    }
-
-    Path {
-        visible: root.ground-shown;
-        x: 0;
-        y: 0;
-        width: 200px * root.scale;
-        height: 320px * root.scale;
-        viewbox-x: 0;
-        viewbox-y: 0;
-        viewbox-width: 200;
-        viewbox-height: 320;
-        fit: ImageFit.fill;
-        fill: #2f71ff;
-        MoveTo { x: root.ground-tx; y: root.ground-ty; }
-        LineTo { x: root.ground-dx; y: root.ground-dy; }
-        LineTo { x: root.ground-prx; y: root.ground-pry; }
-        Close { }
     }
 }
