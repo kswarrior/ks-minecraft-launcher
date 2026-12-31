@@ -796,9 +796,12 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
     {
         let weak = ui.as_weak();
         let timer = slint::Timer::default();
-        let emote_state = Arc::new(Mutex::new(-1i32));
-        let emote_for_timer = emote_state.clone();
+        let emote_request = Arc::new(Mutex::new(0i32));
+        let request_for_timer = emote_request.clone();
         let mut walk_frame: i32 = 0;
+        let mut emote_kind: i32 = 0;
+        let mut emote_frame: i32 = 0;
+        let mut emote_loops: i32 = 0;
         timer.start(
             slint::TimerMode::Repeated,
             Duration::from_millis(90),
@@ -807,27 +810,61 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
                 if ui.get_screen() != "home" {
                     return;
                 }
-                let mut emote = emote_for_timer.lock().unwrap();
-                let emote_value = *emote;
-                if emote_value >= 0 {
-                    let next = emote_value + 1;
-                    *emote = if next >= 8 { -1 } else { next };
+                let requested = {
+                    let mut request = request_for_timer.lock().unwrap();
+                    let value = *request;
+                    *request = 0;
+                    value
+                };
+                if requested != 0 {
+                    emote_kind = requested;
+                    emote_frame = 0;
+                    emote_loops = if emote_kind == 3 { 3 } else { 2 };
+                }
+
+                if emote_kind != 0 {
+                    let base_row = match emote_kind {
+                        1 => 10, // Hi
+                        2 => 18, // Clapping
+                        3 => 26, // Running
+                        _ => 10,
+                    };
+                    ui.set_player_emote_frame(base_row + emote_frame);
+                    emote_frame += 1;
+                    if emote_frame >= 8 {
+                        emote_frame = 0;
+                        emote_loops -= 1;
+                        if emote_loops <= 0 {
+                            emote_kind = 0;
+                        }
+                    }
                 } else {
                     walk_frame = (walk_frame + 1) % 10;
+                    ui.set_player_frame(walk_frame);
+                    ui.set_player_emote_frame(-1);
                 }
-                drop(emote);
-                ui.set_player_frame(walk_frame);
-                ui.set_player_emote_frame(emote_value);
             },
         );
         // Keep the UI timer alive for the lifetime of the app.
         Box::leak(Box::new(timer));
 
         let weak = ui.as_weak();
-        ui.on_emote_requested(move || {
+        ui.on_emote_selected(move |index| {
             let Some(ui) = weak.upgrade() else { return };
-            *emote_state.lock().unwrap() = 0;
-            ui.set_player_emote_frame(0);
+            let kind = match index {
+                0 => 1, // Hi
+                1 => 2, // Clapping
+                2 => 3, // Running
+                _ => 1,
+            };
+            *emote_request.lock().unwrap() = kind;
+            let base_row = match kind {
+                1 => 10,
+                2 => 18,
+                3 => 26,
+                _ => 10,
+            };
+            ui.set_player_emote_frame(base_row);
         });
     }
 
