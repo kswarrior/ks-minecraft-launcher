@@ -49,9 +49,13 @@ component MinecraftPlayer inherits Rectangle {
     in property <image> custom-sheet;
     in property <color> accent-color: #006400;
     property <length> u: 1px * root.scale;
-    property <float> yaw-position: 0;
+    property <float> yaw-target: 0;
+    property <float> yaw-angle: 0;
+    animate yaw-angle { duration: 110ms; easing: ease-out; }
     property <float> drag-start-yaw: 0;
-    property <int> yaw-col: Math.mod(round(root.yaw-position), 12);
+    property <int> yaw-col: Math.mod(round(root.yaw-angle), 12);
+    property <int> frame-block: Math.floor(root.frame / 17);
+    property <int> frame-row: Math.mod(root.frame, 17);
 
     width: 190px * root.scale;
     height: 270px * root.scale;
@@ -84,8 +88,8 @@ component MinecraftPlayer inherits Rectangle {
         width: 138px * root.scale;
         height: (138px * 184 / 120) * root.scale;
         source: @image-url("player_steve_sheet.png");
-        source-clip-x: root.yaw-col * 120;
-        source-clip-y: root.frame * 184;
+        source-clip-x: (root.frame-block * 12 + root.yaw-col) * 120;
+        source-clip-y: root.frame-row * 184;
         source-clip-width: 120;
         source-clip-height: 184;
         image-fit: contain;
@@ -96,8 +100,8 @@ component MinecraftPlayer inherits Rectangle {
         width: 138px * root.scale;
         height: (138px * 184 / 120) * root.scale;
         source: @image-url("player_alex_sheet.png");
-        source-clip-x: root.yaw-col * 120;
-        source-clip-y: root.frame * 184;
+        source-clip-x: (root.frame-block * 12 + root.yaw-col) * 120;
+        source-clip-y: root.frame-row * 184;
         source-clip-width: 120;
         source-clip-height: 184;
         image-fit: contain;
@@ -108,8 +112,8 @@ component MinecraftPlayer inherits Rectangle {
         width: 138px * root.scale;
         height: (138px * 184 / 120) * root.scale;
         source: root.custom-sheet;
-        source-clip-x: root.yaw-col * 120;
-        source-clip-y: root.frame * 184;
+        source-clip-x: (root.frame-block * 12 + root.yaw-col) * 120;
+        source-clip-y: root.frame-row * 184;
         source-clip-width: 120;
         source-clip-height: 184;
         image-fit: contain;
@@ -119,14 +123,16 @@ component MinecraftPlayer inherits Rectangle {
     player-drag := TouchArea {
         pointer-event(ev) => {
             if (ev.kind == PointerEventKind.down) {
-                root.drag-start-yaw = root.yaw-position;
+                root.drag-start-yaw = root.yaw-target;
             }
             if (ev.kind == PointerEventKind.move && self.pressed) {
-                root.yaw-position = Math.mod(root.drag-start-yaw + (self.mouse-x - self.pressed-x) / 14px, 12);
+                root.yaw-target = root.drag-start-yaw + (self.mouse-x - self.pressed-x) / 14px;
+                root.yaw-angle = root.yaw-target;
             }
         }
         double-clicked => {
-            root.yaw-position = 0;
+            root.yaw-target = round(root.yaw-target / 12) * 12;
+            root.yaw-angle = root.yaw-target;
         }
     }
 }

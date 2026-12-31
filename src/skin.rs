@@ -9,6 +9,9 @@ const HI_FRAMES: usize = 8;
 const CLAP_FRAMES: usize = 8;
 const RUN_FRAMES: usize = 8;
 const ROWS: usize = WALK_FRAMES + HI_FRAMES + CLAP_FRAMES + RUN_FRAMES;
+// Pack the 34 frame rows into two 17-row blocks side by side so the atlas
+// stays under 4096px in both dimensions (2880x3128) for mobile GPUs.
+const ATLAS_BLOCK_ROWS: usize = ROWS / 2;
 const FW: usize = 120;
 const FH: usize = 184;
 const SCALE: f32 = 4.7;
@@ -65,19 +68,21 @@ pub fn render_sheet(skin_path: &Path, sheet_path: &Path) -> Result<(), String> {
     }
     let skin = rgba.into_raw();
     let boxes = build_boxes();
-    let width = YAW_COUNT * FW;
-    let height = ROWS * FH;
+    let width = (YAW_COUNT * 2) * FW;
+    let height = ATLAS_BLOCK_ROWS * FH;
     let mut buffer = vec![0u8; width * height * 4];
 
     for row in 0..ROWS {
         let pose = pose_for(row);
+        let block = row / ATLAS_BLOCK_ROWS;
+        let atlas_row = row % ATLAS_BLOCK_ROWS;
         for col in 0..YAW_COUNT {
             let yaw = 2.0 * PI * col as f32 / YAW_COUNT as f32;
             draw_frame(
                 &mut buffer,
                 width,
-                col * FW,
-                row * FH,
+                (block * YAW_COUNT + col) * FW,
+                atlas_row * FH,
                 &skin,
                 &boxes,
                 &pose,
@@ -93,7 +98,12 @@ pub fn render_sheet(skin_path: &Path, sheet_path: &Path) -> Result<(), String> {
     // opening the picker fast instead of decoding the full sprite sheet.
     if let Some(parent) = sheet_path.parent() {
         let preview_path = parent.join("custom_preview.png");
-        let preview_buf = buffer[..FW * FH * 4].to_vec();
+        let mut preview_buf = vec![0u8; FW * FH * 4];
+        for y in 0..FH {
+            let src = y * width * 4;
+            let dst = y * FW * 4;
+            preview_buf[dst..dst + FW * 4].copy_from_slice(&buffer[src..src + FW * 4]);
+        }
         if let Some(preview) = RgbaImage::from_raw(FW as u32, FH as u32, preview_buf) {
             let _ = preview.save(&preview_path);
         }

@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 slint::include_modules!();
 
@@ -1027,15 +1027,22 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
         let emote_request = Arc::new(Mutex::new(-1i32));
         let request_for_timer = emote_request.clone();
         let mut current_kind = ui.get_selected_emote().clamp(0, 4);
-        let mut walk_frame: i32 = 0;
-        let mut emote_frame: i32 = 0;
+        let mut anim_start = Instant::now();
+        let mut active = false;
+        let mut applied_frame: i32 = -1;
+        let mut applied_emote: i32 = -2;
         timer.start(
             slint::TimerMode::Repeated,
-            Duration::from_millis(90),
+            Duration::from_millis(16),
             move || {
                 let Some(ui) = weak.upgrade() else { return };
                 if ui.get_screen() != "home" {
+                    active = false;
                     return;
+                }
+                if !active {
+                    active = true;
+                    anim_start = Instant::now();
                 }
                 let requested = {
                     let mut request = request_for_timer.lock().unwrap();
@@ -1045,34 +1052,27 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
                 };
                 if requested >= 0 {
                     current_kind = requested.clamp(0, 4);
-                    walk_frame = 0;
-                    emote_frame = 0;
+                    anim_start = Instant::now();
                 }
 
-                match current_kind {
-                    0 => {
-                        // Stand still by default.
-                        ui.set_player_frame(0);
-                        ui.set_player_emote_frame(-1);
-                    }
-                    1 => {
-                        // Walk loop
-                        walk_frame = (walk_frame + 1) % 10;
-                        ui.set_player_frame(walk_frame);
-                        ui.set_player_emote_frame(-1);
-                    }
-                    2 => {
-                        ui.set_player_emote_frame(10 + emote_frame);
-                        emote_frame = (emote_frame + 1) % 8;
-                    }
-                    3 => {
-                        ui.set_player_emote_frame(18 + emote_frame);
-                        emote_frame = (emote_frame + 1) % 8;
-                    }
-                    _ => {
-                        ui.set_player_emote_frame(26 + emote_frame);
-                        emote_frame = (emote_frame + 1) % 8;
-                    }
+                // Derive frames from elapsed time instead of accumulating a
+                // fixed tick so the animation keeps a steady speed and never
+                // drifts or stutters when frames are delayed.
+                let elapsed_ms = anim_start.elapsed().as_millis() as i64;
+                let (frame, emote) = match current_kind {
+                    0 => (0, -1),
+                    1 => (((elapsed_ms / 65) % 10) as i32, -1),
+                    2 => (applied_frame.max(0), 10 + ((elapsed_ms / 75) % 8) as i32),
+                    3 => (applied_frame.max(0), 18 + ((elapsed_ms / 75) % 8) as i32),
+                    _ => (applied_frame.max(0), 26 + ((elapsed_ms / 55) % 8) as i32),
+                };
+                if frame != applied_frame {
+                    applied_frame = frame;
+                    ui.set_player_frame(frame);
+                }
+                if emote != applied_emote {
+                    applied_emote = emote;
+                    ui.set_player_emote_frame(emote);
                 }
             },
         );
@@ -1084,18 +1084,11 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
             let Some(ui) = weak.upgrade() else { return };
             let kind = index.clamp(0, 4);
             *emote_request.lock().unwrap() = kind;
-            match kind {
-                0 => {
-                    ui.set_player_frame(0);
-                    ui.set_player_emote_frame(-1);
-                }
-                1 => {
-                    ui.set_player_frame(1);
-                    ui.set_player_emote_frame(-1);
-                }
-                2 => ui.set_player_emote_frame(10),
-                3 => ui.set_player_emote_frame(18),
-                _ => ui.set_player_emote_frame(26),
+            // Refresh immediately for responsive feedback; the timer takes over
+            // on its next tick and resets the animation phase.
+            if kind == 0 {
+                ui.set_player_frame(0);
+                ui.set_player_emote_frame(-1);
             }
         });
     }
