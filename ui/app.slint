@@ -40,6 +40,7 @@ component FlatButton inherits Rectangle {
 
 component MinecraftPlayer inherits Rectangle {
     in property <float> scale: 1.0;
+    in property <int> skin: 0;
     in property <color> accent-color: #006400;
     property <length> u: 1px * root.scale;
 
@@ -70,12 +71,20 @@ component MinecraftPlayer inherits Rectangle {
     }
 
     // Rendered 3D Minecraft player model
-    Image {
+    if root.skin == 0 : Image {
         x: (parent.width - self.width) / 2;
         y: root.u * 14;
         width: root.u * 170;
         height: root.u * 240;
         source: @image-url("minecraft_player.png");
+        image-fit: contain;
+    }
+    if root.skin != 0 : Image {
+        x: (parent.width - self.width) / 2;
+        y: root.u * 14;
+        width: root.u * 170;
+        height: root.u * 240;
+        source: @image-url("minecraft_player_alex.png");
         image-fit: contain;
     }
 }
@@ -241,6 +250,7 @@ export component AppWindow inherits Window {
     in-out property <bool> accounts-open: false;
     in-out property <bool> add-menu-open: false;
     in-out property <int> settings-tab: 0;
+    in-out property <int> player-skin: 0;
     in-out property <string> active-account-name: "";
     in-out property <string> active-account-initials: "";
     in-out property <color> active-account-color: #007aff;
@@ -415,11 +425,65 @@ export component AppWindow inherits Window {
             Rectangle {
                 vertical-stretch: 1;
                 background: transparent;
-                MinecraftPlayer {
-                    scale: root.height < 420px ? 0.68 : (root.width < 640px ? 0.82 : 1.0);
-                    accent-color: root.theme-color;
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
+                VerticalLayout {
+                    width: 100%;
+                    height: 100%;
+                    spacing: 6px;
+                    alignment: center;
+                    HorizontalLayout {
+                        width: 100%;
+                        alignment: center;
+                        MinecraftPlayer {
+                            scale: root.height < 420px ? 0.55 : (root.height < 560px ? 0.72 : (root.width < 640px ? 0.82 : 0.95));
+                            skin: root.player-skin;
+                            accent-color: root.theme-color;
+                        }
+                    }
+                    HorizontalLayout {
+                        width: 100%;
+                        spacing: 10px;
+                        alignment: center;
+                        Rectangle {
+                            width: 104px;
+                            height: 34px;
+                            border-radius: 5px;
+                            background: skin-btn-ta.pressed ? #ffffff26 : (skin-btn-ta.has-hover ? #ffffff1f : #00000099);
+                            border-width: 1px;
+                            border-color: root.theme-color;
+                            Text {
+                                text: "Skin";
+                                color: white;
+                                font-size: 13px;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            skin-btn-ta := TouchArea {
+                                clicked => {
+                                    root.player-skin = root.player-skin == 0 ? 1 : 0;
+                                }
+                            }
+                        }
+                        Rectangle {
+                            width: 104px;
+                            height: 34px;
+                            border-radius: 5px;
+                            background: emote-btn-ta.pressed ? #ffffff26 : (emote-btn-ta.has-hover ? #ffffff1f : #00000099);
+                            border-width: 1px;
+                            border-color: #ffffff40;
+                            Text {
+                                text: "Emote";
+                                color: white;
+                                font-size: 13px;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            emote-btn-ta := TouchArea {
+                                clicked => { }
+                            }
+                        }
+                    }
                 }
             }
             HorizontalLayout {
