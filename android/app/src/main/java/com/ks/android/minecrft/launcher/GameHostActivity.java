@@ -28,11 +28,13 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.PixelCopy;
@@ -189,6 +191,7 @@ public class GameHostActivity extends MainActivity {
     private boolean controlEditorActive;
     private int dynamicFeatureCounter;
     private final ArrayList<ControlPreset> controlPresets = new ArrayList<>();
+    private final Map<Integer, Integer> controlHeldKeyCounts = new HashMap<>();
     private ControlPreset activeControlPreset;
     private int controlIdCounter;
     private final Handler pluginHandler = new Handler(Looper.getMainLooper());
@@ -3319,6 +3322,7 @@ public class GameHostActivity extends MainActivity {
         if (controlOverlayLayer == null) {
             return;
         }
+        releaseAllControlKeys();
         controlOverlayLayer.removeAllViews();
         if (activeControlPreset == null) {
             return;
@@ -3354,7 +3358,7 @@ public class GameHostActivity extends MainActivity {
                 ? (joystick ? "Joystick" : "Button") : item.label;
         String key = item.keyName == null || item.keyName.trim().isEmpty()
                 || item.keyName.equals("Unassigned") ? "Unassigned" : item.keyName;
-        view.setText(label + "\n" + key);
+        view.setText(label + "\n" + (joystick ? "WASD" : key));
         GradientDrawable shape = new GradientDrawable();
         shape.setShape(joystick ? GradientDrawable.OVAL : GradientDrawable.RECTANGLE);
         shape.setColor(controlEditorActive ? 0xDD242A32 : 0xCC15181D);
@@ -3405,28 +3409,30 @@ public class GameHostActivity extends MainActivity {
             private float startX;
             private float startY;
             private boolean moved;
+            private final Set<Integer> activeJoystickKeys = new HashSet<>();
 
             @Override
             public boolean onTouch(View v, MotionEvent event) {
                 if (!controlEditorActive) {
+                    if ("joystick".equals(item.type)) {
+                        return handleJoystickTouch(
+                                v, event, item, activeJoystickKeys);
+                    }
                     int action = event.getActionMasked();
                     if (action == MotionEvent.ACTION_DOWN) {
                         v.setPressed(true);
                         v.setAlpha(0.72f);
+                        setControlKeyHeld(item.keyCode, true);
                         return true;
                     }
-                    if (action == MotionEvent.ACTION_UP) {
+                    if (action == MotionEvent.ACTION_UP
+                            || action == MotionEvent.ACTION_CANCEL) {
                         v.setPressed(false);
                         updateControlView((TextView) v, item);
-                        dispatchControlKey(item);
+                        setControlKeyHeld(item.keyCode, false);
                         return true;
                     }
-                    if (action == MotionEvent.ACTION_CANCEL) {
-                        v.setPressed(false);
-                        updateControlView((TextView) v, item);
-                        return true;
-                    }
-                    return false;
+                    return true;
                 }
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
@@ -3475,16 +3481,143 @@ public class GameHostActivity extends MainActivity {
         };
     }
 
-    private void dispatchControlKey(ControlItem item) {
-        if (item == null || item.keyCode <= 0) {
+    private boolean handleJoystickTouch(View v, MotionEvent event, ControlItem item,
+            Set<Integer> activeKeys) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            activeKeys.clear();
+            v.setPressed(true);
+            v.setAlpha(0.72f);
+            updateJoystickDirection(v, item, event, activeKeys);
+            return true;
+        }
+        if (action == MotionEvent.ACTION_MOVE) {
+            updateJoystickDirection(v, item, event, activeKeys);
+            return true;
+        }
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            releaseJoystickKeys(activeKeys);
+            v.setPressed(false);
+            updateControlView((TextView) v, item);
+            return true;
+        }
+        return false;
+    }
+
+    private void updateJoystickDirection(View v, ControlItem item, MotionEvent event,
+            Set<Integer> activeKeys) {
+        float radius = Math.max(1f, Math.min(v.getWidth(), v.getHeight()) * 0.5f);
+        float nx = (event.getX() - v.getWidth() * 0.5f) / radius;
+        float ny = (event.getY() - v.getHeight() * 0.5f) / radius;
+        float magnitude = (float) Math.hypot(nx, ny);
+        if (magnitude > 1f) {
+            nx /= magnitude;
+            ny /= magnitude;
+        }
+        float threshold = 0.22f;
+        boolean up = ny < -threshold;
+        boolean down = ny > threshold;
+        boolean left = nx < -threshold;
+        boolean right = nx > threshold;
+        updateJoystickKey(activeKeys, KeyEvent.KEYCODE_W, up);
+        updateJoystickKey(activeKeys, KeyEvent.KEYCODE_S, down);
+        updateJoystickKey(activeKeys, KeyEvent.KEYCODE_A, left);
+        updateJoystickKey(activeKeys, KeyEvent.KEYCODE_D, right);
+        String label = item.label == null || item.label.trim().isEmpty()
+                ? "Joystick" : item.label;
+        StringBuilder direction = new StringBuilder();
+        if (up) {
+            direction.append("W");
+        }
+        if (down) {
+            direction.append("S");
+        }
+        if (left) {
+            direction.append("A");
+        }
+        if (right) {
+            direction.append("D");
+        }
+        ((TextView) v).setText(label + "\n"
+                + (direction.length() == 0 ? "WASD" : direction.toString()));
+    }
+
+    private void updateJoystickKey(Set<Integer> activeKeys, int keyCode, boolean pressed) {
+        boolean active = activeKeys.contains(keyCode);
+        if (pressed && !active) {
+            activeKeys.add(keyCode);
+            setControlKeyHeld(keyCode, true);
+        } else if (!pressed && active) {
+            activeKeys.remove(keyCode);
+            setControlKeyHeld(keyCode, false);
+        }
+    }
+
+    private void releaseJoystickKeys(Set<Integer> activeKeys) {
+        if (activeKeys.isEmpty()) {
             return;
         }
-        long now = android.os.SystemClock.uptimeMillis();
-        dispatchKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, item.keyCode, 0));
-        dispatchKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, item.keyCode, 0));
+        ArrayList<Integer> keys = new ArrayList<>(activeKeys);
+        activeKeys.clear();
+        for (Integer keyCode : keys) {
+            setControlKeyHeld(keyCode, false);
+        }
+    }
+
+    private void setControlKeyHeld(int keyCode, boolean held) {
+        if (keyCode <= 0) {
+            return;
+        }
+        Integer count = controlHeldKeyCounts.get(keyCode);
+        int current = count == null ? 0 : count;
+        if (held) {
+            controlHeldKeyCounts.put(keyCode, current + 1);
+            if (current == 0) {
+                sendControlKey(keyCode, KeyEvent.ACTION_DOWN);
+            }
+            return;
+        }
+        if (current <= 1) {
+            controlHeldKeyCounts.remove(keyCode);
+            if (current == 1) {
+                sendControlKey(keyCode, KeyEvent.ACTION_UP);
+            }
+        } else {
+            controlHeldKeyCounts.put(keyCode, current - 1);
+        }
+    }
+
+    private void releaseAllControlKeys() {
+        if (controlHeldKeyCounts.isEmpty()) {
+            return;
+        }
+        ArrayList<Integer> keys = new ArrayList<>(controlHeldKeyCounts.keySet());
+        controlHeldKeyCounts.clear();
+        for (Integer keyCode : keys) {
+            sendControlKey(keyCode, KeyEvent.ACTION_UP);
+        }
+    }
+
+    private void sendControlKey(int keyCode, int action) {
+        if (keyCode <= 0) {
+            return;
+        }
+        try {
+            nativeKeyHandler(keyCode, action);
+        } catch (Throwable error) {
+            Log.w(TAG, "nativeKeyHandler failed for key " + keyCode, error);
+            long now = SystemClock.uptimeMillis();
+            KeyEvent event = new KeyEvent(now, now, action, keyCode, 0);
+            event.setSource(InputDevice.SOURCE_KEYBOARD);
+            dispatchKeyEvent(event);
+        }
     }
 
     private void showControlConfigDialog(ControlItem item, TextView view) {
+        if ("joystick".equals(item.type)) {
+            showToast("Joystick uses W/A/S/D movement");
+            return;
+        }
         int checked = -1;
         if (item.keyCode > 0) {
             for (int i = 0; i < CONTROL_KEY_CODES.length; i++) {
