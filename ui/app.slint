@@ -486,16 +486,16 @@ export component AppWindow inherits Window {
                 Rectangle {
                     width: 44px;
                     height: 44px;
-                    border-width: 1px;
-                    border-color: root.theme-color;
+                    border-width: 0;
                     border-radius: 5px;
-                    background: settings-ta.pressed ? #bbbbbb : (settings-ta.has-hover ? #e0e0e0 : root.theme-color);
+                    background: transparent;
                     Image {
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
                         width: 23px;
                         height: 23px;
                         source: @image-url("settings.svg");
+                        colorize: root.theme-color;
                     }
                     settings-ta := TouchArea {
                         clicked => { root.settings-requested(); }
