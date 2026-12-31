@@ -393,7 +393,7 @@ export component AppWindow inherits Window {
     in-out property <image> custom-skin-preview;
     in-out property <string> skin-status: "";
     in-out property <bool> add-menu-open: false;
-    in-out property <int> settings-tab: 0;
+    in-out property <int> settings-tab: 1;
     in-out property <int> library-tab: 0;
     property <float> doll-scale: root.height < 420px ? 0.55 : (root.height < 560px ? 0.72 : (root.width < 640px ? 0.82 : 0.95));
     property <[string]> library-tabs: [
@@ -507,24 +507,6 @@ export component AppWindow inherits Window {
                 height: 44px;
                 spacing: 10px;
                 Rectangle {
-                    width: 44px;
-                    height: 44px;
-                    border-width: 0;
-                    border-radius: 5px;
-                    background: transparent;
-                    Image {
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        width: 23px;
-                        height: 23px;
-                        source: @image-url("settings.svg");
-                        colorize: root.theme-color;
-                    }
-                    settings-ta := TouchArea {
-                        clicked => { root.settings-requested(); }
-                    }
-                }
-                Rectangle {
                     width: 220px;
                     height: 44px;
                     border-width: 1px;
@@ -578,6 +560,24 @@ export component AppWindow inherits Window {
                 Rectangle {
                     horizontal-stretch: 1;
                     background: transparent;
+                }
+                Rectangle {
+                    width: 44px;
+                    height: 44px;
+                    border-width: 0;
+                    border-radius: 5px;
+                    background: transparent;
+                    Image {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 23px;
+                        height: 23px;
+                        source: @image-url("settings.svg");
+                        colorize: root.theme-color;
+                    }
+                    settings-ta := TouchArea {
+                        clicked => { root.settings-requested(); }
+                    }
                 }
             }
             Rectangle {
@@ -1233,35 +1233,6 @@ export component AppWindow inherits Window {
                             height: 44px;
                             border-radius: 0;
                             background: transparent;
-                            if root.settings-tab == 0 : Rectangle {
-                                x: 0;
-                                y: 0;
-                                width: 3px;
-                                height: 100%;
-                                border-radius: 0;
-                                background: root.theme-color;
-                            }
-                            Text {
-                                x: 14px;
-                                y: 0;
-                                width: parent.width - 28px;
-                                height: parent.height;
-                                text: "Theme";
-                                color: root.settings-tab == 0 ? white : #bbbbbb;
-                                font-size: 16px;
-                                font-weight: 600;
-                                vertical-alignment: center;
-                                horizontal-alignment: left;
-                            }
-                            theme-tab-ta := TouchArea {
-                                clicked => { root.settings-tab = 0; }
-                            }
-                        }
-                        Rectangle {
-                            width: 100%;
-                            height: 44px;
-                            border-radius: 0;
-                            background: transparent;
                             if root.settings-tab == 1 : Rectangle {
                                 x: 0;
                                 y: 0;
@@ -1284,6 +1255,35 @@ export component AppWindow inherits Window {
                             }
                             general-tab-ta := TouchArea {
                                 clicked => { root.settings-tab = 1; }
+                            }
+                        }
+                        Rectangle {
+                            width: 100%;
+                            height: 44px;
+                            border-radius: 0;
+                            background: transparent;
+                            if root.settings-tab == 0 : Rectangle {
+                                x: 0;
+                                y: 0;
+                                width: 3px;
+                                height: 100%;
+                                border-radius: 0;
+                                background: root.theme-color;
+                            }
+                            Text {
+                                x: 14px;
+                                y: 0;
+                                width: parent.width - 28px;
+                                height: parent.height;
+                                text: "Theme";
+                                color: root.settings-tab == 0 ? white : #bbbbbb;
+                                font-size: 16px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                horizontal-alignment: left;
+                            }
+                            theme-tab-ta := TouchArea {
+                                clicked => { root.settings-tab = 0; }
                             }
                         }
                     }

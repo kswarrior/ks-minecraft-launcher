@@ -1104,7 +1104,21 @@ public final class KsHost {
     private static File primaryPackRoot(
             Context context, String versionId, int kind) {
         String kindName = kind == 1 ? "behavior" : "resource";
-        return candidatePackRoots(context, versionId, kindName).get(0);
+        List<File> roots = candidatePackRoots(context, versionId, kindName);
+        File existingEmpty = null;
+        for (File root : roots) {
+            if (!root.isDirectory()) {
+                continue;
+            }
+            if (existingEmpty == null) {
+                existingEmpty = root;
+            }
+            File[] children = root.listFiles();
+            if (children != null && children.length > 0) {
+                return root;
+            }
+        }
+        return existingEmpty != null ? existingEmpty : roots.get(0);
     }
 
     private static JSONObject readPackManifest(File packDir) {

@@ -977,7 +977,7 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
         ui.on_settings_requested(move || {
             let Some(ui) = weak.upgrade() else { return };
             ui.set_accounts_open(false);
-            ui.set_settings_tab(0);
+            ui.set_settings_tab(1);
             ui.set_screen(SharedString::from("settings"));
         });
     }
@@ -987,8 +987,6 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
             let Some(ui) = weak.upgrade() else { return };
             ui.set_accounts_open(false);
             ui.set_library_tab(0);
-            ui.set_pack_status(SharedString::default());
-            ui.set_pack_importing(false);
             refresh_packs(&ui);
             ui.set_screen(SharedString::from("library"));
         });
