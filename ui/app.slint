@@ -7,12 +7,13 @@ export struct VersionItem {
 component FlatButton inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
+    in property <color> accent-color: white;
     callback clicked();
     height: 50px;
     border-radius: 5px;
-    background: !enabled ? #333333 : (ta.pressed ? #bbbbbb : (ta.has-hover ? #e0e0e0 : white));
+    background: !enabled ? #333333 : (ta.pressed ? #bbbbbb : (ta.has-hover ? #e0e0e0 : accent-color));
     border-width: 1px;
-    border-color: !enabled ? #666666 : white;
+    border-color: !enabled ? #666666 : accent-color;
     Text {
         text: root.label;
         color: root.enabled ? black : #888888;
@@ -22,6 +23,30 @@ component FlatButton inherits Rectangle {
     }
     ta := TouchArea {
         enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+component ColorSwatch inherits Rectangle {
+    in property <color> swatch-color: white;
+    in property <bool> selected: false;
+    in property <color> selected-color: white;
+    callback clicked();
+    width: 34px;
+    height: 34px;
+    border-radius: 5px;
+    background: transparent;
+    border-width: 2px;
+    border-color: selected ? selected-color : #666666;
+    Rectangle {
+        x: 5px;
+        y: 5px;
+        width: parent.width - 10px;
+        height: parent.height - 10px;
+        border-radius: 5px;
+        background: swatch-color;
+    }
+    ta := TouchArea {
         clicked => { root.clicked(); }
     }
 }
@@ -38,6 +63,9 @@ export component AppWindow inherits Window {
     in-out property <bool> busy: false;
     in-out property <bool> launch-failed: false;
     in-out property <bool> installed-available: false;
+    in-out property <color> theme-color: white;
+    in-out property <int> theme-index: 0;
+    in-out property <string> custom-hex: "#FFFFFF";
 
     callback import-requested();
     callback import-installed-requested();
@@ -45,6 +73,8 @@ export component AppWindow inherits Window {
     callback delete-requested();
     callback back-requested();
     callback versions-requested();
+    callback settings-requested();
+    callback apply-custom-color();
     callback version-selected(int);
 
     background: black;
@@ -65,7 +95,7 @@ export component AppWindow inherits Window {
             spacing: 18px;
             Text {
                 text: "KS MCL";
-                color: white;
+                color: root.theme-color;
                 font-size: 52px;
                 font-weight: 700;
                 horizontal-alignment: center;
@@ -84,14 +114,30 @@ export component AppWindow inherits Window {
         VerticalLayout {
             padding: 24px;
             spacing: 12px;
-            Text {
-                text: "KS MCL";
-                color: white;
-                font-size: 30px;
-                font-weight: 700;
-                horizontal-alignment: left;
-                vertical-alignment: center;
+            HorizontalLayout {
                 height: 44px;
+                Rectangle {
+                    width: 44px;
+                    height: 44px;
+                    border-width: 1px;
+                    border-color: root.theme-color;
+                    border-radius: 5px;
+                    background: settings-ta.pressed ? #bbbbbb : (settings-ta.has-hover ? #e0e0e0 : root.theme-color);
+                    Image {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 23px;
+                        height: 23px;
+                        source: @image-url("settings.svg");
+                    }
+                    settings-ta := TouchArea {
+                        clicked => { root.settings-requested(); }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: transparent;
+                }
             }
             Rectangle {
                 vertical-stretch: 1;
@@ -106,14 +152,14 @@ export component AppWindow inherits Window {
                     width: 340px;
                     height: 54px;
                     border-width: 1px;
-                    border-color: white;
+                    border-color: root.theme-color;
                     border-radius: 5px;
                     clip: true;
                     HorizontalLayout {
                         spacing: 0;
                         Rectangle {
                             horizontal-stretch: 1;
-                            background: version-ta.pressed ? #bbbbbb : (version-ta.has-hover ? #e0e0e0 : white);
+                            background: version-ta.pressed ? #bbbbbb : (version-ta.has-hover ? #e0e0e0 : root.theme-color);
                             Text {
                                 text: "Version";
                                 x: 14px;
@@ -148,12 +194,12 @@ export component AppWindow inherits Window {
                         }
                         Rectangle {
                             width: 1px;
-                            background: white;
+                            background: root.theme-color;
                         }
                         Rectangle {
                             width: 140px;
                             background: !root.busy && root.selected-index >= 0
-                                ? (launch-ta.pressed ? #bbbbbb : (launch-ta.has-hover ? #e0e0e0 : white))
+                                ? (launch-ta.pressed ? #bbbbbb : (launch-ta.has-hover ? #e0e0e0 : root.theme-color))
                                 : #333333;
                             Text {
                                 text: "Launch";
@@ -185,9 +231,9 @@ export component AppWindow inherits Window {
                     width: 44px;
                     height: 44px;
                     border-radius: 5px;
-                    background: back-ta.pressed ? #bbbbbb : (back-ta.has-hover ? #e0e0e0 : white);
+                    background: back-ta.pressed ? #bbbbbb : (back-ta.has-hover ? #e0e0e0 : root.theme-color);
                     border-width: 1px;
-                    border-color: white;
+                    border-color: root.theme-color;
                     Image {
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
@@ -216,6 +262,7 @@ export component AppWindow inherits Window {
                     height: 44px;
                     label: "Import APK";
                     enabled: !root.busy;
+                    accent-color: root.theme-color;
                     clicked => { root.import-requested(); }
                 }
                 FlatButton {
@@ -223,6 +270,7 @@ export component AppWindow inherits Window {
                     height: 44px;
                     label: "Use Installed Minecraft";
                     enabled: !root.busy && root.installed-available;
+                    accent-color: root.theme-color;
                     clicked => { root.import-installed-requested(); }
                 }
             }
@@ -248,7 +296,7 @@ export component AppWindow inherits Window {
                             border-radius: 5px;
                             background: black;
                             border-width: 1px;
-                            border-color: idx == root.selected-index ? white : #444444;
+                            border-color: idx == root.selected-index ? root.theme-color : #444444;
                             Text {
                                 x: 14px;
                                 y: 9px;
@@ -274,12 +322,12 @@ export component AppWindow inherits Window {
                                 width: 82px;
                                 height: 28px;
                                 border-width: 1px;
-                                border-color: white;
+                                border-color: root.theme-color;
                                 border-radius: 5px;
                                 background: black;
                                 Text {
                                     text: "Selected";
-                                    color: white;
+                                    color: root.theme-color;
                                     font-size: 12px;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
@@ -302,6 +350,168 @@ export component AppWindow inherits Window {
                     horizontal-alignment: center;
                     vertical-alignment: center;
                     wrap: word-wrap;
+                }
+            }
+        }
+    }
+
+    if root.screen == "settings" : Rectangle {
+        background: transparent;
+        VerticalLayout {
+            padding: 18px;
+            spacing: 12px;
+            HorizontalLayout {
+                height: 44px;
+                Rectangle {
+                    width: 44px;
+                    height: 44px;
+                    border-radius: 5px;
+                    background: settings-back-ta.pressed ? #bbbbbb : (settings-back-ta.has-hover ? #e0e0e0 : root.theme-color);
+                    border-width: 1px;
+                    border-color: root.theme-color;
+                    Image {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 22px;
+                        height: 22px;
+                        source: @image-url("back.svg");
+                    }
+                    settings-back-ta := TouchArea {
+                        clicked => { root.back-requested(); }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: transparent;
+                }
+            }
+            Rectangle {
+                width: 100%;
+                vertical-stretch: 1;
+                background: black;
+                border-width: 1px;
+                border-color: #666666;
+                border-radius: 5px;
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 14px;
+                    Text {
+                        text: "Theme";
+                        color: white;
+                        font-size: 22px;
+                        font-weight: 600;
+                    }
+                    Text {
+                        text: "Select Color";
+                        color: #bbbbbb;
+                        font-size: 14px;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        ColorSwatch {
+                            swatch-color: white;
+                            selected: root.theme-index == 0;
+                            selected-color: root.theme-color;
+                            clicked => { root.theme-index = 0; root.theme-color = white; }
+                        }
+                        ColorSwatch {
+                            swatch-color: #ff3b30;
+                            selected: root.theme-index == 1;
+                            selected-color: root.theme-color;
+                            clicked => { root.theme-index = 1; root.theme-color = #ff3b30; }
+                        }
+                        ColorSwatch {
+                            swatch-color: #ff9500;
+                            selected: root.theme-index == 2;
+                            selected-color: root.theme-color;
+                            clicked => { root.theme-index = 2; root.theme-color = #ff9500; }
+                        }
+                        ColorSwatch {
+                            swatch-color: #ffcc00;
+                            selected: root.theme-index == 3;
+                            selected-color: root.theme-color;
+                            clicked => { root.theme-index = 3; root.theme-color = #ffcc00; }
+                        }
+                        ColorSwatch {
+                            swatch-color: #34c759;
+                            selected: root.theme-index == 4;
+                            selected-color: root.theme-color;
+                            clicked => { root.theme-index = 4; root.theme-color = #34c759; }
+                        }
+                        ColorSwatch {
+                            swatch-color: #00c7be;
+                            selected: root.theme-index == 5;
+                            selected-color: root.theme-color;
+                            clicked => { root.theme-index = 5; root.theme-color = #00c7be; }
+                        }
+                        ColorSwatch {
+                            swatch-color: #007aff;
+                            selected: root.theme-index == 6;
+                            selected-color: root.theme-color;
+                            clicked => { root.theme-index = 6; root.theme-color = #007aff; }
+                        }
+                        ColorSwatch {
+                            swatch-color: #5856d6;
+                            selected: root.theme-index == 7;
+                            selected-color: root.theme-color;
+                            clicked => { root.theme-index = 7; root.theme-color = #5856d6; }
+                        }
+                        ColorSwatch {
+                            swatch-color: #af52de;
+                            selected: root.theme-index == 8;
+                            selected-color: root.theme-color;
+                            clicked => { root.theme-index = 8; root.theme-color = #af52de; }
+                        }
+                        ColorSwatch {
+                            swatch-color: #ff2d55;
+                            selected: root.theme-index == 9;
+                            selected-color: root.theme-color;
+                            clicked => { root.theme-index = 9; root.theme-color = #ff2d55; }
+                        }
+                        ColorSwatch {
+                            swatch-color: #8e8e93;
+                            selected: root.theme-index == 10;
+                            selected-color: root.theme-color;
+                            clicked => { root.theme-index = 10; root.theme-color = #8e8e93; }
+                        }
+                    }
+                    Text {
+                        text: "Custom Color";
+                        color: #bbbbbb;
+                        font-size: 14px;
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Rectangle {
+                            width: 220px;
+                            height: 44px;
+                            background: black;
+                            border-width: 1px;
+                            border-color: root.theme-index == 100 ? root.theme-color : #666666;
+                            border-radius: 5px;
+                            TextInput {
+                                x: 12px;
+                                y: 0;
+                                width: parent.width - 24px;
+                                height: parent.height;
+                                text <=> root.custom-hex;
+                                color: white;
+                                font-size: 16px;
+                                vertical-alignment: center;
+                                horizontal-alignment: left;
+                                single-line: true;
+                                accepted => { root.apply-custom-color(); }
+                            }
+                        }
+                        FlatButton {
+                            width: 120px;
+                            height: 44px;
+                            label: "Apply";
+                            enabled: !root.busy;
+                            accent-color: root.theme-color;
+                            clicked => { root.apply-custom-color(); }
+                        }
+                    }
                 }
             }
         }
@@ -339,7 +549,7 @@ export component AppWindow inherits Window {
                         width: 100%;
                         background: black;
                         border-width: 1px;
-                        border-color: white;
+                        border-color: root.theme-color;
                         border-radius: 5px;
                         Rectangle {
                             x: 2px;
@@ -347,7 +557,7 @@ export component AppWindow inherits Window {
                             height: parent.height - 4px;
                             width: (parent.width - 4px) * root.progress;
                             border-radius: 5px;
-                            background: white;
+                            background: root.theme-color;
                         }
                     }
                     Rectangle {
@@ -370,6 +580,7 @@ export component AppWindow inherits Window {
                         label: "Back";
                         width: 220px;
                         height: 44px;
+                        accent-color: root.theme-color;
                         clicked => { root.back-requested(); }
                     }
                 }
