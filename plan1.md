@@ -1,0 +1,118 @@
+# Plan 1 — Power Plugins, Texture Inspection & Extension API
+
+## Goal
+Make KS MCL plugins powerful enough to inspect Minecraft textures/assets, register new functions and Mode Menu buttons at runtime, and run flexible automation without rebuilding the launcher. The design takes inspiration from LeviLauncher's Android extension model while staying safe inside KS MCL's own plugin runtime.
+
+## Research Notes (LeviLauncher & Preloader)
+- LeviLauncher Android loads native mods compiled for `arm64-v8a` (`.so` / `.levipack` / `.mcmod`) through `preloader-android`.
+- Native mods use public headers such as `<pl/Mod.hpp>`, `<pl/ModMenu.hpp>`, `<pl/memory/Hook.hpp>`, `<pl/memory/Patch.hpp>`, `<pl/memory/Signature.hpp>`, `<pl/Input.hpp>`, and `<pl/Config.hpp>`.
+- Lifecycle is `load()` -> `enable()` -> `disable()` -> `unload()`, registered with `PL_REGISTER_MOD`.
+- Mods expose metadata like `id`, `name`, `author`, `version`, `getModDir()`, `getDataDir()`, `getConfigDir()`, and `getResourceDir()`.
+- Mod Menu supports runtime modules, config entries, floating HUD buttons, and overlay draw commands; buttons can be Click/Hold/Toggle and icons can be PNG/WebP/SVG.
+- LeviLauncher's package flow supports `.levipack`/`.mcmod`/zip packages and `manifest.json`.
+- References:
+  - https://levilaunchroid.levimc.org/guide/developer
+  - https://levilaunchroid.levimc.org/api/mod
+  - https://levilaunchroid.levimc.org/api/mod-menu
+  - https://github.com/LiteLDev/preloader-android
+
+KS MCL cannot drop arbitrary native `.so` code directly into the host without a full preloader/hook layer, so this plan implements the equivalent high-value capabilities in the existing JSON + JavaScript plugin runtime first, and documents native preloader support as a future step.
+
+---
+
+## Part 1 — Research, Architecture & Documentation
+**Status:** COMPLETE
+
+Tasks:
+- Record LeviLauncher/preloader findings in `plan1.md`.
+- Define extension concepts for KS MCL: global scripts, handlers, dynamic features/functions, texture inspection, assets, actions.
+- Keep existing plugin JSON format and UI backwards compatible.
+
+Completion notes:
+- COMPLETE: Researched LeviLauncher Android native mod/preloader lifecycle, Mod Menu/Button/Overlay APIs, package formats, and documented the architecture/next steps in `plan1.md`.
+- COMPLETE: Defined KS MCL extension concepts (global scripts, feature handlers, dynamic functions, texture inspection, JSON actions) while preserving the existing plugin JSON format.
+
+---
+
+## Part 2 — Runtime Functions & Dynamic Mode Menu Features
+**Status:** COMPLETE
+
+Tasks:
+- Execute plugin global scripts when the Mode Menu overlay is attached.
+- Add `handler` / JS function callbacks for features.
+- Add `ks.addFeature(json)` / `ks.removeFeature(id)` / `ks.listFeatures()` so plugins can add buttons and switches at runtime.
+- Add custom action handler support (`{ "type": "handler", "name": "fn", ... }`).
+- Support feature lifecycle events: `load`, `click`, `on`, `off`, `eval`.
+- Ensure dynamic features appear in the correct sidebar, scroll correctly, and keep state/labels updated.
+- Keep built-in buttons and static plugin features working.
+
+Completion notes:
+- COMPLETE: Plugin global scripts now preload when Mode Menu overlay attaches (`preloadPluginScripts`), enabling `window.onFeature` and runtime feature/function registration.
+- COMPLETE: Added feature `handler`/`function`/`callback` bindings and custom action handler support (`handler`, `function`, `callback` actions).
+- COMPLETE: Added `ks.addFeature(json)` / `ks.addFunction(json)` / `ks.removeFeature(id)` / `ks.listFeatures()` bridge APIs with dynamic Mode Menu sidebar insertion and removal.
+- COMPLETE: Added `add_feature`/`add_function` JSON actions for non-JS plugins.
+- COMPLETE: Preserved sidebar scrolling, toggle state/labels, built-in buttons, and static plugin features. Java release compile succeeded.
+
+---
+
+## Part 3 — Texture & Resource Pack Inspection Engine
+**Status:** PENDING
+
+Tasks:
+- Scan Minecraft version content roots for resource packs, behavior packs, skin packs, worlds, and game files.
+- List packs with manifest status, texture counts, sizes, and metadata.
+- Inspect individual textures: path, format, dimensions, bit depth/color type, alpha, file size, SHA-256, PNG chunk/CRC validity, decode validity.
+- Produce pack reports: total/valid/invalid textures, invalid file reasons, resolution summary, manifest issues.
+- Support filters by pack name, folder/id, UUID, and optional texture path/glob.
+- Expose inspection APIs to JavaScript through `ks`:
+  - `ks.listPacks(kind)`
+  - `ks.listTextures(pack, filter)`
+  - `ks.checkTexture(pack, path)`
+  - `ks.textureReport(pack)`
+  - `ks.listGameFiles(glob)`
+- Expose JSON actions so non-script plugins can run texture checks:
+  - `check_texture`, `list_textures`, `texture_report`, `list_packs`, `list_game_files`.
+- Return structured JSON and optionally show concise toast results.
+
+Completion notes:
+- Pending.
+
+---
+
+## Part 4 — Plugin Packages, Validation & Import Upgrade
+**Status:** PENDING
+
+Tasks:
+- Keep direct `.json` plugin imports.
+- Add `.zip` / `.levipack` / `.mcmod` package import support by extracting `plugin.json` (fallback `manifest.json` / JSON entry) from the package.
+- Improve Rust plugin validation for scripts, handlers, actions, texture fields, and size limits.
+- Preserve all custom fields/actions/scripts through import, enable/disable, and reload.
+- Return clear import errors for invalid or unsupported packages.
+
+Completion notes:
+- Pending.
+
+---
+
+## Part 5 — Build, Verification & Release APK
+**Status:** PENDING
+
+Tasks:
+- Compile Rust and Java changes.
+- Rebuild release APK with Gradle using JDK 21.
+- Copy APK to `release/KS-MCL-1.0.0-release.apk`.
+- Verify APK Signature Scheme v2.
+- Verify new classes/strings/APIs are embedded in the APK.
+- Update `plan1.md` with results and remaining next steps.
+
+Completion notes:
+- Pending.
+
+---
+
+## Next Steps (After Plan 1)
+- Add a native preloader-compatible `.so` loader and `pl::` style lifecycle (requires deeper hook/symbol infrastructure).
+- Add memory signature scanner / patch manager shared with plugins.
+- Add HUD draw commands / floating buttons / keybinds inspired by LeviLauncher's Mod Menu.
+- Add plugin package resources/icons and versioned dependency declarations.
+- Add launcher-side plugin validator/test runner and sample plugin gallery.

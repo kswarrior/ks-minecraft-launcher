@@ -88,6 +88,7 @@ import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -171,6 +172,9 @@ public class GameHostActivity extends MainActivity {
     private boolean pluginWebViewReady;
     private final ArrayDeque<String> pendingPluginScripts = new ArrayDeque<>();
     private volatile PluginFeatureDef activeScriptFeature;
+    private LinearLayout modeMenuLeftList;
+    private LinearLayout modeMenuRightList;
+    private int dynamicFeatureCounter;
     private final Handler pluginHandler = new Handler(Looper.getMainLooper());
     private final Object statusLock = new Object();
 
@@ -189,6 +193,7 @@ public class GameHostActivity extends MainActivity {
         String side = "";
         String type = "button";
         String script = "";
+        String handler = "";
         String onLabel = "";
         String offLabel = "";
         JSONArray actions;
@@ -483,6 +488,7 @@ public class GameHostActivity extends MainActivity {
         }
         feature.type = feature.toggle ? "toggle" : "button";
         feature.script = firstString(object, "script", "code", "js");
+        feature.handler = firstString(object, "handler", "function", "callback", "fn");
         feature.actions = parseActionValue(firstPresent(object,
                 "action", "actions", "run", "execute"));
         feature.onActions = parseActionValue(firstPresent(object,
@@ -496,6 +502,7 @@ public class GameHostActivity extends MainActivity {
         feature.placeholder = feature.actions == null
                 && feature.onActions == null && feature.offActions == null
                 && feature.script.trim().isEmpty()
+                && feature.handler.trim().isEmpty()
                 && plugin.script.trim().isEmpty();
         return feature;
     }
@@ -898,6 +905,29 @@ public class GameHostActivity extends MainActivity {
                 Log.i("KsPlugin/" + feature.plugin.name,
                         actionText(action, "text", "message", "value"));
                 break;
+            case "handler":
+            case "function":
+            case "callback": {
+                String handler = actionText(action, "name", "handler", "function",
+                        "callback", "value");
+                if (!handler.isEmpty()) {
+                    runPluginCustomHandler(feature, handler, action);
+                }
+                break;
+            }
+            case "add_feature":
+            case "add_function":
+                try {
+                    String spec = action.has("feature")
+                            ? action.opt("feature").toString()
+                            : actionText(action, "json", "value");
+                    if (!spec.isEmpty()) {
+                        addDynamicPluginFeatureFromJson(feature.plugin, spec);
+                    }
+                } catch (Throwable error) {
+                    showToast("Plugin error: " + safeMessage(error));
+                }
+                break;
             case "sequence":
             case "group":
             case "actions": {
@@ -1001,10 +1031,28 @@ public class GameHostActivity extends MainActivity {
         }
     }
 
+    private void preloadPluginScripts() {
+        for (PluginDef plugin : pluginDefs) {
+            if (plugin.script.trim().isEmpty() || plugin.scriptQueued) {
+                continue;
+            }
+            ensurePluginScriptEngine();
+            PluginFeatureDef context = new PluginFeatureDef();
+            context.plugin = plugin;
+            context.id = "__plugin__";
+            context.name = plugin.name;
+            context.type = "button";
+            context.active = false;
+            plugin.scriptQueued = true;
+            runPluginScript(context, "load", plugin.script);
+        }
+    }
+
     private void runPluginScripts(PluginFeatureDef feature, String event) {
         PluginDef plugin = feature.plugin;
         boolean hasScript = !plugin.script.trim().isEmpty()
-                || !feature.script.trim().isEmpty();
+                || !feature.script.trim().isEmpty()
+                || !feature.handler.trim().isEmpty();
         if (!hasScript) {
             return;
         }
@@ -1018,6 +1066,83 @@ public class GameHostActivity extends MainActivity {
         }
         if (!plugin.script.trim().isEmpty()) {
             runPluginGlobalHandler(feature, event);
+        }
+        if (!feature.handler.trim().isEmpty()) {
+            runPluginFeatureHandler(feature, event);
+        }
+    }
+
+    private void addPluginFeatureToMenu(PluginFeatureDef feature) {
+        if (modeMenuLeftList == null || modeMenuRightList == null) {
+            return;
+        }
+        boolean useLeft;
+        if (feature.side.equals("left")) {
+            useLeft = true;
+        } else if (feature.side.equals("right")) {
+            useLeft = false;
+        } else {
+            useLeft = (pluginFeatures.size() & 1) == 0;
+        }
+        View featureView = buildPluginFeatureView(feature);
+        LinearLayout.LayoutParams featureParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+        featureParams.topMargin = dp(9);
+        if (useLeft) {
+            modeMenuLeftList.addView(featureView, featureParams);
+        } else {
+            modeMenuRightList.addView(featureView, featureParams);
+        }
+    }
+
+    private String addDynamicPluginFeatureFromJson(PluginDef plugin, String json) {
+        if (plugin == null || json == null || json.trim().isEmpty()) {
+            return "";
+        }
+        try {
+            JSONObject object = new JSONObject(json.trim());
+            String featureId = object.optString("id", "").trim();
+            if (featureId.isEmpty()) {
+                featureId = "dynamic-" + (++dynamicFeatureCounter);
+                object.put("id", featureId);
+            }
+            PluginFeatureDef feature = parsePluginFeature(plugin, object, pluginFeatures.size());
+            if (feature == null) {
+                return "";
+            }
+            pluginFeatures.add(feature);
+            pluginFeatureById.put(feature.key, feature);
+            addPluginFeatureToMenu(feature);
+            return feature.id;
+        } catch (Throwable error) {
+            Log.w(TAG, "Unable to register dynamic plugin feature", error);
+            return "";
+        }
+    }
+
+    private void removeDynamicPluginFeature(PluginDef plugin, String id) {
+        if (id == null || id.trim().isEmpty()) {
+            return;
+        }
+        for (int i = pluginFeatures.size() - 1; i >= 0; i--) {
+            PluginFeatureDef feature = pluginFeatures.get(i);
+            if (!feature.id.equals(id.trim())) {
+                continue;
+            }
+            if (plugin != null && feature.plugin != plugin) {
+                continue;
+            }
+            View view = feature.toggle && feature.labelView != null
+                    ? (View) feature.labelView.getParent()
+                    : feature.buttonView;
+            if (view != null && view.getParent() instanceof ViewGroup) {
+                ((ViewGroup) view.getParent()).removeView(view);
+            }
+            pluginFeatures.remove(i);
+            pluginFeatureById.remove(feature.key);
+            if (activeScriptFeature == feature) {
+                activeScriptFeature = null;
+            }
         }
     }
 
@@ -1064,6 +1189,51 @@ public class GameHostActivity extends MainActivity {
                 + (feature.active ? "true" : "false") + ","
                 + JSONObject.quote(event) + ");}}catch(e){"
                 + "try{window.ks.toast('Plugin error: '"
+                + "+(e&&e.message?e.message:e));}catch(_){}}})();";
+        evaluatePluginJs(call);
+    }
+
+    private void runPluginFeatureHandler(PluginFeatureDef feature, String event) {
+        if (feature.handler.trim().isEmpty()) {
+            return;
+        }
+        runPluginNamedHandler(feature, feature.handler, null, event, false);
+    }
+
+    private void runPluginCustomHandler(PluginFeatureDef feature, String handler,
+            JSONObject action) {
+        if (feature == null || handler == null || handler.trim().isEmpty()) {
+            return;
+        }
+        ensurePluginScriptEngine();
+        if (!feature.plugin.script.trim().isEmpty() && !feature.plugin.scriptQueued) {
+            feature.plugin.scriptQueued = true;
+            runPluginScript(feature, "load", feature.plugin.script);
+        }
+        runPluginNamedHandler(feature, handler, action, "custom", true);
+    }
+
+    private void runPluginNamedHandler(PluginFeatureDef feature, String handler,
+            JSONObject action, String event, boolean customAction) {
+        if (feature == null || handler == null || handler.trim().isEmpty()) {
+            return;
+        }
+        ensurePluginScriptEngine();
+        activeScriptFeature = feature;
+        String featureJson = pluginFeatureJson(feature, event);
+        String actionJson = action == null ? "null" : action.toString();
+        String call = "(function(){try{var f=" + featureJson
+                + ";var a=" + actionJson
+                + ";var path=" + JSONObject.quote(handler.trim())
+                + ".split('.');var ctx=window;for(var i=0;i<path.length-1;i++){"
+                + "ctx=ctx[path[i]];if(!ctx){return;}}"
+                + "var fn=ctx[path[path.length-1]];if(typeof fn==='function'){"
+                + (customAction
+                    ? "fn.call(ctx,a,f," + (feature.active ? "true" : "false")
+                        + ",window.ks);"
+                    : "fn.call(ctx,f," + (feature.active ? "true" : "false")
+                        + "," + JSONObject.quote(event) + ",window.ks);")
+                + "}}catch(e){try{window.ks.toast('Plugin error: '"
                 + "+(e&&e.message?e.message:e));}catch(_){}}})();";
         evaluatePluginJs(call);
     }
@@ -1380,6 +1550,26 @@ public class GameHostActivity extends MainActivity {
         return trimmed.length() <= max ? trimmed : trimmed.substring(0, max) + "...";
     }
 
+    private void runOnUiBlocking(Runnable action) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            action.run();
+            return;
+        }
+        CountDownLatch latch = new CountDownLatch(1);
+        runOnUiThread(() -> {
+            try {
+                action.run();
+            } finally {
+                latch.countDown();
+            }
+        });
+        try {
+            latch.await(2, TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     private final class PluginJsBridge {
         private PluginFeatureDef currentFeature() {
             return activeScriptFeature;
@@ -1555,6 +1745,68 @@ public class GameHostActivity extends MainActivity {
             } catch (Throwable error) {
                 return false;
             }
+        }
+
+        @JavascriptInterface
+        public String addFeature(final String json) {
+            final PluginFeatureDef context = currentFeature();
+            if (context == null || json == null || json.trim().isEmpty()) {
+                return "";
+            }
+            try {
+                JSONObject object = new JSONObject(json.trim());
+                String featureId = object.optString("id", "").trim();
+                if (featureId.isEmpty()) {
+                    synchronized (GameHostActivity.this) {
+                        featureId = "dynamic-" + (++dynamicFeatureCounter);
+                    }
+                    object.put("id", featureId);
+                }
+                final String featureJson = object.toString();
+                final PluginDef plugin = context.plugin;
+                runOnUiThread(() -> addDynamicPluginFeatureFromJson(plugin, featureJson));
+                return featureId;
+            } catch (Throwable error) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public String addFunction(String json) {
+            return addFeature(json);
+        }
+
+        @JavascriptInterface
+        public void removeFeature(final String id) {
+            final PluginFeatureDef context = currentFeature();
+            if (context == null) {
+                return;
+            }
+            final PluginDef plugin = context.plugin;
+            runOnUiThread(() -> removeDynamicPluginFeature(plugin, id));
+        }
+
+        @JavascriptInterface
+        public String listFeatures() {
+            final JSONArray result = new JSONArray();
+            runOnUiBlocking(() -> {
+                try {
+                    for (PluginFeatureDef feature : pluginFeatures) {
+                        JSONObject item = new JSONObject();
+                        item.put("id", feature.id);
+                        item.put("name", feature.name);
+                        item.put("pluginId", feature.plugin.id);
+                        item.put("plugin", feature.plugin.name);
+                        item.put("side", feature.side);
+                        item.put("type", feature.type);
+                        item.put("toggle", feature.toggle);
+                        item.put("active", feature.active);
+                        result.put(item);
+                    }
+                } catch (Throwable ignored) {
+                }
+            });
+            return result.toString();
         }
 
         @JavascriptInterface
@@ -1753,6 +2005,7 @@ public class GameHostActivity extends MainActivity {
                 "Fullbright"));
 
         LinearLayout leftList = new LinearLayout(this);
+        modeMenuLeftList = leftList;
         leftList.setOrientation(LinearLayout.VERTICAL);
         leftList.setGravity(Gravity.CENTER_VERTICAL);
         ScrollView leftScroll = new ScrollView(this);
@@ -1765,6 +2018,7 @@ public class GameHostActivity extends MainActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         LinearLayout rightList = new LinearLayout(this);
+        modeMenuRightList = rightList;
         rightList.setOrientation(LinearLayout.VERTICAL);
         rightList.setGravity(Gravity.CENTER_VERTICAL);
         ScrollView rightScroll = new ScrollView(this);
@@ -1915,6 +2169,7 @@ public class GameHostActivity extends MainActivity {
         addContentView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
+        preloadPluginScripts();
     }
 
     private native int nativeSetFullbright(boolean enabled);
