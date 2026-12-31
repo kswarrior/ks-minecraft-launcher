@@ -16,14 +16,18 @@ import org.levimc.launcher.util.NativeImageGuard;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.FileWriter;
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.security.Security;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -779,6 +783,7 @@ public class GameHostActivity extends MainActivity {
                 Log.w(TAG, "Could not create status directory: " + parent);
                 return;
             }
+            appendLaunchLog(status);
             File temp = new File(statusFile + ".tmp");
             try {
                 try (FileOutputStream output = new FileOutputStream(temp)) {
@@ -806,6 +811,16 @@ public class GameHostActivity extends MainActivity {
                     temp.delete();
                 }
             }
+        }
+    }
+
+    private void appendLaunchLog(String status) {
+        String timestamp = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(new Date());
+        String line = "[" + timestamp + "] " + clean(status) + "\n";
+        try (FileWriter writer = new FileWriter(statusFile + ".log", true)) {
+            writer.write(line);
+        } catch (IOException error) {
+            Log.w(TAG, "Could not append launch log", error);
         }
     }
 

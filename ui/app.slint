@@ -150,6 +150,8 @@ export component AppWindow inherits Window {
     in-out property <string> selected-title: "";
     in-out property <string> message: "";
     in-out property <string> status-text: "Preparing launch...";
+    in-out property <string> launch-info: "";
+    in-out property <string> launch-log: "";
     in-out property <float> progress: 0.0;
     in-out property <bool> busy: false;
     in-out property <bool> launch-failed: false;
@@ -960,69 +962,139 @@ export component AppWindow inherits Window {
     if root.screen == "launching" : Rectangle {
         background: transparent;
         VerticalLayout {
-            alignment: center;
-            spacing: 14px;
-            Rectangle {
-                width: 70%;
-                background: #00000080;
-                backdrop-blur: root.card-blur * 1px;
-                border-width: 1px;
-                border-color: #666666;
-                border-radius: 5px;
-                VerticalLayout {
-                    padding: 22px;
-                    spacing: 12px;
-                    Text {
-                        text: "Launching Minecraft";
-                        color: white;
-                        font-size: 26px;
-                        font-weight: 700;
-                        horizontal-alignment: center;
-                    }
-                    Text {
-                        text: root.selected-title;
-                        color: #cccccc;
-                        font-size: 16px;
-                        horizontal-alignment: center;
-                    }
-                    Rectangle {
-                        height: 14px;
-                        width: 100%;
-                        background: black;
-                        border-width: 1px;
-                        border-color: root.theme-color;
-                        border-radius: 5px;
-                        Rectangle {
-                            x: 2px;
-                            y: 2px;
-                            height: parent.height - 4px;
-                            width: (parent.width - 4px) * root.progress;
-                            border-radius: 5px;
-                            background: root.theme-color;
-                        }
-                    }
-                    Rectangle {
-                        width: 100%;
-                        height: root.launch-failed ? 110px : 54px;
-                        clip: true;
-                        background: black;
+            padding: 18px;
+            spacing: 12px;
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: 12px;
+                Rectangle {
+                    width: 38%;
+                    vertical-stretch: 1;
+                    background: #00000080;
+                    backdrop-blur: root.card-blur * 1px;
+                    border-width: 1px;
+                    border-color: #666666;
+                    border-radius: 5px;
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 14px;
+                        alignment: center;
                         Text {
-                            text: root.status-text;
+                            text: "Launching Minecraft";
                             color: white;
-                            font-size: 13px;
-                            width: 100%;
-                            height: 100%;
+                            font-size: 24px;
+                            font-weight: 700;
                             horizontal-alignment: center;
-                            vertical-alignment: top;
                             wrap: word-wrap;
                         }
+                        Text {
+                            text: root.selected-title;
+                            color: #cccccc;
+                            font-size: 15px;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                        Rectangle {
+                            width: 100%;
+                            background: #00000066;
+                            border-width: 1px;
+                            border-color: root.launch-failed ? #ff3b30 : root.theme-color;
+                            border-radius: 5px;
+                            VerticalLayout {
+                                padding: 10px;
+                                Text {
+                                    text: root.status-text;
+                                    color: white;
+                                    font-size: 13px;
+                                    horizontal-alignment: center;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                        if root.launch-failed : FlatButton {
+                            label: "Back";
+                            width: 100%;
+                            height: 44px;
+                            accent-color: root.theme-color;
+                            clicked => { root.back-requested(); }
+                        }
                     }
-                    if root.launch-failed : FlatButton {
-                        label: "Back";
-                        width: 220px;
-                        height: 44px;
-                        accent-color: root.theme-color;
-                        clicked => { root.back-requested(); }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    vertical-stretch: 1;
+                    spacing: 12px;
+                    Rectangle {
+                        width: 100%;
+                        background: #00000080;
+                        backdrop-blur: root.card-blur * 1px;
+                        border-width: 1px;
+                        border-color: #666666;
+                        border-radius: 5px;
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 6px;
+                            Text {
+                                text: "Environment & Resources";
+                                color: white;
+                                font-size: 16px;
+                                font-weight: 600;
+                                horizontal-alignment: left;
+                            }
+                            Text {
+                                text: root.launch-info == "" ? "Waiting for launch information..." : root.launch-info;
+                                color: #cccccc;
+                                font-size: 11px;
+                                horizontal-alignment: left;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                    Rectangle {
+                        width: 100%;
+                        vertical-stretch: 1;
+                        background: #00000080;
+                        backdrop-blur: root.card-blur * 1px;
+                        border-width: 1px;
+                        border-color: #666666;
+                        border-radius: 5px;
+                        clip: true;
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 8px;
+                            Text {
+                                text: "Launch Log";
+                                color: white;
+                                font-size: 16px;
+                                font-weight: 600;
+                                horizontal-alignment: left;
+                            }
+                            Rectangle {
+                                vertical-stretch: 1;
+                                background: #00000066;
+                                border-width: 1px;
+                                border-color: #444444;
+                                border-radius: 5px;
+                                clip: true;
+                                Flickable {
+                                    width: 100%;
+                                    height: 100%;
+                                    content-width: self.width;
+                                    VerticalLayout {
+                                        width: 100%;
+                                        padding: 8px;
+                                        Text {
+                                            text: root.launch-log == "" ? "Waiting for launch output..." : root.launch-log;
+                                            color: #dddddd;
+                                            font-size: 11px;
+                                            font-family: "monospace";
+                                            horizontal-alignment: left;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

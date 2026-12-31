@@ -34,6 +34,78 @@ fn status_file_path() -> Option<PathBuf> {
     platform::files_root().map(|root| root.join("ksmcl").join("launch_status.properties"))
 }
 
+fn launch_log_path(status_file: &Path) -> PathBuf {
+    let mut value = status_file.as_os_str().to_os_string();
+    value.push(".log");
+    PathBuf::from(value)
+}
+
+fn format_bytes(bytes: u64) -> String {
+    if bytes >= 1024 * 1024 {
+        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+    } else {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    }
+}
+
+fn build_launch_info(version: &store::VersionInfo) -> String {
+    let apk_size = fs::metadata(version.dir.join("base.apk"))
+        .map(|meta| format_bytes(meta.len()))
+        .unwrap_or_else(|_| "Unknown".to_string());
+    let lib_dir = version.dir.join("libs").join("arm64-v8a");
+    let library_count = fs::read_dir(&lib_dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|entry| {
+                    entry
+                        .path()
+                        .extension()
+                        .and_then(|ext| ext.to_str())
+                        .map(|ext| ext.eq_ignore_ascii_case("so"))
+                        .unwrap_or(false)
+                })
+                .count()
+        })
+        .unwrap_or(0);
+    let split_count = fs::read_dir(version.dir.join("splits"))
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|entry| {
+                    entry
+                        .path()
+                        .extension()
+                        .and_then(|ext| ext.to_str())
+                        .map(|ext| ext.eq_ignore_ascii_case("apk"))
+                        .unwrap_or(false)
+                })
+                .count()
+        })
+        .unwrap_or(0);
+    let version_name = if version.version_name.is_empty() {
+        version.title.as_str()
+    } else {
+        version.version_name.as_str()
+    };
+    let version_code = if version.version_code.is_empty() {
+        "-"
+    } else {
+        version.version_code.as_str()
+    };
+    let package_name = if version.package_name.is_empty() {
+        "-"
+    } else {
+        version.package_name.as_str()
+    };
+    format!(
+        "Version: {version_name}\nVersion code: {version_code}\nPackage: {package_name}\nABI: arm64-v8a\nAPK size: {apk_size}\nLibraries: {library_count}\nSplit APKs: {split_count}\nPlatform: {}/{}\nVersion ID: {}",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        version.id,
+    )
+}
+
 fn parse_properties(path: &PathBuf) -> std::collections::BTreeMap<String, String> {
     let mut map = std::collections::BTreeMap::new();
     if let Ok(raw) = std::fs::read_to_string(path) {
@@ -143,8 +215,10 @@ fn stop_polling() {
 fn start_status_polling(ui: slint::Weak<AppWindow>, status_file: PathBuf) {
     let generation = POLL_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     std::thread::spawn(move || {
+        let log_file = launch_log_path(&status_file);
         let mut last_status = String::new();
         let mut last_progress = -1.0f32;
+        let mut last_log = String::new();
         for _ in 0..4000 {
             if POLL_GENERATION.load(Ordering::SeqCst) != generation {
                 return;
@@ -158,6 +232,7 @@ fn start_status_polling(ui: slint::Weak<AppWindow>, status_file: PathBuf) {
                 .and_then(|s| s.parse::<i32>().ok())
                 .map(|p| (p as f32 / 100.0).clamp(0.0, 1.0))
                 .unwrap_or(0.0);
+            let log_text = fs::read_to_string(&log_file).unwrap_or_default();
 
             if POLL_GENERATION.load(Ordering::SeqCst) != generation {
                 return;
@@ -171,19 +246,41 @@ fn start_status_polling(ui: slint::Weak<AppWindow>, status_file: PathBuf) {
                 } else {
                     "Minecraft failed to start".to_string()
                 };
+                let final_log = if log_text.trim().is_empty() {
+                    format!("{text}\n")
+                } else {
+                    log_text
+                };
                 let _ = ui.upgrade_in_event_loop(move |ui| {
                     ui.set_launch_failed(true);
                     ui.set_status_text(SharedString::from(text.as_str()));
+                    ui.set_launch_log(SharedString::from(final_log.as_str()));
                     ui.set_progress(0.0);
                 });
                 return;
             }
             if state_val == "running" {
-                let _ = ui.upgrade_in_event_loop(|ui| {
+                let final_log = if log_text.trim().is_empty() {
+                    "Minecraft is running\n".to_string()
+                } else {
+                    log_text
+                };
+                let _ = ui.upgrade_in_event_loop(move |ui| {
                     ui.set_progress(1.0);
                     ui.set_status_text(SharedString::from("Minecraft is running"));
+                    ui.set_launch_log(SharedString::from(final_log.as_str()));
                 });
                 return;
+            }
+
+            if log_text != last_log {
+                last_log = log_text.clone();
+                let log_c = log_text;
+                let _ = ui.upgrade_in_event_loop(move |ui| {
+                    if ui.get_screen() == "launching" {
+                        ui.set_launch_log(SharedString::from(log_c.as_str()));
+                    }
+                });
             }
 
             let status_changed = !status.is_empty() && status != last_status;
@@ -607,7 +704,9 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
             if let Some(parent) = status_path.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
+            let log_path = launch_log_path(&status_path);
             let _ = std::fs::remove_file(&status_path);
+            let _ = std::fs::remove_file(&log_path);
 
             ui.set_accounts_open(false);
             if let Err(error) = platform::host_prepare_account() {
@@ -615,10 +714,13 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
                 return;
             }
 
+            let launch_info = build_launch_info(&version);
             ui.set_screen(SharedString::from("launching"));
             ui.set_launch_failed(false);
             ui.set_progress(0.0);
             ui.set_status_text(SharedString::from("Starting game process..."));
+            ui.set_launch_info(SharedString::from(launch_info.as_str()));
+            ui.set_launch_log(SharedString::from("Preparing launch...\n"));
             ui.set_selected_id(SharedString::from(version.id.as_str()));
             ui.set_selected_title(SharedString::from(version.version_name.as_str()));
 
@@ -634,6 +736,7 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
                 Err(e) => {
                     ui.set_launch_failed(true);
                     ui.set_status_text(SharedString::from(e.as_str()));
+                    ui.set_launch_log(SharedString::from(format!("{e}\n").as_str()));
                 }
             }
         });
