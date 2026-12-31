@@ -1,3 +1,5 @@
+import { CubeLoader } from "cube_loader.slint";
+
 export struct VersionItem {
     id: string,
     title: string,
@@ -223,12 +225,11 @@ export component AppWindow inherits Window {
             Rectangle {
                 vertical-stretch: 1;
                 background: transparent;
-            }
-            Text {
-                text: "Loading...";
-                color: #cccccc;
-                font-size: 20px;
-                horizontal-alignment: center;
+                CubeLoader {
+                    scale: root.width <= 480px ? 0.44 : (root.height < 520px ? 0.68 : 1.0);
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                }
             }
         }
     }

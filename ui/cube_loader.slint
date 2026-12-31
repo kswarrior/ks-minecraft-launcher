@@ -1,0 +1,296 @@
+// From Uiverse.io by Admin12121 - https://uiverse.io/Admin12121/black-sheep-17
+// MIT License, Copyright (c) Admin12121 (Admin12121)
+
+// Native Slint port of the Uiverse "black-sheep-17" loader.
+// The original 3D CSS transforms are pre-projected into 2D polygon faces,
+// then animated natively with Slint properties, paths and a timer.
+
+global CubeLoaderEasing {
+    pure function bezier-x(t: float) -> float {
+        return t * (0.75 + t * (-0.75 + t));
+    }
+
+    pure function bezier-dx(t: float) -> float {
+        return 0.75 - 1.5 * t + 3.0 * t * t;
+    }
+
+    pure function bezier-y(t: float) -> float {
+        return t * (0.3 + t * (2.4 - 1.7 * t));
+    }
+
+    public pure function ease(u: float) -> float {
+        if u <= 0.0 {
+            return 0.0;
+        }
+        if u >= 1.0 {
+            return 1.0;
+        }
+        let t1 = u - (bezier-x(u) - u) / bezier-dx(u);
+        let t2 = t1 - (bezier-x(t1) - u) / bezier-dx(t1);
+        let t3 = t2 - (bezier-x(t2) - u) / bezier-dx(t2);
+        let t4 = t3 - (bezier-x(t3) - u) / bezier-dx(t3);
+        return bezier-y(t4);
+    }
+}
+
+component LoaderCube inherits Rectangle {
+    in property <float> phase;
+    in property <float> loader-scale: 1.0;
+    in property <float> base-x;
+    in property <float> base-y;
+    in property <float> offset-x;
+    in property <float> offset-y;
+    in property <float> move-start;
+    in property <float> move-end;
+    in property <float> scale-start;
+    in property <float> scale-end;
+
+    property <float> move-progress: root.phase < root.move-start ? 0.0 : (root.phase > root.move-end ? 1.0 : (root.phase - root.move-start) / (root.move-end - root.move-start));
+    property <float> move-x: root.phase < root.move-start ? root.offset-x : (root.phase < root.move-end ? root.offset-x * (1.0 - root.move-progress) : 0.0);
+    property <float> move-y: root.phase < root.move-start ? root.offset-y : (root.phase < root.move-end ? root.offset-y * (1.0 - root.move-progress) : (root.phase <= 0.52 ? 0.0 : (root.phase <= 0.80 ? -32.0 * (root.phase - 0.52) / 0.28 : (root.phase <= 0.90 ? -32.0 + 220.0 * (root.phase - 0.80) / 0.10 : 188.0))));
+    property <float> scale-progress: root.phase <= root.scale-start ? 0.0 : (root.phase >= root.scale-end ? 1.0 : (root.phase - root.scale-start) / (root.scale-end - root.scale-start));
+    property <float> cube-scale: CubeLoaderEasing.ease(root.scale-progress);
+    // The original page uses background-colored masks to hide the cube once it
+    // drops past the ground. Fade it out at the same point instead.
+    property <float> cube-opacity: root.phase < 0.84 ? 1.0 : (root.phase >= 0.90 ? 0.0 : 1.0 - (root.phase - 0.84) / 0.06);
+    property <bool> shown: root.phase < 0.90 && root.cube-scale > 0.0001;
+    property <float> origin-x: root.base-x + root.move-x;
+    property <float> origin-y: root.base-y + root.move-y;
+    property <length> unit: 1px * root.loader-scale;
+
+    x: 0;
+    y: 0;
+    width: 200px * root.loader-scale;
+    height: 320px * root.loader-scale;
+    background: transparent;
+    opacity: root.cube-opacity;
+    visible: root.shown;
+
+    // Front face: #275efe (primary)
+    Path {
+        x: root.unit * (root.origin-x + (-17.1378) * root.cube-scale);
+        y: root.unit * (root.origin-y + (-28.3923) * root.cube-scale);
+        width: root.unit * (34.2756 * root.cube-scale);
+        height: root.unit * (56.7846 * root.cube-scale);
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 34.2756;
+        viewbox-height: 56.7846;
+        fit: ImageFit.fill;
+        fill: #275efe;
+        MoveTo { x: 0.0000; y: 0.0000; }
+        LineTo { x: 33.9721; y: 12.0000; }
+        LineTo { x: 34.2756; y: 56.7846; }
+        LineTo { x: 0.3036; y: 44.7846; }
+        Close { }
+    }
+
+    // Top face: #2f71ff (primary-light)
+    Path {
+        x: root.unit * (root.origin-x + (-17.1378) * root.cube-scale);
+        y: root.unit * (root.origin-y + (-40.8156) * root.cube-scale);
+        width: root.unit * (67.8809 * root.cube-scale);
+        height: root.unit * (24.4233 * root.cube-scale);
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 67.8809;
+        viewbox-height: 24.4233;
+        fit: ImageFit.fill;
+        fill: #2f71ff;
+        MoveTo { x: 0.0000; y: 12.4233; }
+        LineTo { x: 33.9721; y: 24.4233; }
+        LineTo { x: 67.8809; y: 12.0000; }
+        LineTo { x: 33.9088; y: 0.0000; }
+        Close { }
+    }
+
+    // Right face: brightened primary (#275efe * 1.4)
+    Path {
+        x: root.unit * (root.origin-x + 16.8342 * root.cube-scale);
+        y: root.unit * (root.origin-y + (-28.8156) * root.cube-scale);
+        width: root.unit * (34.2124 * root.cube-scale);
+        height: root.unit * (57.2079 * root.cube-scale);
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 34.2124;
+        viewbox-height: 57.2079;
+        fit: ImageFit.fill;
+        fill: #3784ff;
+        MoveTo { x: 0.0000; y: 12.4233; }
+        LineTo { x: 0.3036; y: 57.2079; }
+        LineTo { x: 34.2124; y: 44.7846; }
+        LineTo { x: 33.9088; y: 0.0000; }
+        Close { }
+    }
+}
+
+export component CubeLoader inherits Rectangle {
+    in property <float> scale: 1.0;
+    in property <bool> running: true;
+    property <float> phase: 0.0;
+
+    property <float> ground-scale: root.phase <= 0.65 ? 0.0 : (root.phase <= 0.75 ? (root.phase - 0.65) / 0.10 : (root.phase <= 0.90 ? 1.0 : 1.0 - (root.phase - 0.90) / 0.10));
+    property <float> shine-opacity: root.phase <= 0.70 ? 0.0 : (root.phase <= 0.75 ? 0.2 * (root.phase - 0.70) / 0.05 : (root.phase <= 0.87 ? 0.2 : 0.2 * (1.0 - (root.phase - 0.87) / 0.13)));
+    property <bool> ground-shown: root.ground-scale > 0.0001;
+    property <bool> shine-shown: root.ground-scale > 0.0001 && root.shine-opacity > 0.0001;
+    property <length> unit: 1px * root.scale;
+
+    width: 200px * root.scale;
+    height: 320px * root.scale;
+    background: transparent;
+    clip: false;
+
+    Timer {
+        interval: 16ms;
+        running: root.running;
+        triggered() => {
+            root.phase += 0.0053333333;
+            if root.phase >= 1.0 {
+                root.phase -= 1.0;
+            }
+        }
+    }
+
+    // Ground shine behind the cube and the ground plane.
+    Path {
+        visible: root.shine-shown;
+        opacity: root.shine-opacity;
+        x: root.unit * (100.1675 + root.ground-scale * (-12.0831 - 100.1675));
+        y: root.unit * (203.6404 + root.ground-scale * (-75.5776 - 203.6404));
+        width: root.unit * (112.3065 * root.ground-scale);
+        height: root.unit * (318.9038 * root.ground-scale);
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 112.3065;
+        viewbox-height: 318.9038;
+        fit: ImageFit.fill;
+        fill: @linear-gradient(0deg, #275efe 0%, #275efe00 100%);
+        MoveTo { x: 1.8973; y: 279.9038; }
+        LineTo { x: 112.3065; y: 318.9038; }
+        LineTo { x: 110.4092; y: 39.0000; }
+        LineTo { x: 0.0000; y: 0.0000; }
+        Close { }
+    }
+
+    Path {
+        visible: root.shine-shown;
+        opacity: root.shine-opacity;
+        x: root.unit * (100.1675 + root.ground-scale * (98.2682 - 100.1675));
+        y: root.unit * (203.6404 + root.ground-scale * (-76.7016 - 203.6404));
+        width: root.unit * (112.1009 * root.ground-scale);
+        height: root.unit * (320.2796 * root.ground-scale);
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 112.1009;
+        viewbox-height: 320.2796;
+        fit: ImageFit.fill;
+        fill: @linear-gradient(0deg, #275efe 0%, #275efe00 100%);
+        MoveTo { x: 112.1009; y: 279.9038; }
+        LineTo { x: 1.8973; y: 320.2796; }
+        LineTo { x: 0.0000; y: 40.3758; }
+        LineTo { x: 110.2036; y: 0.0000; }
+        Close { }
+    }
+
+    LoaderCube {
+        phase: root.phase;
+        loader-scale: root.scale;
+        base-x: 82; base-y: 132;
+        offset-x: -220; offset-y: -120;
+        move-start: 0.12; move-end: 0.25;
+        scale-start: 0.06; scale-end: 0.14;
+    }
+    LoaderCube {
+        phase: root.phase;
+        loader-scale: root.scale;
+        base-x: 49; base-y: 144;
+        offset-x: -260; offset-y: 120;
+        move-start: 0.16; move-end: 0.29;
+        scale-start: 0.10; scale-end: 0.18;
+    }
+    LoaderCube {
+        phase: root.phase;
+        loader-scale: root.scale;
+        base-x: 82; base-y: 88;
+        offset-x: 120; offset-y: -190;
+        move-start: 0.20; move-end: 0.33;
+        scale-start: 0.14; scale-end: 0.22;
+    }
+    LoaderCube {
+        phase: root.phase;
+        loader-scale: root.scale;
+        base-x: 115; base-y: 144;
+        offset-x: 280; offset-y: -40;
+        move-start: 0.24; move-end: 0.37;
+        scale-start: 0.18; scale-end: 0.26;
+    }
+    LoaderCube {
+        phase: root.phase;
+        loader-scale: root.scale;
+        base-x: 82; base-y: 156;
+        offset-x: 60; offset-y: 200;
+        move-start: 0.28; move-end: 0.41;
+        scale-start: 0.22; scale-end: 0.30;
+    }
+    LoaderCube {
+        phase: root.phase;
+        loader-scale: root.scale;
+        base-x: 49; base-y: 100;
+        offset-x: -220; offset-y: -120;
+        move-start: 0.32; move-end: 0.45;
+        scale-start: 0.26; scale-end: 0.34;
+    }
+    LoaderCube {
+        phase: root.phase;
+        loader-scale: root.scale;
+        base-x: 115; base-y: 100;
+        offset-x: -260; offset-y: 120;
+        move-start: 0.36; move-end: 0.49;
+        scale-start: 0.30; scale-end: 0.38;
+    }
+    LoaderCube {
+        phase: root.phase;
+        loader-scale: root.scale;
+        base-x: 82; base-y: 111;
+        offset-x: -240; offset-y: 200;
+        move-start: 0.40; move-end: 0.52;
+        scale-start: 0.34; scale-end: 0.42;
+    }
+
+    // Ground plane, split diagonally like the original 45deg gradient.
+    Path {
+        visible: root.ground-shown;
+        x: root.unit * (100.1675 + root.ground-scale * (-41.2509 - 100.1675));
+        y: root.unit * (203.6404 + root.ground-scale * (152.7585 - 203.6404));
+        width: root.unit * (141.5502 * root.ground-scale);
+        height: root.unit * (101.7638 * root.ground-scale);
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 141.5502;
+        viewbox-height: 101.7638;
+        fit: ImageFit.fill;
+        fill: #275efe;
+        MoveTo { x: 141.2867; y: 0.0000; }
+        LineTo { x: 141.5502; y: 101.7638; }
+        LineTo { x: 0.0000; y: 51.7638; }
+        Close { }
+    }
+
+    Path {
+        visible: root.ground-shown;
+        x: root.unit * (100.1675 + root.ground-scale * (100.0357 - 100.1675));
+        y: root.unit * (203.6404 + root.ground-scale * (152.7585 - 203.6404));
+        width: root.unit * (141.5502 * root.ground-scale);
+        height: root.unit * (101.7638 * root.ground-scale);
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 141.5502;
+        viewbox-height: 101.7638;
+        fit: ImageFit.fill;
+        fill: #2f71ff;
+        MoveTo { x: 0.0000; y: 0.0000; }
+        LineTo { x: 141.5502; y: 50.0000; }
+        LineTo { x: 0.2636; y: 101.7638; }
+        Close { }
+    }
+}
