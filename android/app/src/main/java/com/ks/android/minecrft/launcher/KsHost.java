@@ -1508,8 +1508,20 @@ public final class KsHost {
             if (file.isDirectory()) {
                 copyDirectory(file, target);
             } else if (file.isFile()) {
-                copyFile(file, target);
+                copyFileAllowEmpty(file, target);
             }
+        }
+    }
+
+    private static void copyFileAllowEmpty(File source, File destination) throws IOException {
+        File parent = destination.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+            throw new IOException("Could not create directory: " + parent);
+        }
+        try (InputStream input = new BufferedInputStream(new FileInputStream(source));
+             OutputStream output = new BufferedOutputStream(
+                     new FileOutputStream(destination), 256 * 1024)) {
+            copyStream(input, output);
         }
     }
 
