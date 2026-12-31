@@ -26,6 +26,9 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.animation.AccelerateInterpolator;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -103,7 +106,8 @@ public class GameHostActivity extends MainActivity {
     private int overlayAccent = DEFAULT_THEME_COLOR;
     private FrameLayout modeMenuOverlay;
     private View modeMenuScrim;
-    private View modeMenuPanel;
+    private View modeMenuLeft;
+    private View modeMenuRight;
     private ImageView modeMenuButton;
     private TextView fullbrightButton;
     private boolean modeMenuOpen;
@@ -230,6 +234,22 @@ public class GameHostActivity extends MainActivity {
             int strokeColor, int strokeWidthPx) {
         Drawable content = roundedBackground(fillColor, radiusPx, strokeColor, strokeWidthPx);
         return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), content, null);
+    }
+
+    private Drawable sidebarBackground(boolean leftSide, int strokeColor, int strokeWidthPx) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setShape(GradientDrawable.RECTANGLE);
+        shape.setColor(0xF015181D);
+        float r = dp(18);
+        if (leftSide) {
+            shape.setCornerRadii(new float[] {0, 0, r, r, r, r, 0, 0});
+        } else {
+            shape.setCornerRadii(new float[] {r, r, 0, 0, 0, 0, r, r});
+        }
+        if (strokeWidthPx > 0) {
+            shape.setStroke(strokeWidthPx, strokeColor);
+        }
+        return shape;
     }
 
     private TextView menuFeatureButton(String label) {
