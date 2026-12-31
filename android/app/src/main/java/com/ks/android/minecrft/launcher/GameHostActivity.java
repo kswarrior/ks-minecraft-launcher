@@ -354,6 +354,1258 @@ public class GameHostActivity extends MainActivity {
         return button;
     }
 
+    private void parsePluginsFromIntent(Intent launchIntent) {
+        String pluginsJson = launchIntent.getStringExtra(EXTRA_PLUGINS);
+        if (pluginsJson != null && !pluginsJson.trim().isEmpty()) {
+            try {
+                JSONArray plugins = new JSONArray(pluginsJson);
+                for (int i = 0; i < plugins.length(); i++) {
+                    JSONObject pluginJson = plugins.optJSONObject(i);
+                    if (pluginJson == null) {
+                        continue;
+                    }
+                    try {
+                        addPluginFromJson(pluginJson);
+                    } catch (Throwable error) {
+                        Log.w(TAG, "Skipping invalid plugin", error);
+                    }
+                }
+            } catch (Throwable error) {
+                Log.w(TAG, "Unable to read plugins", error);
+            }
+        }
+        if (!pluginFeatures.isEmpty()) {
+            return;
+        }
+        // Backward compatibility with the first plugin format (labels only).
+        String legacy = launchIntent.getStringExtra(EXTRA_PLUGIN_FEATURES);
+        if (legacy != null && !legacy.trim().isEmpty()) {
+            try {
+                JSONArray labels = new JSONArray(legacy);
+                if (labels.length() > 0) {
+                    PluginDef plugin = new PluginDef();
+                    plugin.id = "legacy";
+                    plugin.name = "Plugins";
+                    for (int i = 0; i < labels.length(); i++) {
+                        String label = labels.optString(i, "").trim();
+                        if (label.isEmpty()) {
+                            continue;
+                        }
+                        JSONObject featureJson = new JSONObject();
+                        featureJson.put("name", label);
+                        PluginFeatureDef feature = parsePluginFeature(plugin, featureJson, i);
+                        if (feature != null) {
+                            pluginFeatures.add(feature);
+                            pluginFeatureById.put(feature.key, feature);
+                        }
+                    }
+                    pluginDefs.add(plugin);
+                }
+            } catch (Throwable error) {
+                Log.w(TAG, "Unable to read legacy plugin features", error);
+            }
+        }
+    }
+
+    private void addPluginFromJson(JSONObject pluginJson) throws Exception {
+        PluginDef plugin = new PluginDef();
+        plugin.id = pluginJson.optString("id", "").trim();
+        if (plugin.id.isEmpty()) {
+            plugin.id = "plugin-" + (pluginDefs.size() + 1);
+        }
+        plugin.name = pluginJson.optString("name", "Plugin").trim();
+        if (plugin.name.isEmpty()) {
+            plugin.name = "Plugin";
+        }
+        plugin.script = pluginJson.optString("script", "");
+        JSONArray features = pluginJson.optJSONArray("features");
+        if (features == null) {
+            return;
+        }
+        pluginDefs.add(plugin);
+        for (int i = 0; i < features.length(); i++) {
+            Object entry = features.opt(i);
+            JSONObject featureJson;
+            if (entry instanceof String) {
+                featureJson = new JSONObject();
+                featureJson.put("name", ((String) entry).trim());
+            } else if (entry instanceof JSONObject) {
+                featureJson = (JSONObject) entry;
+            } else {
+                continue;
+            }
+            PluginFeatureDef feature = parsePluginFeature(plugin, featureJson, i);
+            if (feature != null) {
+                pluginFeatures.add(feature);
+                pluginFeatureById.put(feature.key, feature);
+            }
+        }
+    }
+
+    private PluginFeatureDef parsePluginFeature(PluginDef plugin, JSONObject object, int index) {
+        String name = firstString(object, "name", "label", "title", "id");
+        if (name.isEmpty()) {
+            return null;
+        }
+        if (name.length() > 48) {
+            name = name.substring(0, 48);
+        }
+        PluginFeatureDef feature = new PluginFeatureDef();
+        feature.plugin = plugin;
+        feature.name = name;
+        feature.id = object.optString("id", "").trim();
+        if (feature.id.isEmpty()) {
+            feature.id = "feature-" + (index + 1);
+        }
+        String key = plugin.id + "::" + feature.id;
+        int suffix = 1;
+        while (pluginFeatureById.containsKey(key)) {
+            key = plugin.id + "::" + feature.id + "-" + (++suffix);
+        }
+        feature.key = key;
+        feature.side = object.optString("side", "").trim().toLowerCase(Locale.ROOT);
+        if (!feature.side.equals("left") && !feature.side.equals("right")) {
+            feature.side = "";
+        }
+        String type = object.optString("type",
+                object.optString("mode", "")).trim().toLowerCase(Locale.ROOT);
+        boolean wantsToggle = object.optBoolean("toggle", false)
+                || type.equals("toggle") || type.equals("switch")
+                || object.has("on") || object.has("off")
+                || object.has("on_action") || object.has("off_action")
+                || object.has("onAction") || object.has("offAction")
+                || object.has("on_label") || object.has("off_label")
+                || object.has("onLabel") || object.has("offLabel");
+        if (type.equals("button") && !wantsToggle) {
+            feature.toggle = false;
+        } else {
+            feature.toggle = wantsToggle;
+        }
+        feature.type = feature.toggle ? "toggle" : "button";
+        feature.script = firstString(object, "script", "code", "js");
+        feature.actions = parseActionValue(firstPresent(object,
+                "action", "actions", "run", "execute"));
+        feature.onActions = parseActionValue(firstPresent(object,
+                "on", "on_action", "onAction", "on_actions", "enable"));
+        feature.offActions = parseActionValue(firstPresent(object,
+                "off", "off_action", "offAction", "off_actions", "disable"));
+        feature.onLabel = firstString(object,
+                "on_label", "onLabel", "active_label", "activeLabel");
+        feature.offLabel = firstString(object,
+                "off_label", "offLabel", "inactive_label", "inactiveLabel");
+        feature.placeholder = feature.actions == null
+                && feature.onActions == null && feature.offActions == null
+                && feature.script.trim().isEmpty()
+                && plugin.script.trim().isEmpty();
+        return feature;
+    }
+
+    private static Object firstPresent(JSONObject object, String... keys) {
+        for (String key : keys) {
+            if (object.has(key) && !object.isNull(key)) {
+                Object value = object.opt(key);
+                if (value != null && value != JSONObject.NULL) {
+                    return value;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String firstString(JSONObject object, String... keys) {
+        for (String key : keys) {
+            Object value = object.opt(key);
+            if (value instanceof String) {
+                String text = ((String) value).trim();
+                if (!text.isEmpty()) {
+                    return text;
+                }
+            }
+        }
+        return "";
+    }
+
+    private JSONArray parseActionValue(Object raw) {
+        if (raw == null || raw == JSONObject.NULL) {
+            return null;
+        }
+        try {
+            if (raw instanceof JSONArray) {
+                JSONArray array = (JSONArray) raw;
+                return array.length() == 0 ? null : array;
+            }
+            JSONArray result = new JSONArray();
+            if (raw instanceof JSONObject) {
+                result.put(raw);
+            } else if (raw instanceof String) {
+                String text = ((String) raw).trim();
+                if (text.isEmpty()) {
+                    return null;
+                }
+                JSONObject action = new JSONObject();
+                if (text.startsWith("js:") || text.startsWith("script:")) {
+                    int split = text.indexOf(':');
+                    action.put("type", "script");
+                    action.put("code", text.substring(split + 1).trim());
+                } else {
+                    action.put("type", "toast");
+                    action.put("text", text);
+                }
+                result.put(action);
+            } else {
+                return null;
+            }
+            return result.length() == 0 ? null : result;
+        } catch (Throwable error) {
+            Log.w(TAG, "Unable to parse plugin action", error);
+            return null;
+        }
+    }
+
+    private static String actionText(JSONObject action, String... keys) {
+        for (String key : keys) {
+            if (!action.has(key) || action.isNull(key)) {
+                continue;
+            }
+            Object value = action.opt(key);
+            if (value instanceof String) {
+                String text = ((String) value).trim();
+                if (!text.isEmpty()) {
+                    return text;
+                }
+            } else if (value instanceof Number || value instanceof Boolean) {
+                return String.valueOf(value);
+            }
+        }
+        return "";
+    }
+
+    private static String actionType(JSONObject action) {
+        return actionText(action, "type", "action", "do").toLowerCase(Locale.ROOT);
+    }
+
+    private JSONObject normalizePluginAction(Object raw) {
+        if (raw instanceof JSONObject) {
+            return (JSONObject) raw;
+        }
+        if (!(raw instanceof String)) {
+            return null;
+        }
+        String text = ((String) raw).trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            JSONObject action = new JSONObject();
+            if (text.startsWith("js:") || text.startsWith("script:")) {
+                int split = text.indexOf(':');
+                action.put("type", "script");
+                action.put("code", text.substring(split + 1).trim());
+            } else {
+                action.put("type", "toast");
+                action.put("text", text);
+            }
+            return action;
+        } catch (Throwable error) {
+            return null;
+        }
+    }
+
+    private View buildPluginFeatureView(final PluginFeatureDef feature) {
+        if (feature.toggle) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(12), 0, dp(8), 0);
+            row.setClickable(true);
+            row.setFocusable(true);
+
+            TextView label = new TextView(this);
+            label.setTextColor(0xFFF2F4F7);
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            label.setSingleLine(true);
+            label.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(label, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            Switch toggle = new Switch(this);
+            toggle.setShowText(false);
+            toggle.setChecked(false);
+            toggle.setClickable(false);
+            toggle.setFocusable(false);
+            toggle.setThumbTintList(new ColorStateList(
+                    new int[][] {new int[] {android.R.attr.state_checked}, new int[] {}},
+                    new int[] {0xFFFFFFFF, 0xFFB0B7C3}));
+            toggle.setTrackTintList(new ColorStateList(
+                    new int[][] {new int[] {android.R.attr.state_checked}, new int[] {}},
+                    new int[] {overlayAccent | 0xFF000000, 0xFF3A424E}));
+            row.addView(toggle, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            feature.labelView = label;
+            feature.switchView = toggle;
+            row.setOnClickListener(v -> togglePluginFeature(feature));
+            applyPluginFeatureVisual(feature);
+            return row;
+        }
+        TextView button = menuFeatureButton(feature.name);
+        feature.buttonView = button;
+        button.setOnClickListener(v -> {
+            feature.active = true;
+            triggerPluginFeature(feature, "click");
+        });
+        return button;
+    }
+
+    private void applyPluginFeatureVisual(PluginFeatureDef feature) {
+        if (feature.toggle) {
+            if (feature.switchView != null) {
+                feature.switchView.setChecked(feature.active);
+            }
+            if (feature.labelView != null) {
+                String label = feature.name;
+                if (feature.active && !feature.onLabel.isEmpty()) {
+                    label = feature.onLabel;
+                } else if (!feature.active && !feature.offLabel.isEmpty()) {
+                    label = feature.offLabel;
+                }
+                feature.labelView.setText(label);
+                feature.labelView.setTextColor(feature.active ? 0xFFFFFFFF : 0xFFF2F4F7);
+            }
+            View row = feature.labelView != null ? (View) feature.labelView.getParent() : null;
+            if (row != null) {
+                row.setBackground(feature.active
+                        ? pressableBackground(overlayAccent | 0xFF000000, dp(10), 0, 0)
+                        : pressableBackground(0xFF242A32, dp(10), 0, 0));
+            }
+        } else if (feature.buttonView != null) {
+            feature.buttonView.setText(feature.name);
+            feature.buttonView.setTextColor(feature.active ? 0xFFFFFFFF : 0xFFF2F4F7);
+            feature.buttonView.setBackground(feature.active
+                    ? pressableBackground(overlayAccent | 0xFF000000, dp(10), 0, 0)
+                    : pressableBackground(0xFF242A32, dp(10), 0x40FFFFFF, dp(1)));
+        }
+    }
+
+    private void togglePluginFeature(PluginFeatureDef feature) {
+        feature.active = !feature.active;
+        applyPluginFeatureVisual(feature);
+        triggerPluginFeature(feature, feature.active ? "on" : "off");
+    }
+
+    private void triggerPluginFeature(PluginFeatureDef feature, String event) {
+        JSONArray actions;
+        if (event.equals("on")) {
+            actions = feature.onActions != null ? feature.onActions : feature.actions;
+        } else if (event.equals("off")) {
+            actions = feature.offActions;
+        } else {
+            actions = feature.actions;
+        }
+        if (actions != null && actions.length() > 0) {
+            executePluginActions(feature, actions);
+        }
+        runPluginScripts(feature, event);
+        if (feature.placeholder) {
+            showToast(feature.name + " - coming soon");
+        }
+    }
+
+    private void showToast(String message) {
+        if (message == null || message.isEmpty()) {
+            return;
+        }
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    }
+
+    private void executePluginActions(PluginFeatureDef feature, JSONArray actions) {
+        executePluginActionsFrom(feature, actions, 0L);
+    }
+
+    private void executePluginActionsFrom(PluginFeatureDef feature, JSONArray actions,
+            long previousDelay) {
+        if (actions == null) {
+            return;
+        }
+        long delay = Math.max(0L, previousDelay);
+        for (int i = 0; i < actions.length(); i++) {
+            Object raw = actions.opt(i);
+            if (raw instanceof JSONArray) {
+                executePluginActionsFrom(feature, (JSONArray) raw, delay);
+                continue;
+            }
+            JSONObject action = normalizePluginAction(raw);
+            if (action == null) {
+                continue;
+            }
+            String type = actionType(action);
+            long wait = Math.max(0L, action.optLong("delay", action.optLong("wait", 0L)));
+            if (type.equals("delay") || type.equals("wait") || type.equals("sleep")) {
+                long ms = action.optLong("ms",
+                        action.optLong("value", action.optLong("time", wait > 0 ? wait : 0L)));
+                delay += Math.max(0L, ms);
+                continue;
+            }
+            if (type.equals("sequence") || type.equals("group") || type.equals("actions")) {
+                JSONArray nested = parseActionValue(firstPresent(action, "actions", "action"));
+                executePluginActionsFrom(feature, nested, delay + wait);
+                continue;
+            }
+            delay += wait;
+            final long when = delay;
+            final PluginFeatureDef targetFeature = feature;
+            final JSONObject targetAction = action;
+            if (when <= 0L) {
+                performPluginAction(targetFeature, targetAction);
+            } else {
+                pluginHandler.postDelayed(
+                        () -> performPluginAction(targetFeature, targetAction), when);
+            }
+        }
+    }
+
+    private void performPluginAction(PluginFeatureDef feature, JSONObject action) {
+        if (feature == null || action == null) {
+            return;
+        }
+        String type = actionType(action);
+        switch (type) {
+            case "toast":
+            case "message":
+            case "notify":
+                showToast(actionText(action, "text", "message", "value", "title"));
+                break;
+            case "fullbright":
+            case "nightvision": {
+                Object raw = firstPresent(action, "enabled", "value", "state", "on");
+                Boolean next = null;
+                if (raw instanceof Boolean) {
+                    next = (Boolean) raw;
+                } else if (raw instanceof Number) {
+                    next = ((Number) raw).doubleValue() != 0.0;
+                } else if (raw instanceof String) {
+                    String value = ((String) raw).trim().toLowerCase(Locale.ROOT);
+                    if (value.equals("toggle")) {
+                        next = !fullbrightEnabled;
+                    } else if (value.equals("on") || value.equals("true")
+                            || value.equals("enable") || value.equals("enabled")
+                            || value.equals("1")) {
+                        next = true;
+                    } else if (value.equals("off") || value.equals("false")
+                            || value.equals("disable") || value.equals("disabled")
+                            || value.equals("0")) {
+                        next = false;
+                    }
+                }
+                if (next == null) {
+                    next = !fullbrightEnabled;
+                }
+                if (setFullbrightState(next, action.optBoolean("announce", false))) {
+                    if (action.optBoolean("toast", false)) {
+                        showToast(fullbrightEnabled ? "Fullbright enabled"
+                                : "Fullbright disabled");
+                    }
+                }
+                break;
+            }
+            case "close_menu":
+            case "closemenu":
+            case "close":
+                setModeMenuOpen(false);
+                break;
+            case "open_menu":
+            case "openmenu":
+            case "show_menu":
+                setModeMenuOpen(true);
+                break;
+            case "open_url":
+            case "openurl":
+            case "url":
+            case "browser":
+                openPluginUrl(actionText(action, "url", "uri", "value", "text"));
+                break;
+            case "open_app":
+            case "openapp":
+            case "launch_app":
+            case "launch":
+                openPluginApp(actionText(action, "package", "packageName", "app", "value"));
+                break;
+            case "copy":
+            case "clipboard":
+                copyPluginText(actionText(action, "text", "message", "value"));
+                break;
+            case "share":
+                sharePluginText(actionText(action, "text", "message", "value"));
+                break;
+            case "vibrate":
+                vibratePlugin(action.optInt("ms", action.optInt("duration", 120)));
+                break;
+            case "set_label":
+            case "rename":
+                updateFeatureLabel(feature,
+                        actionText(action, "text", "label", "name", "value"));
+                break;
+            case "set_toggle":
+            case "set_active": {
+                Object raw = firstPresent(action, "active", "enabled", "value", "state");
+                boolean active = raw instanceof Boolean
+                        ? (Boolean) raw
+                        : actionText(action, "active", "enabled", "value", "state")
+                                .equalsIgnoreCase("true");
+                feature.active = active;
+                applyPluginFeatureVisual(feature);
+                break;
+            }
+            case "script":
+            case "js":
+            case "javascript":
+            case "eval":
+                runPluginScript(feature, "script",
+                        actionText(action, "code", "script", "source", "value", "text"));
+                break;
+            case "exec":
+            case "shell":
+            case "command":
+                runPluginShell(feature, action,
+                        actionText(action, "command", "cmd", "value", "text"));
+                break;
+            case "http":
+            case "request":
+                runPluginHttpAction(feature, action);
+                break;
+            case "write_file":
+            case "file_write":
+                writePluginFileAction(feature, action);
+                break;
+            case "read_file":
+            case "file_read":
+                readPluginFileAction(feature, action);
+                break;
+            case "set_storage":
+            case "storage_set":
+                storageSet(feature.plugin.id,
+                        actionText(action, "key", "name"),
+                        actionText(action, "value", "text", "data"));
+                break;
+            case "get_storage":
+            case "storage_get":
+                showToast(storageGet(feature.plugin.id,
+                        actionText(action, "key", "name")));
+                break;
+            case "log":
+                Log.i("KsPlugin/" + feature.plugin.name,
+                        actionText(action, "text", "message", "value"));
+                break;
+            case "sequence":
+            case "group":
+            case "actions": {
+                JSONArray nested = parseActionValue(firstPresent(action, "actions", "action"));
+                executePluginActionsFrom(feature, nested, 0L);
+                break;
+            }
+            case "noop":
+            case "none":
+                break;
+            default:
+                if (!type.isEmpty()) {
+                    showToast(feature.name + ": unsupported action " + type);
+                }
+                break;
+        }
+    }
+
+    private void updateFeatureLabel(PluginFeatureDef feature, String text) {
+        if (feature == null || text == null) {
+            return;
+        }
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) {
+            return;
+        }
+        feature.name = trimmed.length() > 48 ? trimmed.substring(0, 48) : trimmed;
+        applyPluginFeatureVisual(feature);
+    }
+
+    private void openPluginUrl(String url) {
+        if (url == null || url.trim().isEmpty()) {
+            showToast("Plugin error: missing URL");
+            return;
+        }
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url.trim()));
+            startActivity(intent);
+        } catch (Throwable error) {
+            showToast("Could not open URL: " + safeMessage(error));
+        }
+    }
+
+    private void openPluginApp(String packageName) {
+        if (packageName == null || packageName.trim().isEmpty()) {
+            showToast("Plugin error: missing package name");
+            return;
+        }
+        try {
+            Intent launch = getPackageManager().getLaunchIntentForPackage(packageName.trim());
+            if (launch == null) {
+                showToast("App not found: " + packageName);
+                return;
+            }
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(launch);
+        } catch (Throwable error) {
+            showToast("Could not open app: " + safeMessage(error));
+        }
+    }
+
+    private void copyPluginText(String text) {
+        if (text == null) {
+            return;
+        }
+        try {
+            ClipboardManager clipboard = (ClipboardManager) getSystemService(
+                    Context.CLIPBOARD_SERVICE);
+            if (clipboard != null) {
+                clipboard.setPrimaryClip(ClipData.newPlainText("KS MCL Plugin", text));
+                showToast("Copied to clipboard");
+            }
+        } catch (Throwable error) {
+            showToast("Could not copy: " + safeMessage(error));
+        }
+    }
+
+    private void sharePluginText(String text) {
+        if (text == null) {
+            return;
+        }
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_TEXT, text);
+            startActivity(Intent.createChooser(send, "Share"));
+        } catch (Throwable error) {
+            showToast("Could not share: " + safeMessage(error));
+        }
+    }
+
+    private void vibratePlugin(int milliseconds) {
+        try {
+            int duration = Math.max(10, Math.min(5000, milliseconds));
+            Vibrator vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            if (vibrator != null) {
+                vibrator.vibrate(VibrationEffect.createOneShot(
+                        duration, VibrationEffect.DEFAULT_AMPLITUDE));
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void runPluginScripts(PluginFeatureDef feature, String event) {
+        PluginDef plugin = feature.plugin;
+        boolean hasScript = !plugin.script.trim().isEmpty()
+                || !feature.script.trim().isEmpty();
+        if (!hasScript) {
+            return;
+        }
+        ensurePluginScriptEngine();
+        if (!plugin.script.trim().isEmpty() && !plugin.scriptQueued) {
+            plugin.scriptQueued = true;
+            runPluginScript(feature, "load", plugin.script);
+        }
+        if (!feature.script.trim().isEmpty()) {
+            runPluginScript(feature, event, feature.script);
+        }
+        if (!plugin.script.trim().isEmpty()) {
+            runPluginGlobalHandler(feature, event);
+        }
+    }
+
+    private String pluginFeatureJson(PluginFeatureDef feature, String event) {
+        try {
+            JSONObject object = new JSONObject();
+            object.put("id", feature.id);
+            object.put("name", feature.name);
+            object.put("plugin", feature.plugin.name);
+            object.put("pluginId", feature.plugin.id);
+            object.put("toggle", feature.toggle);
+            object.put("active", feature.active);
+            object.put("event", event);
+            return object.toString();
+        } catch (Throwable error) {
+            return "{}";
+        }
+    }
+
+    private void runPluginScript(PluginFeatureDef feature, String event, String code) {
+        if (feature == null || code == null || code.trim().isEmpty()) {
+            return;
+        }
+        ensurePluginScriptEngine();
+        activeScriptFeature = feature;
+        boolean active = feature.active;
+        String featureJson = pluginFeatureJson(feature, event);
+        String wrapper = "(function(){try{var feature=" + featureJson
+                + ";var active=" + (active ? "true" : "false")
+                + ";var event=" + JSONObject.quote(event)
+                + ";(function(ks,feature,active,event){\n" + code
+                + "\n})(window.ks||{},feature,active,event);"
+                + "}catch(e){try{window.ks.toast('Plugin error: '"
+                + "+(e&&e.message?e.message:e));}catch(_){}}})();";
+        evaluatePluginJs(wrapper);
+    }
+
+    private void runPluginGlobalHandler(PluginFeatureDef feature, String event) {
+        ensurePluginScriptEngine();
+        activeScriptFeature = feature;
+        String featureJson = pluginFeatureJson(feature, event);
+        String call = "(function(){try{if(typeof window.onFeature==='function'){"
+                + "window.onFeature(" + featureJson + ","
+                + (feature.active ? "true" : "false") + ","
+                + JSONObject.quote(event) + ");}}catch(e){"
+                + "try{window.ks.toast('Plugin error: '"
+                + "+(e&&e.message?e.message:e));}catch(_){}}})();";
+        evaluatePluginJs(call);
+    }
+
+    @SuppressWarnings("SetJavaScriptEnabled")
+    private void ensurePluginScriptEngine() {
+        if (pluginWebView != null) {
+            return;
+        }
+        WebView view = new WebView(this);
+        view.getSettings().setJavaScriptEnabled(true);
+        view.getSettings().setDomStorageEnabled(true);
+        view.getSettings().setAllowFileAccess(false);
+        view.getSettings().setAllowContentAccess(false);
+        view.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        view.setAlpha(0f);
+        view.setClickable(false);
+        view.setFocusable(false);
+        view.addJavascriptInterface(new PluginJsBridge(), "ks");
+        view.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView webView, String url) {
+                pluginWebViewReady = true;
+                flushPendingPluginScripts();
+            }
+        });
+        pluginWebView = view;
+        try {
+            addContentView(view, new ViewGroup.LayoutParams(1, 1));
+        } catch (Throwable error) {
+            Log.w(TAG, "Unable to attach plugin script engine", error);
+        }
+        view.loadDataWithBaseURL(
+                "https://ksmcl.local/",
+                "<!doctype html><html><head><meta charset=\"utf-8\"></head>"
+                        + "<body></body></html>",
+                "text/html", "utf-8", null);
+        pluginHandler.postDelayed(() -> {
+            if (!pluginWebViewReady && pluginWebView != null) {
+                pluginWebViewReady = true;
+                flushPendingPluginScripts();
+            }
+        }, 2500L);
+    }
+
+    private void evaluatePluginJs(String code) {
+        if (code == null || code.isEmpty()) {
+            return;
+        }
+        if (!pluginWebViewReady || pluginWebView == null) {
+            pendingPluginScripts.add(code);
+            return;
+        }
+        try {
+            pluginWebView.evaluateJavascript(code, null);
+        } catch (Throwable error) {
+            Log.w(TAG, "Plugin script failed", error);
+        }
+    }
+
+    private void flushPendingPluginScripts() {
+        if (pluginWebView == null) {
+            return;
+        }
+        while (!pendingPluginScripts.isEmpty()) {
+            String code = pendingPluginScripts.poll();
+            try {
+                pluginWebView.evaluateJavascript(code, null);
+            } catch (Throwable error) {
+                Log.w(TAG, "Plugin script failed", error);
+            }
+        }
+    }
+
+    private void runPluginShell(PluginFeatureDef feature, JSONObject action, String command) {
+        if (command == null || command.trim().isEmpty()) {
+            return;
+        }
+        final boolean toastOutput = action.optBoolean("toast", false)
+                || action.optBoolean("show", false);
+        final boolean silent = action.optBoolean("silent", false);
+        new Thread(() -> {
+            String output = runShellCommand(command);
+            if (!silent) {
+                if (toastOutput || output.trim().isEmpty()) {
+                    final String message = output.trim().isEmpty()
+                            ? "Command finished" : limitText(output.trim(), 300);
+                    runOnUiThread(() -> showToast(message));
+                }
+            }
+        }, "ks-plugin-shell").start();
+    }
+
+    private static String runShellCommand(String command) {
+        Process process = null;
+        try {
+            process = new ProcessBuilder("/system/bin/sh", "-c", command)
+                    .redirectErrorStream(true)
+                    .start();
+            final Process running = process;
+            final StringBuilder output = new StringBuilder();
+            Thread reader = new Thread(() -> {
+                try (BufferedReader input = new BufferedReader(
+                        new InputStreamReader(running.getInputStream(),
+                                StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = input.readLine()) != null) {
+                        if (output.length() < 131072) {
+                            output.append(line).append('\n');
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            }, "ks-plugin-shell-reader");
+            reader.setDaemon(true);
+            reader.start();
+            boolean finished = process.waitFor(8, TimeUnit.SECONDS);
+            if (!finished) {
+                process.destroyForcibly();
+            }
+            reader.join(1000L);
+            return output.toString();
+        } catch (Throwable error) {
+            return "ERROR: " + safeMessage(error);
+        } finally {
+            if (process != null) {
+                try {
+                    process.destroy();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
+    private void runPluginHttpAction(PluginFeatureDef feature, JSONObject action) {
+        final String url = actionText(action, "url", "uri", "value");
+        if (url.isEmpty()) {
+            return;
+        }
+        final String method = actionText(action, "method");
+        final String headers = action.has("headers") && action.opt("headers") instanceof JSONObject
+                ? action.optJSONObject("headers").toString() : "";
+        final String body = actionText(action, "body", "data", "text");
+        final boolean toastResponse = action.optBoolean("toast", false);
+        final boolean silent = action.optBoolean("silent", false);
+        new Thread(() -> {
+            String response = httpRequest(url, method, headers, body);
+            if (!silent && toastResponse) {
+                runOnUiThread(() -> showToast(limitText(response.trim(), 300)));
+            }
+        }, "ks-plugin-http").start();
+    }
+
+    private static String httpRequest(String urlString, String method,
+            String headersJson, String body) {
+        if (urlString == null || urlString.trim().isEmpty()) {
+            return "ERROR: missing URL";
+        }
+        HttpURLConnection connection = null;
+        try {
+            URL url = new URL(urlString.trim());
+            String scheme = url.getProtocol().toLowerCase(Locale.ROOT);
+            if (!scheme.equals("http") && !scheme.equals("https")) {
+                return "ERROR: only http and https URLs are allowed";
+            }
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setConnectTimeout(10000);
+            connection.setReadTimeout(15000);
+            String verb = method == null || method.trim().isEmpty()
+                    ? "GET" : method.trim().toUpperCase(Locale.ROOT);
+            connection.setRequestMethod(verb);
+            connection.setRequestProperty("User-Agent", "KS-MCL-Plugin/1.0");
+            if (headersJson != null && !headersJson.trim().isEmpty()) {
+                try {
+                    JSONObject headers = new JSONObject(headersJson);
+                    Iterator<String> keys = headers.keys();
+                    while (keys.hasNext()) {
+                        String key = keys.next();
+                        Object value = headers.opt(key);
+                        if (value != null && value != JSONObject.NULL) {
+                            connection.setRequestProperty(key, String.valueOf(value));
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            if (body != null && !body.isEmpty()
+                    && !verb.equals("GET") && !verb.equals("HEAD")) {
+                connection.setDoOutput(true);
+                try (FileOutputStream out = new FileOutputStream(
+                        connection.getOutputStream())) {
+                    out.write(body.getBytes(StandardCharsets.UTF_8));
+                }
+            }
+            int status = connection.getResponseCode();
+            InputStream stream = status >= 400
+                    ? connection.getErrorStream() : connection.getInputStream();
+            if (stream == null) {
+                return "";
+            }
+            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+            byte[] chunk = new byte[8192];
+            int read;
+            while ((read = stream.read(chunk)) != -1) {
+                if (buffer.size() < 524288) {
+                    buffer.write(chunk, 0, read);
+                }
+            }
+            stream.close();
+            return new String(buffer.toByteArray(), StandardCharsets.UTF_8);
+        } catch (Throwable error) {
+            return "ERROR: " + safeMessage(error);
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
+    }
+
+    private File pluginDataFile(String pluginId, String relativePath) throws IOException {
+        String safePlugin = pluginId == null ? "" : pluginId.replaceAll("[^a-zA-Z0-9._-]", "_");
+        if (safePlugin.isEmpty() || safePlugin.startsWith(".")) {
+            safePlugin = "plugin";
+        }
+        File root = new File(new File(getFilesDir(), "ksmcl"), "plugins_data/" + safePlugin);
+        if (!root.exists() && !root.mkdirs()) {
+            throw new IOException("Could not create plugin data folder");
+        }
+        String relative = relativePath == null ? "" : relativePath.trim();
+        if (relative.isEmpty()) {
+            throw new IOException("Missing file path");
+        }
+        File target = new File(root, relative);
+        String rootPath = root.getCanonicalPath();
+        String targetPath = target.getCanonicalPath();
+        if (!targetPath.equals(rootPath)
+                && !targetPath.startsWith(rootPath + File.separator)) {
+            throw new IOException("Invalid file path");
+        }
+        if (targetPath.equals(rootPath)) {
+            throw new IOException("Invalid file path");
+        }
+        return target;
+    }
+
+    private void writePluginFileAction(PluginFeatureDef feature, JSONObject action) {
+        try {
+            File file = pluginDataFile(feature.plugin.id,
+                    actionText(action, "path", "file", "name"));
+            File parent = file.getParentFile();
+            if (parent != null && !parent.exists()) {
+                parent.mkdirs();
+            }
+            String content = actionText(action, "content", "text", "data", "value");
+            try (FileOutputStream out = new FileOutputStream(
+                    file, action.optBoolean("append", false))) {
+                out.write(content.getBytes(StandardCharsets.UTF_8));
+            }
+            if (action.optBoolean("toast", false)) {
+                showToast("File saved");
+            }
+        } catch (Throwable error) {
+            showToast("Plugin file error: " + safeMessage(error));
+        }
+    }
+
+    private void readPluginFileAction(PluginFeatureDef feature, JSONObject action) {
+        String value = readPluginFileText(feature.plugin.id,
+                actionText(action, "path", "file", "name"));
+        if (action.optBoolean("silent", false)) {
+            return;
+        }
+        showToast(limitText(value, 300));
+    }
+
+    private String readPluginFileText(String pluginId, String path) {
+        try {
+            File file = pluginDataFile(pluginId, path);
+            if (!file.isFile()) {
+                return "";
+            }
+            return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+        } catch (Throwable error) {
+            return "ERROR: " + safeMessage(error);
+        }
+    }
+
+    private android.content.SharedPreferences pluginPreferences(String pluginId) {
+        String safePlugin = pluginId == null ? "" : pluginId.replaceAll("[^a-zA-Z0-9._-]", "_");
+        if (safePlugin.isEmpty()) {
+            safePlugin = "plugin";
+        }
+        return getSharedPreferences("ksmcl_plugin_" + safePlugin, MODE_PRIVATE);
+    }
+
+    private void storageSet(String pluginId, String key, String value) {
+        if (key == null || key.isEmpty()) {
+            return;
+        }
+        pluginPreferences(pluginId).edit().putString(key, value == null ? "" : value).apply();
+    }
+
+    private String storageGet(String pluginId, String key) {
+        if (key == null || key.isEmpty()) {
+            return "";
+        }
+        return pluginPreferences(pluginId).getString(key, "");
+    }
+
+    private static String limitText(String text, int max) {
+        if (text == null) {
+            return "";
+        }
+        String trimmed = text.trim();
+        return trimmed.length() <= max ? trimmed : trimmed.substring(0, max) + "...";
+    }
+
+    private final class PluginJsBridge {
+        private PluginFeatureDef currentFeature() {
+            return activeScriptFeature;
+        }
+
+        @JavascriptInterface
+        public void toast(final String text) {
+            runOnUiThread(() -> showToast(text));
+        }
+
+        @JavascriptInterface
+        public void message(final String text) {
+            toast(text);
+        }
+
+        @JavascriptInterface
+        public void fullbright(final boolean enabled) {
+            runOnUiThread(() -> setFullbrightState(enabled, false));
+        }
+
+        @JavascriptInterface
+        public void toggleFullbright() {
+            runOnUiThread(() -> setFullbrightState(!fullbrightEnabled, false));
+        }
+
+        @JavascriptInterface
+        public void closeMenu() {
+            runOnUiThread(() -> setModeMenuOpen(false));
+        }
+
+        @JavascriptInterface
+        public void openMenu() {
+            runOnUiThread(() -> setModeMenuOpen(true));
+        }
+
+        @JavascriptInterface
+        public void openUrl(final String url) {
+            runOnUiThread(() -> openPluginUrl(url));
+        }
+
+        @JavascriptInterface
+        public void openApp(final String packageName) {
+            runOnUiThread(() -> openPluginApp(packageName));
+        }
+
+        @JavascriptInterface
+        public void copy(final String text) {
+            runOnUiThread(() -> copyPluginText(text));
+        }
+
+        @JavascriptInterface
+        public void share(final String text) {
+            runOnUiThread(() -> sharePluginText(text));
+        }
+
+        @JavascriptInterface
+        public void vibrate(final int milliseconds) {
+            runOnUiThread(() -> vibratePlugin(milliseconds));
+        }
+
+        @JavascriptInterface
+        public void setLabel(final String text) {
+            final PluginFeatureDef feature = currentFeature();
+            if (feature == null) {
+                return;
+            }
+            runOnUiThread(() -> updateFeatureLabel(feature, text));
+        }
+
+        @JavascriptInterface
+        public void setToggle(final boolean active) {
+            final PluginFeatureDef feature = currentFeature();
+            if (feature == null) {
+                return;
+            }
+            runOnUiThread(() -> {
+                feature.active = active;
+                applyPluginFeatureVisual(feature);
+            });
+        }
+
+        @JavascriptInterface
+        public void runAction(final String json) {
+            final PluginFeatureDef feature = currentFeature();
+            if (json == null || json.trim().isEmpty()) {
+                return;
+            }
+            runOnUiThread(() -> {
+                JSONObject action = parseJsonAction(json);
+                if (action != null) {
+                    performPluginAction(feature, action);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void runActions(final String json) {
+            final PluginFeatureDef feature = currentFeature();
+            if (json == null || json.trim().isEmpty()) {
+                return;
+            }
+            runOnUiThread(() -> {
+                JSONArray actions = parseJsonActions(json);
+                if (actions != null) {
+                    executePluginActions(feature, actions);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void eval(final String code) {
+            final PluginFeatureDef feature = currentFeature();
+            if (feature == null || code == null) {
+                return;
+            }
+            runOnUiThread(() -> runPluginScript(feature, "eval", code));
+        }
+
+        @JavascriptInterface
+        public String exec(final String command) {
+            return runShellCommand(command);
+        }
+
+        @JavascriptInterface
+        public String shell(final String command) {
+            return exec(command);
+        }
+
+        @JavascriptInterface
+        public String http(final String url, final String method,
+                final String headersJson, final String body) {
+            return httpRequest(url, method, headersJson, body);
+        }
+
+        @JavascriptInterface
+        public String storageGet(final String key) {
+            PluginFeatureDef feature = currentFeature();
+            return feature == null ? "" : GameHostActivity.this.storageGet(
+                    feature.plugin.id, key);
+        }
+
+        @JavascriptInterface
+        public void storageSet(final String key, final String value) {
+            PluginFeatureDef feature = currentFeature();
+            if (feature != null) {
+                GameHostActivity.this.storageSet(feature.plugin.id, key, value);
+            }
+        }
+
+        @JavascriptInterface
+        public String readFile(final String path) {
+            PluginFeatureDef feature = currentFeature();
+            return feature == null ? "" : readPluginFileText(feature.plugin.id, path);
+        }
+
+        @JavascriptInterface
+        public boolean writeFile(final String path, final String content) {
+            PluginFeatureDef feature = currentFeature();
+            if (feature == null) {
+                return false;
+            }
+            try {
+                File file = pluginDataFile(feature.plugin.id, path);
+                File parent = file.getParentFile();
+                if (parent != null && !parent.exists()) {
+                    parent.mkdirs();
+                }
+                try (FileOutputStream out = new FileOutputStream(file, false)) {
+                    out.write((content == null ? "" : content)
+                            .getBytes(StandardCharsets.UTF_8));
+                }
+                return true;
+            } catch (Throwable error) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public String getPluginId() {
+            PluginFeatureDef feature = currentFeature();
+            return feature == null ? "" : feature.plugin.id;
+        }
+
+        @JavascriptInterface
+        public String getFeatureId() {
+            PluginFeatureDef feature = currentFeature();
+            return feature == null ? "" : feature.id;
+        }
+
+        @JavascriptInterface
+        public void log(final String message) {
+            Log.i("KsPluginJS", message == null ? "" : message);
+        }
+    }
+
+    private JSONObject parseJsonAction(String json) {
+        try {
+            String text = json.trim();
+            if (text.startsWith("{")) {
+                return new JSONObject(text);
+            }
+            return normalizePluginAction(text);
+        } catch (Throwable error) {
+            return null;
+        }
+    }
+
+    private JSONArray parseJsonActions(String json) {
+        try {
+            String text = json.trim();
+            if (text.startsWith("[")) {
+                return new JSONArray(text);
+            }
+            JSONObject action = parseJsonAction(text);
+            if (action == null) {
+                return null;
+            }
+            JSONArray actions = new JSONArray();
+            actions.put(action);
+            return actions;
+        } catch (Throwable error) {
+            return null;
+        }
+    }
+
     private LinearLayout menuFullbrightToggle() {
         int accent = overlayAccent | 0xFF000000;
         LinearLayout row = new LinearLayout(this);
@@ -439,16 +1691,16 @@ public class GameHostActivity extends MainActivity {
         rightSidebar.setClickable(true);
         rightSidebar.setVisibility(View.GONE);
 
-        ArrayList<String> leftFeatures = new ArrayList<>();
-        ArrayList<String> rightFeatures = new ArrayList<>(Arrays.asList(
-                "Fullbright"));
-        for (int i = 0; i < pluginFeatures.size(); i++) {
-            if ((i & 1) == 0) {
-                leftFeatures.add(pluginFeatures.get(i));
-            } else {
-                rightFeatures.add(pluginFeatures.get(i));
-            }
-        }
+        ArrayList<String> leftBuiltins = new ArrayList<>(Arrays.asList(
+                "Fullbright",
+                "Fly Mode",
+                "Speed",
+                "No Fall"));
+        ArrayList<String> rightBuiltins = new ArrayList<>(Arrays.asList(
+                "X-Ray",
+                "ESP / Tracers",
+                "Auto Clicker",
+                "Reach"));
 
         LinearLayout leftList = new LinearLayout(this);
         leftList.setOrientation(LinearLayout.VERTICAL);
@@ -474,29 +1726,51 @@ public class GameHostActivity extends MainActivity {
         rightSidebar.addView(rightScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        for (int i = 0; i < leftFeatures.size(); i++) {
-            TextView feature = menuFeatureButton(leftFeatures.get(i));
-            LinearLayout.LayoutParams featureParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
-            if (i > 0) {
-                featureParams.topMargin = dp(9);
-            }
-            leftList.addView(feature, featureParams);
-        }
-        for (int i = 0; i < rightFeatures.size(); i++) {
-            LinearLayout.LayoutParams featureParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
-            if (i > 0) {
-                featureParams.topMargin = dp(9);
-            }
+        for (int i = 0; i < leftBuiltins.size(); i++) {
+            View featureView;
             if (i == 0) {
                 fullbrightButton = menuFullbrightToggle();
                 fullbrightButton.setOnClickListener(v -> toggleFullbright());
-                rightList.addView(fullbrightButton, featureParams);
-                continue;
+                featureView = fullbrightButton;
+            } else {
+                featureView = menuFeatureButton(leftBuiltins.get(i));
             }
-            TextView feature = menuFeatureButton(rightFeatures.get(i));
+            LinearLayout.LayoutParams featureParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+            if (i > 0) {
+                featureParams.topMargin = dp(9);
+            }
+            leftList.addView(featureView, featureParams);
+        }
+        for (int i = 0; i < rightBuiltins.size(); i++) {
+            TextView feature = menuFeatureButton(rightBuiltins.get(i));
+            LinearLayout.LayoutParams featureParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+            if (i > 0) {
+                featureParams.topMargin = dp(9);
+            }
             rightList.addView(feature, featureParams);
+        }
+        int autoPluginIndex = 0;
+        for (PluginFeatureDef feature : pluginFeatures) {
+            boolean useLeft;
+            if (feature.side.equals("left")) {
+                useLeft = true;
+            } else if (feature.side.equals("right")) {
+                useLeft = false;
+            } else {
+                useLeft = (autoPluginIndex & 1) == 0;
+            }
+            autoPluginIndex++;
+            View featureView = buildPluginFeatureView(feature);
+            LinearLayout.LayoutParams featureParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+            featureParams.topMargin = dp(9);
+            if (useLeft) {
+                leftList.addView(featureView, featureParams);
+            } else {
+                rightList.addView(featureView, featureParams);
+            }
         }
 
         FrameLayout.LayoutParams leftParams = new FrameLayout.LayoutParams(
@@ -612,7 +1886,10 @@ public class GameHostActivity extends MainActivity {
     }
 
     private void toggleFullbright() {
-        boolean next = !fullbrightEnabled;
+        setFullbrightState(!fullbrightEnabled, true);
+    }
+
+    private boolean setFullbrightState(boolean next, boolean announce) {
         int hooks;
         try {
             hooks = nativeSetFullbright(next);
@@ -623,16 +1900,15 @@ public class GameHostActivity extends MainActivity {
         if (next && hooks <= 0) {
             fullbrightEnabled = false;
             updateFullbrightButton();
-            Toast.makeText(this,
-                    "Fullbright is not supported for this version",
-                    Toast.LENGTH_SHORT).show();
-            return;
+            showToast("Fullbright is not supported for this version");
+            return false;
         }
         fullbrightEnabled = next && hooks > 0;
         updateFullbrightButton();
-        Toast.makeText(this,
-                fullbrightEnabled ? "Fullbright enabled" : "Fullbright disabled",
-                Toast.LENGTH_SHORT).show();
+        if (announce) {
+            showToast(fullbrightEnabled ? "Fullbright enabled" : "Fullbright disabled");
+        }
+        return true;
     }
 
     private void setModeMenuOpen(boolean open) {
