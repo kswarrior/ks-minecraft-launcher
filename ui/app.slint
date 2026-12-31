@@ -42,6 +42,8 @@ component MinecraftPlayer inherits Rectangle {
     in property <float> scale: 1.0;
     in property <int> skin: 0;
     in property <int> frame: 0;
+    in property <bool> custom-available: false;
+    in property <image> custom-sheet;
     in property <color> accent-color: #006400;
     property <length> u: 1px * root.scale;
     property <float> yaw-position: 0;
@@ -60,8 +62,6 @@ component MinecraftPlayer inherits Rectangle {
         height: root.u * 170;
         border-radius: root.u * 85;
         background: #ffffff0a;
-        border-width: 1px;
-        border-color: root.accent-color;
     }
 
     // Ground shadow
@@ -87,12 +87,24 @@ component MinecraftPlayer inherits Rectangle {
         source-clip-height: 184;
         image-fit: contain;
     }
-    if root.skin != 0 : Image {
+    if root.skin == 1 : Image {
         x: (parent.width - self.width) / 2;
         y: root.u * 12;
         width: 138px * root.scale;
         height: (138px * 184 / 120) * root.scale;
         source: @image-url("player_alex_sheet.png");
+        source-clip-x: root.yaw-col * 120;
+        source-clip-y: root.frame * 184;
+        source-clip-width: 120;
+        source-clip-height: 184;
+        image-fit: contain;
+    }
+    if root.skin == 2 && root.custom-available : Image {
+        x: (parent.width - self.width) / 2;
+        y: root.u * 12;
+        width: 138px * root.scale;
+        height: (138px * 184 / 120) * root.scale;
+        source: root.custom-sheet;
         source-clip-x: root.yaw-col * 120;
         source-clip-y: root.frame * 184;
         source-clip-width: 120;
@@ -113,6 +125,46 @@ component MinecraftPlayer inherits Rectangle {
         double-clicked => {
             root.yaw-position = 0;
         }
+    }
+}
+
+component SkinCard inherits Rectangle {
+    in property <image> preview;
+    in property <bool> selected: false;
+    in property <color> accent-color: white;
+    in property <string> label;
+    callback clicked();
+
+    border-radius: 6px;
+    background: card-ta.pressed ? #ffffff26 : (card-ta.has-hover ? #ffffff18 : #ffffff0d);
+    border-width: 1px;
+    border-color: root.selected ? root.accent-color : #ffffff26;
+
+    VerticalLayout {
+        padding: 6px;
+        spacing: 4px;
+        Image {
+            horizontal-stretch: 1;
+            vertical-stretch: 1;
+            source: root.preview;
+            source-clip-x: 0;
+            source-clip-y: 0;
+            source-clip-width: 120;
+            source-clip-height: 184;
+            image-fit: contain;
+        }
+        Text {
+            text: root.label;
+            color: root.selected ? root.accent-color : white;
+            font-size: 12px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            height: 16px;
+        }
+    }
+    card-ta := TouchArea {
+        clicked => { root.clicked(); }
     }
 }
 
@@ -276,6 +328,10 @@ export component AppWindow inherits Window {
     in-out property <[AccountItem]> accounts: [];
     in-out property <bool> accounts-open: false;
     in-out property <bool> emote-menu-open: false;
+    in-out property <bool> skin-menu-open: false;
+    in-out property <bool> custom-skin-available: false;
+    in-out property <image> custom-skin-sheet;
+    in-out property <string> skin-status: "";
     in-out property <bool> add-menu-open: false;
     in-out property <int> settings-tab: 0;
     in-out property <int> player-skin: 0;
@@ -300,10 +356,15 @@ export component AppWindow inherits Window {
     callback account-selected(int);
     callback add-account-requested();
     callback emote-selected(int);
+    callback import-skin-requested();
 
     changed theme-color => { root.save-theme-settings(); }
-    changed screen => { root.emote-menu-open = false; }
+    changed screen => {
+        root.emote-menu-open = false;
+        root.skin-menu-open = false;
+    }
     changed theme-index => { root.save-theme-settings(); }
+    changed player-skin => { root.save-theme-settings(); }
 
     background: black;
 
@@ -469,6 +530,8 @@ export component AppWindow inherits Window {
                             scale: root.height < 420px ? 0.55 : (root.height < 560px ? 0.72 : (root.width < 640px ? 0.82 : 0.95));
                             skin: root.player-skin;
                             frame: root.player-emote-frame >= 0 ? root.player-emote-frame : root.player-frame;
+                            custom-available: root.custom-skin-available;
+                            custom-sheet: root.custom-skin-sheet;
                             accent-color: root.theme-color;
                         }
                     }
@@ -493,7 +556,8 @@ export component AppWindow inherits Window {
                             }
                             skin-btn-ta := TouchArea {
                                 clicked => {
-                                    root.player-skin = root.player-skin == 0 ? 1 : 0;
+                                    root.skin-status = "";
+                                    root.skin-menu-open = !root.skin-menu-open;
                                 }
                             }
                         }
@@ -1628,6 +1692,169 @@ export component AppWindow inherits Window {
                         clicked => {
                             root.emote-menu-open = false;
                             root.emote-selected(2);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Centered Skin picker overlay
+    if root.skin-menu-open : Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        background: #00000099;
+
+        skin-backdrop-ta := TouchArea {
+            clicked => { root.skin-menu-open = false; }
+        }
+
+        Rectangle {
+            property <length> box-size: min(min(root.width, root.height) * 0.78, 350px);
+            width: self.box-size;
+            height: self.box-size;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: #121212e6;
+            backdrop-blur: root.card-blur * 1px;
+            border-width: 1px;
+            border-color: root.theme-color;
+            border-radius: 10px;
+            clip: true;
+
+            TouchArea { }
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+                HorizontalLayout {
+                    height: 30px;
+                    spacing: 8px;
+                    Rectangle {
+                        width: 3px;
+                        height: 18px;
+                        border-radius: 2px;
+                        background: root.theme-color;
+                    }
+                    Text {
+                        text: "Skins";
+                        color: white;
+                        font-size: 20px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        horizontal-alignment: left;
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        background: transparent;
+                    }
+                    Rectangle {
+                        width: 30px;
+                        height: 30px;
+                        border-radius: 15px;
+                        background: close-skin-ta.pressed ? #ffffff26 : #ffffff12;
+                        border-width: 1px;
+                        border-color: #ffffff33;
+                        Text {
+                            text: "x";
+                            color: white;
+                            font-size: 16px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        close-skin-ta := TouchArea {
+                            clicked => { root.skin-menu-open = false; }
+                        }
+                    }
+                }
+                if root.skin-status != "" : Text {
+                    text: root.skin-status;
+                    color: #ff8a80;
+                    font-size: 12px;
+                    horizontal-alignment: left;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    horizontal-stretch: 1;
+                    vertical-stretch: 1;
+                    SkinCard {
+                        horizontal-stretch: 1;
+                        vertical-stretch: 1;
+                        preview: @image-url("player_steve_sheet.png");
+                        label: "Steve";
+                        selected: root.player-skin == 0;
+                        accent-color: root.theme-color;
+                        clicked => {
+                            root.player-skin = 0;
+                            root.skin-menu-open = false;
+                        }
+                    }
+                    SkinCard {
+                        horizontal-stretch: 1;
+                        vertical-stretch: 1;
+                        preview: @image-url("player_alex_sheet.png");
+                        label: "Alex";
+                        selected: root.player-skin == 1;
+                        accent-color: root.theme-color;
+                        clicked => {
+                            root.player-skin = 1;
+                            root.skin-menu-open = false;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    horizontal-stretch: 1;
+                    height: root.custom-skin-available ? 96px : 58px;
+                    if root.custom-skin-available : SkinCard {
+                        horizontal-stretch: 1;
+                        vertical-stretch: 1;
+                        preview: root.custom-skin-sheet;
+                        label: "Custom";
+                        selected: root.player-skin == 2;
+                        accent-color: root.theme-color;
+                        clicked => {
+                            root.player-skin = 2;
+                            root.skin-menu-open = false;
+                        }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        vertical-stretch: 1;
+                        border-radius: 6px;
+                        background: import-skin-ta.pressed ? #ffffff26 : (import-skin-ta.has-hover ? #ffffff18 : #ffffff0d);
+                        border-width: 1px;
+                        border-color: import-skin-ta.has-hover ? root.theme-color : #ffffff33;
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 1px;
+                            Text {
+                                text: "+";
+                                color: white;
+                                font-size: root.custom-skin-available ? 24px : 26px;
+                                font-weight: 400;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: "Import Skin";
+                                color: #cccccc;
+                                font-size: 11px;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                        import-skin-ta := TouchArea {
+                            clicked => {
+                                root.skin-status = "";
+                                root.skin-menu-open = false;
+                                root.import-skin-requested();
+                            }
                         }
                     }
                 }
