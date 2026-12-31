@@ -130,7 +130,7 @@ component BlurSlider inherits Rectangle {
             }
         }
     }
-    pure function set-from-x(px: length) {
+    function set-from-x(px: length) {
         let ratio = clamp(px / max(1px, root.width), 0, 1);
         root.value = round(root.minimum + ratio * (root.maximum - root.minimum));
     }
