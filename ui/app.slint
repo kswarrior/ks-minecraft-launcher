@@ -508,7 +508,10 @@ export component AppWindow inherits Window {
     if root.screen == "home" : Rectangle {
         background: transparent;
         VerticalLayout {
-            padding: 24px;
+            padding-left: 24px;
+            padding-right: 24px;
+            padding-top: 24px;
+            padding-bottom: 12px;
             spacing: 12px;
             HorizontalLayout {
                 height: 44px;
@@ -594,9 +597,9 @@ export component AppWindow inherits Window {
                 VerticalLayout {
                     width: 100%;
                     height: 100%;
-                    padding-top: max(0px, (root.height - 170px - 270px * root.doll-scale - 40px) * 0.75);
+                    padding-bottom: 16px;
                     spacing: 6px;
-                    alignment: center;
+                    alignment: end;
                     HorizontalLayout {
                         width: 100%;
                         alignment: center;
