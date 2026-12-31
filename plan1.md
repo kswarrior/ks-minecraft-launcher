@@ -86,7 +86,7 @@ Completion notes:
 ---
 
 ## Part 4 — Plugin Packages, Validation & Import Upgrade
-**Status:** COMPLETE
+**Status:** PARTIAL — KS JSON plugins inside ZIP packages work; real LeviLauncher native `.levipack` / `.mcmod` mods (`.so` + `preload-native`) are detected and rejected with a clear message because there is no preloader/native mod loader yet.
 
 Tasks:
 - Keep direct `.json` plugin imports.
@@ -97,7 +97,9 @@ Tasks:
 
 Completion notes:
 - COMPLETE: Direct `.json` plugins remain supported.
-- COMPLETE: Added `.zip` / `.levipack` / `.mcmod` package extraction in `KsHost.extractPluginJsonFromPackage`: selects `plugin.json`, then `manifest.json`, then fallback JSON, caps package at 64 MB and extracted JSON at 256 KB, and rejects empty archives.
+- COMPLETE: Added `.zip` / `.levipack` / `.mcmod` container extraction in `KsHost.extractPluginJsonFromPackage`: selects `plugin.json`, then `manifest.json`, then fallback JSON, caps package at 64 MB and extracted JSON at 256 KB, and rejects empty archives.
+- COMPLETE: Added detection for LeviLauncher `type: "preload-native"` manifests (or `.so` entry without `features`); these are rejected with a clear message instead of being mis-parsed. Real `.levipack` native mods are not executable until a preloader-compatible native `.so` loader is implemented.
+- NOTE: Only KS MCL JSON plugins packaged inside `.zip`/`.levipack`/`.mcmod` containers are supported today. A true LeviLauncher `.levipack` contains `manifest.json` (`preload-native`), a native `lib*.so`, and `config/`; loading it requires the native preloader layer listed under Next Steps.
 - COMPLETE: Updated plugin picker message to mention JSON, `.zip`, `.levipack`, and `.mcmod` files.
 - COMPLETE: Improved Rust plugin validation for scripts/handlers/action code and added test coverage for handler preservation and oversized script rejection.
 - COMPLETE: Existing full raw JSON preservation through install/toggle/load remains intact.

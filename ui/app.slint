@@ -1647,6 +1647,134 @@ export component AppWindow inherits Window {
                                     color: #bbbbbb;
                                     font-size: 13px;
                                 }
+                                Text {
+                                    text: "Mode Menu Theme";
+                                    color: white;
+                                    font-size: 16px;
+                                    font-weight: 600;
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    ColorSwatch {
+                                        swatch-color: #006400;
+                                        selected: root.menu-theme-index == 0;
+                                        selected-color: root.menu-theme-color;
+                                        clicked => { root.menu-theme-index = 0; root.menu-theme-color = #006400; }
+                                    }
+                                    ColorSwatch {
+                                        swatch-color: #ff3b30;
+                                        selected: root.menu-theme-index == 1;
+                                        selected-color: root.menu-theme-color;
+                                        clicked => { root.menu-theme-index = 1; root.menu-theme-color = #ff3b30; }
+                                    }
+                                    ColorSwatch {
+                                        swatch-color: #ff9500;
+                                        selected: root.menu-theme-index == 2;
+                                        selected-color: root.menu-theme-color;
+                                        clicked => { root.menu-theme-index = 2; root.menu-theme-color = #ff9500; }
+                                    }
+                                    ColorSwatch {
+                                        swatch-color: #ffcc00;
+                                        selected: root.menu-theme-index == 3;
+                                        selected-color: root.menu-theme-color;
+                                        clicked => { root.menu-theme-index = 3; root.menu-theme-color = #ffcc00; }
+                                    }
+                                    ColorSwatch {
+                                        swatch-color: #34c759;
+                                        selected: root.menu-theme-index == 4;
+                                        selected-color: root.menu-theme-color;
+                                        clicked => { root.menu-theme-index = 4; root.menu-theme-color = #34c759; }
+                                    }
+                                    ColorSwatch {
+                                        swatch-color: #00c7be;
+                                        selected: root.menu-theme-index == 5;
+                                        selected-color: root.menu-theme-color;
+                                        clicked => { root.menu-theme-index = 5; root.menu-theme-color = #00c7be; }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    ColorSwatch {
+                                        swatch-color: #007aff;
+                                        selected: root.menu-theme-index == 6;
+                                        selected-color: root.menu-theme-color;
+                                        clicked => { root.menu-theme-index = 6; root.menu-theme-color = #007aff; }
+                                    }
+                                    ColorSwatch {
+                                        swatch-color: #5856d6;
+                                        selected: root.menu-theme-index == 7;
+                                        selected-color: root.menu-theme-color;
+                                        clicked => { root.menu-theme-index = 7; root.menu-theme-color = #5856d6; }
+                                    }
+                                    ColorSwatch {
+                                        swatch-color: #af52de;
+                                        selected: root.menu-theme-index == 8;
+                                        selected-color: root.menu-theme-color;
+                                        clicked => { root.menu-theme-index = 8; root.menu-theme-color = #af52de; }
+                                    }
+                                    ColorSwatch {
+                                        swatch-color: #ff2d55;
+                                        selected: root.menu-theme-index == 9;
+                                        selected-color: root.menu-theme-color;
+                                        clicked => { root.menu-theme-index = 9; root.menu-theme-color = #ff2d55; }
+                                    }
+                                    ColorSwatch {
+                                        swatch-color: #8e8e93;
+                                        selected: root.menu-theme-index == 10;
+                                        selected-color: root.menu-theme-color;
+                                        clicked => { root.menu-theme-index = 10; root.menu-theme-color = #8e8e93; }
+                                    }
+                                }
+                                Text {
+                                    text: "Custom Color";
+                                    color: #bbbbbb;
+                                    font-size: 13px;
+                                }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        height: 42px;
+                                        background: black;
+                                        border-width: 1px;
+                                        border-color: root.menu-theme-index == 100 ? root.menu-theme-color : #666666;
+                                        border-radius: root.button-radius * 1px;
+                                        TextInput {
+                                            x: 12px;
+                                            y: 0;
+                                            width: parent.width - 24px;
+                                            height: parent.height;
+                                            text <=> root.menu-custom-hex;
+                                            color: white;
+                                            font-size: 16px;
+                                            vertical-alignment: center;
+                                            horizontal-alignment: left;
+                                            single-line: true;
+                                            accepted => { root.apply-menu-custom-color(); }
+                                        }
+                                    }
+                                    FlatButton {
+                                        width: 110px;
+                                        height: 42px;
+                                        label: "Apply";
+                                        enabled: !root.busy;
+                                        accent-color: root.menu-theme-color;
+                                        radius: root.button-radius * 1px;
+                                        blur: root.button-bar-blur * 1px;
+                                        clicked => { root.apply-menu-custom-color(); }
+                                    }
+                                }
+                                Rectangle {
+                                    width: 100%;
+                                    height: 1px;
+                                    background: #ffffff22;
+                                }
+                                Text {
+                                    text: "Overlay";
+                                    color: white;
+                                    font-size: 16px;
+                                    font-weight: 600;
+                                }
                                 BlurSlider {
                                     label: "Menu Blur";
                                     value <=> root.menu-blur;
