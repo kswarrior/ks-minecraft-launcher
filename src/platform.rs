@@ -167,6 +167,114 @@ pub fn host_is_installed() -> Result<bool, String> {
     }
 }
 
+pub fn host_list_accounts_json() -> Result<String, String> {
+    let vm = vm()?;
+    let (mut guard, activity) = activity_and_env(vm)?;
+    let env: &mut JNIEnv = &mut guard;
+    let host_class = host_class()?;
+    let res = env.call_static_method(
+        host_class,
+        "listAccountsJson",
+        "(Landroid/content/Context;)Ljava/lang/String;",
+        &[JValue::Object(activity.as_obj())],
+    );
+    if res.is_err() || env.exception_check().unwrap_or(false) {
+        return Err(java_exception_text(env));
+    }
+    match res.map_err(|e| format!("listAccountsJson failed: {e}"))? {
+        JValueOwned::Object(o) if !o.is_null() => {
+            let s = JString::from(o);
+            Ok(env
+                .get_string(&s)
+                .map(|v| v.to_string_lossy().into_owned())
+                .unwrap_or_else(|_| "[]".to_string()))
+        }
+        _ => Ok("[]".to_string()),
+    }
+}
+
+pub fn host_select_account(account_id: &str) -> Result<(), String> {
+    let vm = vm()?;
+    let (mut guard, activity) = activity_and_env(vm)?;
+    let env: &mut JNIEnv = &mut guard;
+    let host_class = host_class()?;
+    let id = env
+        .new_string(account_id)
+        .map_err(|e| format!("new_string failed: {e}"))?;
+    let res = env.call_static_method(
+        host_class,
+        "selectAccount",
+        "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;",
+        &[JValue::Object(activity.as_obj()), JValue::Object(&id)],
+    );
+    if res.is_err() || env.exception_check().unwrap_or(false) {
+        return Err(java_exception_text(env));
+    }
+    match res.map_err(|e| format!("selectAccount failed: {e}"))? {
+        JValueOwned::Object(o) if !o.is_null() => {
+            let s = JString::from(o);
+            let text = env
+                .get_string(&s)
+                .map(|v| v.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if text.is_empty() {
+                Ok(())
+            } else {
+                Err(text)
+            }
+        }
+        _ => Ok(()),
+    }
+}
+
+pub fn host_open_account_login() -> Result<(), String> {
+    let vm = vm()?;
+    let (mut guard, activity) = activity_and_env(vm)?;
+    let env: &mut JNIEnv = &mut guard;
+    let host_class = host_class()?;
+    let res = env.call_static_method(
+        host_class,
+        "openAccountLogin",
+        "(Landroid/content/Context;)V",
+        &[JValue::Object(activity.as_obj())],
+    );
+    if res.is_err() || env.exception_check().unwrap_or(false) {
+        return Err(java_exception_text(env));
+    }
+    Ok(())
+}
+
+pub fn host_prepare_account() -> Result<(), String> {
+    let vm = vm()?;
+    let (mut guard, activity) = activity_and_env(vm)?;
+    let env: &mut JNIEnv = &mut guard;
+    let host_class = host_class()?;
+    let res = env.call_static_method(
+        host_class,
+        "prepareAccountForLaunch",
+        "(Landroid/content/Context;)Ljava/lang/String;",
+        &[JValue::Object(activity.as_obj())],
+    );
+    if res.is_err() || env.exception_check().unwrap_or(false) {
+        return Err(java_exception_text(env));
+    }
+    match res.map_err(|e| format!("prepareAccountForLaunch failed: {e}"))? {
+        JValueOwned::Object(o) if !o.is_null() => {
+            let s = JString::from(o);
+            let text = env
+                .get_string(&s)
+                .map(|v| v.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if text.is_empty() {
+                Ok(())
+            } else {
+                Err(text)
+            }
+        }
+        _ => Ok(()),
+    }
+}
+
 pub fn host_start_game(
     version_id: &str,
     version_name: &str,

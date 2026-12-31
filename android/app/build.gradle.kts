@@ -110,6 +110,10 @@ dependencies {
     // classes from native code. Upstream LeviLauncher added this dependency
     // to fix Realms hanging/not connecting (commit e698ee5 / bcecd34).
     implementation("com.google.android.gms:play-services-games-v2:21.0.0")
+    implementation("com.google.code.gson:gson:2.15.0")
+    implementation("net.lenni0451.commons:httpclient:1.9.2")
+    implementation("net.lenni0451.commons:gson:1.9.2")
+    implementation("com.github.RaphiMC:MinecraftAuth:main-SNAPSHOT")
 }
 
 val cargoBuild = tasks.register<Exec>("cargoBuild") {

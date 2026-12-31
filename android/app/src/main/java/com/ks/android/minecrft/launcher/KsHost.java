@@ -9,6 +9,10 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.util.Log;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.levimc.launcher.core.auth.MsftAccountStore;
+import org.levimc.launcher.core.auth.MsftAuthManager;
 import org.levimc.launcher.util.NativeImageGuard;
 
 import java.io.BufferedInputStream;
@@ -102,6 +106,59 @@ public final class KsHost {
 
     public static void notifyResumed() {
         emit(4, "");
+    }
+
+    public static String listAccountsJson(Context context) {
+        JSONArray array = new JSONArray();
+        try {
+            for (MsftAccountStore.MsftAccount account
+                    : MsftAccountStore.list(context.getApplicationContext())) {
+                JSONObject item = new JSONObject();
+                item.put("id", account.id == null ? "" : account.id);
+                String name = account.minecraftUsername;
+                if (name == null || name.trim().isEmpty()) {
+                    name = account.xboxGamertag;
+                }
+                if (name == null || name.trim().isEmpty()) {
+                    name = "Account";
+                }
+                item.put("name", name);
+                item.put("active", account.active);
+                array.put(item);
+            }
+        } catch (Throwable error) {
+            Log.w(TAG, "Unable to read saved accounts", error);
+        }
+        return array.toString();
+    }
+
+    public static String selectAccount(Context context, String id) {
+        try {
+            MsftAuthManager.ensureLauncherManagedLoginEnabled(context.getApplicationContext());
+            MsftAccountStore.selectSavedAccount(context.getApplicationContext(), id);
+            return "";
+        } catch (Throwable error) {
+            Log.e(TAG, "Unable to select account", error);
+            return MsftAuthManager.describeError(error);
+        }
+    }
+
+    public static void openAccountLogin(Context context) {
+        Intent intent = new Intent(context, AccountLoginActivity.class);
+        if (!(context instanceof Activity)) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
+        context.startActivity(intent);
+    }
+
+    public static String prepareAccountForLaunch(Context context) {
+        try {
+            MsftAuthManager.prepareAccountForLaunch(context.getApplicationContext());
+            return "";
+        } catch (Throwable error) {
+            Log.e(TAG, "Unable to prepare Microsoft account for launch", error);
+            return MsftAuthManager.describeError(error);
+        }
     }
 
     /**
