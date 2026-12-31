@@ -83,90 +83,91 @@ export component AppWindow inherits Window {
         background: transparent;
         VerticalLayout {
             padding: 24px;
-            spacing: 16px;
-            HorizontalLayout {
+            spacing: 12px;
+            Text {
+                text: "KS MCL";
+                color: white;
+                font-size: 30px;
+                font-weight: 700;
+                horizontal-alignment: left;
+                vertical-alignment: center;
                 height: 44px;
-                spacing: 16px;
-                Text {
-                    text: "KS MCL";
-                    color: white;
-                    font-size: 30px;
-                    font-weight: 700;
-                    vertical-alignment: center;
-                    horizontal-alignment: left;
-                    width: 200px;
-                }
-                Text {
-                    text: root.message;
-                    color: #cccccc;
-                    font-size: 16px;
-                    vertical-alignment: center;
-                    horizontal-alignment: left;
-                    overflow: elide;
-                }
             }
-            VerticalLayout {
-                alignment: center;
-                spacing: 16px;
+            Rectangle {
+                vertical-stretch: 1;
+                background: transparent;
+            }
+            HorizontalLayout {
                 Rectangle {
-                    width: 60%;
-                    height: 126px;
-                    background: black;
+                    horizontal-stretch: 1;
+                    background: transparent;
+                }
+                Rectangle {
+                    width: 340px;
+                    height: 54px;
                     border-width: 1px;
-                    border-color: #666666;
+                    border-color: white;
                     border-radius: 5px;
-                    VerticalLayout {
-                        padding: 18px;
-                        spacing: 6px;
-                        Text {
-                            text: "Selected Version";
-                            color: #888888;
-                            font-size: 13px;
+                    clip: true;
+                    HorizontalLayout {
+                        spacing: 0;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            background: version-ta.pressed ? #bbbbbb : (version-ta.has-hover ? #e0e0e0 : white);
+                            Text {
+                                text: "Version";
+                                x: 14px;
+                                y: 7px;
+                                color: #333333;
+                                font-size: 12px;
+                            }
+                            if root.selected-title == "" : Text {
+                                text: "Not selected";
+                                x: 14px;
+                                y: 24px;
+                                width: parent.width - 28px;
+                                color: black;
+                                font-size: 16px;
+                                font-weight: 600;
+                                overflow: elide;
+                            }
+                            if root.selected-title != "" : Text {
+                                text: root.selected-title;
+                                x: 14px;
+                                y: 24px;
+                                width: parent.width - 28px;
+                                color: black;
+                                font-size: 16px;
+                                font-weight: 600;
+                                overflow: elide;
+                            }
+                            version-ta := TouchArea {
+                                enabled: !root.busy;
+                                clicked => { root.versions-requested(); }
+                            }
                         }
-                        if root.selected-title == "" : Text {
-                            text: "No Minecraft version selected";
-                            color: white;
-                            font-size: 22px;
-                            font-weight: 600;
-                            overflow: elide;
+                        Rectangle {
+                            width: 1px;
+                            background: white;
                         }
-                        if root.selected-title != "" : Text {
-                            text: root.selected-title;
-                            color: white;
-                            font-size: 22px;
-                            font-weight: 600;
-                            overflow: elide;
-                        }
-                        if root.selected-id != "" : Text {
-                            text: root.selected-id;
-                            color: #bbbbbb;
-                            font-size: 13px;
-                            overflow: elide;
+                        Rectangle {
+                            width: 140px;
+                            background: !root.busy && root.selected-index >= 0
+                                ? (launch-ta.pressed ? #bbbbbb : (launch-ta.has-hover ? #e0e0e0 : white))
+                                : #333333;
+                            Text {
+                                text: "Launch";
+                                color: !root.busy && root.selected-index >= 0 ? black : #888888;
+                                font-size: 18px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            launch-ta := TouchArea {
+                                enabled: !root.busy && root.selected-index >= 0;
+                                clicked => { root.launch-requested(); }
+                            }
                         }
                     }
-                }
-                HorizontalLayout {
-                    alignment: center;
-                    spacing: 12px;
-                    FlatButton {
-                        width: 240px;
-                        label: "Launch Selected";
-                        enabled: !root.busy && root.selected-index >= 0;
-                        clicked => { root.launch-requested(); }
-                    }
-                    FlatButton {
-                        width: 240px;
-                        label: "Version Page";
-                        enabled: !root.busy;
-                        clicked => { root.versions-requested(); }
-                    }
-                }
-                Text {
-                    text: "Only import Minecraft APKs you own.\nMinecraft is not included with KS MCL.";
-                    color: #888888;
-                    font-size: 12px;
-                    horizontal-alignment: center;
-                    wrap: word-wrap;
                 }
             }
         }
@@ -179,126 +180,128 @@ export component AppWindow inherits Window {
             spacing: 12px;
             HorizontalLayout {
                 height: 44px;
-                spacing: 12px;
-                FlatButton {
-                    width: 110px;
+                spacing: 10px;
+                Rectangle {
+                    width: 44px;
                     height: 44px;
-                    label: "Back";
-                    clicked => { root.back-requested(); }
+                    border-radius: 5px;
+                    background: back-ta.pressed ? #bbbbbb : (back-ta.has-hover ? #e0e0e0 : white);
+                    border-width: 1px;
+                    border-color: white;
+                    Image {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 22px;
+                        height: 22px;
+                        source: @image-url("back.svg");
+                    }
+                    back-ta := TouchArea {
+                        clicked => { root.back-requested(); }
+                    }
                 }
-                Text {
-                    text: "Version Page";
-                    color: white;
-                    font-size: 24px;
-                    font-weight: 700;
-                    vertical-alignment: center;
-                    horizontal-alignment: left;
-                    width: 220px;
-                }
-                Text {
+                if root.message != "" : Text {
                     text: root.message;
                     color: #cccccc;
-                    font-size: 15px;
+                    font-size: 14px;
                     vertical-alignment: center;
                     horizontal-alignment: left;
                     overflow: elide;
                 }
-            }
-            HorizontalLayout {
-                spacing: 16px;
                 Rectangle {
-                    width: 55%;
-                    background: black;
-                    border-width: 1px;
-                    border-color: #666666;
-                    border-radius: 5px;
-                    clip: true;
-                    Flickable {
+                    horizontal-stretch: 1;
+                    background: transparent;
+                }
+                FlatButton {
+                    width: 150px;
+                    height: 44px;
+                    label: "Import APK";
+                    enabled: !root.busy;
+                    clicked => { root.import-requested(); }
+                }
+                FlatButton {
+                    width: 230px;
+                    height: 44px;
+                    label: "Use Installed Minecraft";
+                    enabled: !root.busy && root.installed-available;
+                    clicked => { root.import-installed-requested(); }
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                width: 100%;
+                background: black;
+                border-width: 1px;
+                border-color: #666666;
+                border-radius: 5px;
+                clip: true;
+                Flickable {
+                    width: 100%;
+                    height: 100%;
+                    content-width: self.width;
+                    VerticalLayout {
                         width: 100%;
-                        height: 100%;
-                        content-width: self.width;
-                        VerticalLayout {
+                        padding: 8px;
+                        spacing: 8px;
+                        for item[idx] in root.versions : Rectangle {
+                            height: 66px;
                             width: 100%;
-                            padding: 8px;
-                            spacing: 8px;
-                            for item[idx] in root.versions : Rectangle {
-                                height: 64px;
-                                width: 100%;
-                                border-radius: 5px;
-                                background: idx == root.selected-index ? white : black;
+                            border-radius: 5px;
+                            background: black;
+                            border-width: 1px;
+                            border-color: idx == root.selected-index ? white : #444444;
+                            Text {
+                                x: 14px;
+                                y: 9px;
+                                width: parent.width - 120px;
+                                text: item.title;
+                                color: white;
+                                font-size: 20px;
+                                font-weight: 600;
+                                overflow: elide;
+                            }
+                            Text {
+                                x: 14px;
+                                y: 37px;
+                                width: parent.width - 120px;
+                                text: item.subtitle;
+                                color: #bbbbbb;
+                                font-size: 13px;
+                                overflow: elide;
+                            }
+                            if idx == root.selected-index : Rectangle {
+                                x: parent.width - self.width - 12px;
+                                y: (parent.height - self.height) / 2;
+                                width: 82px;
+                                height: 28px;
                                 border-width: 1px;
-                                border-color: idx == root.selected-index ? white : #444444;
+                                border-color: white;
+                                border-radius: 5px;
+                                background: black;
                                 Text {
-                                    x: 14px;
-                                    y: 8px;
-                                    text: item.title;
-                                    color: idx == root.selected-index ? black : white;
-                                    font-size: 20px;
-                                    font-weight: 600;
+                                    text: "Selected";
+                                    color: white;
+                                    font-size: 12px;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
                                 }
-                                Text {
-                                    x: 14px;
-                                    y: 34px;
-                                    text: item.subtitle;
-                                    color: idx == root.selected-index ? #333333 : #bbbbbb;
-                                    font-size: 13px;
-                                    overflow: elide;
-                                }
-                                TouchArea {
-                                    x: 0;
-                                    y: 0;
-                                    width: 100%;
-                                    height: 100%;
-                                    clicked => { root.version-selected(idx); }
-                                }
+                            }
+                            TouchArea {
+                                x: 0;
+                                y: 0;
+                                width: 100%;
+                                height: 100%;
+                                clicked => { root.version-selected(idx); }
                             }
                         }
                     }
-                    if root.versions.length == 0 : Text {
-                        text: "No Minecraft versions yet.\nImport an APK or use installed Minecraft.";
-                        color: #bbbbbb;
-                        font-size: 18px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                        wrap: word-wrap;
-                    }
                 }
-                Rectangle {
-                    horizontal-stretch: 1;
-                    background: black;
-                    border-width: 1px;
-                    border-color: #666666;
-                    border-radius: 5px;
-                    VerticalLayout {
-                        padding: 14px;
-                        spacing: 10px;
-                        FlatButton {
-                            label: "Import APK";
-                            enabled: !root.busy;
-                            clicked => { root.import-requested(); }
-                        }
-                        FlatButton {
-                            label: "Use Installed Minecraft";
-                            enabled: !root.busy && root.installed-available;
-                            clicked => { root.import-installed-requested(); }
-                        }
-                        FlatButton {
-                            label: "Launch Selected";
-                            enabled: !root.busy && root.selected-index >= 0;
-                            clicked => { root.launch-requested(); }
-                        }
-                        FlatButton {
-                            label: "Delete Selected";
-                            enabled: !root.busy && root.selected-index >= 0;
-                            clicked => { root.delete-requested(); }
-                        }
-                        Text {
-                            text: "Only import Minecraft APKs you own.\nMinecraft is not included with KS MCL.";
-                            color: #888888;
-                            font-size: 12px;
-                            wrap: word-wrap;
-                        }
-                    }
+                if root.versions.length == 0 : Text {
+                    text: "No Minecraft versions yet.\nImport an APK or use installed Minecraft.";
+                    color: #bbbbbb;
+                    font-size: 18px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
                 }
             }
         }
