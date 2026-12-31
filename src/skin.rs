@@ -89,6 +89,16 @@ pub fn render_sheet(skin_path: &Path, sheet_path: &Path) -> Result<(), String> {
     if let Some(parent) = sheet_path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("Could not create skin folder: {e}"))?;
     }
+    // Save a small first-frame preview used by the skin picker. This keeps
+    // opening the picker fast instead of decoding the full sprite sheet.
+    if let Some(parent) = sheet_path.parent() {
+        let preview_path = parent.join("custom_preview.png");
+        let preview_buf = buffer[..FW * FH * 4].to_vec();
+        if let Some(preview) = RgbaImage::from_raw(FW as u32, FH as u32, preview_buf) {
+            let _ = preview.save(&preview_path);
+        }
+    }
+
     let image = RgbaImage::from_raw(width as u32, height as u32, buffer)
         .ok_or_else(|| "Could not build custom skin sheet".to_string())?;
     image

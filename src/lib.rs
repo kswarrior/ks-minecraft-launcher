@@ -490,6 +490,10 @@ pub fn handle_host_event(kind: i32, message: String) {
                             match slint::Image::load_from_path(&out_path) {
                                 Ok(image) => {
                                     ui.set_custom_skin_sheet(image);
+                                    let preview_path = skins_dir(&files_root).join("custom_preview.png");
+                                    if let Ok(preview) = slint::Image::load_from_path(&preview_path) {
+                                        ui.set_custom_skin_preview(preview);
+                                    }
                                     ui.set_custom_skin_available(true);
                                     ui.set_player_skin(2);
                                     ui.set_skin_status(SharedString::from(""));
@@ -589,6 +593,10 @@ fn load_custom_skin(ui: &AppWindow, files_root: &Path) {
     if let Some(path) = find_custom_sheet(files_root) {
         if let Ok(image) = slint::Image::load_from_path(&path) {
             ui.set_custom_skin_sheet(image);
+            let preview_path = skins_dir(files_root).join("custom_preview.png");
+            if let Ok(preview) = slint::Image::load_from_path(&preview_path) {
+                ui.set_custom_skin_preview(preview);
+            }
             ui.set_custom_skin_available(true);
             return;
         }

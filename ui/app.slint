@@ -340,6 +340,7 @@ export component AppWindow inherits Window {
     in-out property <bool> skin-menu-open: false;
     in-out property <bool> custom-skin-available: false;
     in-out property <image> custom-skin-sheet;
+    in-out property <image> custom-skin-preview;
     in-out property <string> skin-status: "";
     in-out property <bool> add-menu-open: false;
     in-out property <int> settings-tab: 0;
@@ -1900,7 +1901,7 @@ export component AppWindow inherits Window {
                     SkinCard {
                         horizontal-stretch: 1;
                         vertical-stretch: 1;
-                        preview: @image-url("player_steve_sheet.png");
+                        preview: @image-url("player_steve_preview.png");
                         label: "Steve";
                         selected: root.player-skin == 0;
                         accent-color: root.theme-color;
@@ -1912,7 +1913,7 @@ export component AppWindow inherits Window {
                     SkinCard {
                         horizontal-stretch: 1;
                         vertical-stretch: 1;
-                        preview: @image-url("player_alex_sheet.png");
+                        preview: @image-url("player_alex_preview.png");
                         label: "Alex";
                         selected: root.player-skin == 1;
                         accent-color: root.theme-color;
@@ -1929,7 +1930,7 @@ export component AppWindow inherits Window {
                     if root.custom-skin-available : SkinCard {
                         horizontal-stretch: 1;
                         vertical-stretch: 1;
-                        preview: root.custom-skin-sheet;
+                        preview: root.custom-skin-preview;
                         label: "Custom";
                         selected: root.player-skin == 2;
                         accent-color: root.theme-color;
