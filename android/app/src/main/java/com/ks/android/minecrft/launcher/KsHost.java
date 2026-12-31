@@ -86,6 +86,60 @@ public final class KsHost {
         thread.start();
     }
 
+    public static void openSkinPicker(Context context) {
+        if (!(context instanceof Activity)) {
+            throw new IllegalArgumentException("Skin picker requires an Activity context");
+        }
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("image/png");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        ((Activity) context).startActivityForResult(intent, KsNativeActivity.REQUEST_PICK_SKIN);
+    }
+
+    public static void onSkinPickerResult(Context context, int resultCode, Intent data) {
+        if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
+            emit(8, "Skin import cancelled");
+            return;
+        }
+        final Uri uri = data.getData();
+        final Context appContext = context.getApplicationContext();
+        Thread thread = new Thread(() -> {
+            try {
+                File dir = new File(new File(appContext.getFilesDir(), "ksmcl"), "skins");
+                if (!dir.isDirectory() && !dir.mkdirs()) {
+                    throw new IOException("Could not create skin folder");
+                }
+                File dest = new File(dir, "custom_skin.png");
+                File temp = new File(dir, ".custom_skin.tmp");
+                try (InputStream input = appContext.getContentResolver().openInputStream(uri);
+                     OutputStream output = new FileOutputStream(temp)) {
+                    if (input == null) {
+                        throw new IOException("Could not open selected skin");
+                    }
+                    long copied = copyStream(input, output);
+                    if (copied <= 0) {
+                        throw new IOException("Selected skin is empty");
+                    }
+                }
+                if (dest.exists()) {
+                    dest.delete();
+                }
+                if (!temp.renameTo(dest)) {
+                    try (InputStream in = new FileInputStream(temp);
+                         OutputStream out = new FileOutputStream(dest)) {
+                        copyStream(in, out);
+                    }
+                    temp.delete();
+                }
+                emit(7, dest.getAbsolutePath());
+            } catch (Throwable error) {
+                emit(8, "Skin import failed: " + describe(error));
+            }
+        }, "ks-import-skin");
+        thread.start();
+    }
+
     public static void importInstalled(Context context) {
         final Context appContext = context.getApplicationContext();
         Thread thread = new Thread(() -> {

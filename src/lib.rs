@@ -1,4 +1,5 @@
 mod platform;
+mod skin;
 mod store;
 
 use jni::JNIEnv;
@@ -459,8 +460,112 @@ pub fn handle_host_event(kind: i32, message: String) {
                 ui.set_message(SharedString::from(message.as_str()));
             });
         }
+        7 => {
+            // Custom skin file copied by Android; render the animation sheet off the UI thread.
+            let Some(files_root) = current_files_root() else { return };
+            let skin_path = PathBuf::from(message);
+            let ui_weak = ui_weak.clone();
+            std::thread::spawn(move || {
+                let stamp = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis())
+                    .unwrap_or(0);
+                let out_path = skins_dir(&files_root).join(format!("custom_sheet_{stamp}.png"));
+                let result = skin::render_sheet(&skin_path, &out_path);
+                match result {
+                    Ok(()) => {
+                        // Remove older generated sheets after the new one is ready.
+                        if let Ok(entries) = fs::read_dir(skins_dir(&files_root)) {
+                            for entry in entries.flatten() {
+                                let path = entry.path();
+                                if path != out_path {
+                                    let name = entry.file_name().to_string_lossy().to_string();
+                                    if name.starts_with("custom_sheet") && name.ends_with(".png") {
+                                        let _ = fs::remove_file(path);
+                                    }
+                                }
+                            }
+                        }
+                        let _ = ui_weak.upgrade_in_event_loop(move |ui| {
+                            match slint::Image::load_from_path(&out_path) {
+                                Ok(image) => {
+                                    ui.set_custom_skin_sheet(image);
+                                    ui.set_custom_skin_available(true);
+                                    ui.set_player_skin(2);
+                                    ui.set_skin_status(SharedString::from(""));
+                                    ui.set_skin_menu_open(true);
+                                }
+                                Err(_) => {
+                                    ui.set_skin_status(SharedString::from("Could not load imported skin"));
+                                    ui.set_skin_menu_open(true);
+                                }
+                            }
+                        });
+                    }
+                    Err(error) => {
+                        let _ = out_path.exists();
+                        let _ = fs::remove_file(&out_path);
+                        let _ = ui_weak.upgrade_in_event_loop(move |ui| {
+                            ui.set_skin_status(SharedString::from(error.as_str()));
+                            ui.set_skin_menu_open(true);
+                        });
+                    }
+                }
+            });
+        }
+        8 => {
+            // Skin import cancelled or failed
+            let _ = ui_weak.upgrade_in_event_loop(move |ui| {
+                if message == "Skin import cancelled" {
+                    ui.set_skin_status(SharedString::from(""));
+                    ui.set_skin_menu_open(false);
+                } else {
+                    ui.set_skin_status(SharedString::from(message.as_str()));
+                    ui.set_skin_menu_open(true);
+                }
+            });
+        }
         _ => {}
     }
+}
+
+fn skins_dir(files_root: &Path) -> PathBuf {
+    files_root.join("ksmcl").join("skins")
+}
+
+fn find_custom_sheet(files_root: &Path) -> Option<PathBuf> {
+    let entries = fs::read_dir(skins_dir(files_root)).ok()?;
+    let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !name.starts_with("custom_sheet") || !name.ends_with(".png") {
+            continue;
+        }
+        if !path.is_file() {
+            continue;
+        }
+        let modified = entry
+            .metadata()
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        if best.as_ref().map_or(true, |(current, _)| modified > *current) {
+            best = Some((modified, path));
+        }
+    }
+    best.map(|(_, path)| path)
+}
+
+fn load_custom_skin(ui: &AppWindow, files_root: &Path) {
+    if let Some(path) = find_custom_sheet(files_root) {
+        if let Ok(image) = slint::Image::load_from_path(&path) {
+            ui.set_custom_skin_sheet(image);
+            ui.set_custom_skin_available(true);
+            return;
+        }
+    }
+    ui.set_custom_skin_available(false);
 }
 
 fn theme_settings_path(files_root: &Path) -> PathBuf {
@@ -487,6 +592,11 @@ fn load_theme_settings(ui: &AppWindow, files_root: &Path) {
     {
         ui.set_background_blur(blur.clamp(0.0, 40.0));
     }
+    if let Some(skin) = props.get("player_skin").and_then(|v| v.parse::<i32>().ok()) {
+        if skin == 0 || skin == 1 || (skin == 2 && ui.get_custom_skin_available()) {
+            ui.set_player_skin(skin);
+        }
+    }
 }
 
 fn save_theme_settings(ui: &AppWindow, files_root: &Path) {
@@ -500,7 +610,7 @@ fn save_theme_settings(ui: &AppWindow, files_root: &Path) {
         .replace('\n', "")
         .replace('\r', "");
     let content = format!(
-        "theme_color=#{:02x}{:02x}{:02x}\ntheme_index={}\ncustom_hex={}\ncard_blur={}\nbackground_blur={}\n",
+        "theme_color=#{:02x}{:02x}{:02x}\ntheme_index={}\ncustom_hex={}\ncard_blur={}\nbackground_blur={}\nplayer_skin={}\n",
         color.red(),
         color.green(),
         color.blue(),
@@ -508,6 +618,7 @@ fn save_theme_settings(ui: &AppWindow, files_root: &Path) {
         custom_hex,
         ui.get_card_blur(),
         ui.get_background_blur(),
+        ui.get_player_skin(),
     );
     let _ = fs::write(path, content);
 }
@@ -566,6 +677,7 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
     ui.set_installed_available(installed);
     refresh_accounts(ui);
     ui.set_accounts_open(false);
+    load_custom_skin(ui, &files_root);
     load_theme_settings(ui, &files_root);
 
     {
@@ -789,6 +901,17 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
             ui.set_launch_failed(false);
             refresh_versions(&ui, None);
             ui.set_screen(SharedString::from("home"));
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        ui.on_import_skin_requested(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            if let Err(error) = platform::host_open_skin_picker() {
+                ui.set_skin_status(SharedString::from(error.as_str()));
+                ui.set_skin_menu_open(true);
+            }
         });
     }
 

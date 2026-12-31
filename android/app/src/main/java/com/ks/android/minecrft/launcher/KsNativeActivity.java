@@ -12,6 +12,7 @@ import android.os.Bundle;
  */
 public class KsNativeActivity extends NativeActivity {
     static final int REQUEST_PICK_APK = 0x4B53;
+    static final int REQUEST_PICK_SKIN = 0x4B55;
 
     static {
         // Ensure JNI methods exported by libks_mcl.so are visible to the app
@@ -45,6 +46,8 @@ public class KsNativeActivity extends NativeActivity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQUEST_PICK_APK) {
             KsHost.onApkPickerResult(this, resultCode, data);
+        } else if (requestCode == REQUEST_PICK_SKIN) {
+            KsHost.onSkinPickerResult(this, resultCode, data);
         }
     }
 
