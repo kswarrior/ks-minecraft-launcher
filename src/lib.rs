@@ -313,7 +313,8 @@ fn refresh_packs(ui: &AppWindow) {
         ui.set_resource_packs(ModelRc::from(empty.clone()));
         ui.set_behavior_packs(ModelRc::from(empty.clone()));
         ui.set_skin_packs(ModelRc::from(empty.clone()));
-        ui.set_worlds(ModelRc::from(empty));
+        ui.set_worlds(ModelRc::from(empty.clone()));
+        ui.set_servers(ModelRc::from(empty));
         return;
     }
     let resource_json = platform::host_list_packs_json(&version_id, "resource")
@@ -324,10 +325,13 @@ fn refresh_packs(ui: &AppWindow) {
         .unwrap_or_else(|_| "[]".to_string());
     let worlds_json = platform::host_list_worlds_json(&version_id)
         .unwrap_or_else(|_| "[]".to_string());
+    let servers_json = platform::host_list_servers_json(&version_id)
+        .unwrap_or_else(|_| "[]".to_string());
     let resource_items = parse_pack_items(&resource_json);
     let behavior_items = parse_pack_items(&behavior_json);
     let skin_items = parse_pack_items(&skin_json);
     let world_items = parse_pack_items(&worlds_json);
+    let server_items = parse_pack_items(&servers_json);
     ui.set_resource_packs(ModelRc::from(std::rc::Rc::new(VecModel::from(
         resource_items,
     ))));
@@ -339,6 +343,9 @@ fn refresh_packs(ui: &AppWindow) {
     ))));
     ui.set_worlds(ModelRc::from(std::rc::Rc::new(VecModel::from(
         world_items,
+    ))));
+    ui.set_servers(ModelRc::from(std::rc::Rc::new(VecModel::from(
+        server_items,
     ))));
 }
 
@@ -1074,6 +1081,63 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
                 ui.set_pack_importing(false);
                 ui.set_pack_progress(0.0);
                 ui.set_pack_status(SharedString::from(format!("Pack import failed: {error}").as_str()));
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_add_server_requested(move |name, address| {
+            let Some(ui) = weak.upgrade() else { return };
+            let version_id = state()
+                .and_then(|st| match st.lock() {
+                    Ok(guard) => Some(guard.selected_id.clone()),
+                    Err(_) => None,
+                })
+                .unwrap_or_default();
+            if version_id.is_empty() {
+                ui.set_pack_status(SharedString::from("Select a Minecraft version first"));
+                return;
+            }
+            match platform::host_add_server(
+                &version_id,
+                name.as_str(),
+                address.as_str(),
+            ) {
+                Ok(()) => {
+                    ui.set_server_form_open(false);
+                    ui.set_server_name_input(SharedString::default());
+                    ui.set_server_address_input(SharedString::default());
+                    ui.set_pack_status(SharedString::from("Server added"));
+                    refresh_packs(&ui);
+                }
+                Err(error) => {
+                    ui.set_pack_status(SharedString::from(format!("Could not add server: {error}").as_str()));
+                }
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_delete_server_requested(move |key| {
+            let Some(ui) = weak.upgrade() else { return };
+            let version_id = state()
+                .and_then(|st| match st.lock() {
+                    Ok(guard) => Some(guard.selected_id.clone()),
+                    Err(_) => None,
+                })
+                .unwrap_or_default();
+            if version_id.is_empty() {
+                ui.set_pack_status(SharedString::from("Select a Minecraft version first"));
+                return;
+            }
+            match platform::host_delete_server(&version_id, key.as_str()) {
+                Ok(()) => {
+                    ui.set_pack_status(SharedString::from("Server removed"));
+                    refresh_packs(&ui);
+                }
+                Err(error) => {
+                    ui.set_pack_status(SharedString::from(format!("Could not remove server: {error}").as_str()));
+                }
             }
         });
     }

@@ -1198,6 +1198,246 @@ public final class KsHost {
         return chooseExistingRoot(candidateWorldRoots(context, versionId));
     }
 
+    private static List<File> candidateServerFiles(Context context, String versionId) {
+        List<File> files = new ArrayList<>();
+        File externalDir = externalRootForVersion(context, versionId);
+        File versionDir = versionDirForId(context, versionId);
+        files.add(new File(new File(new File(new File(externalDir, "games"), "com.mojang"),
+                "minecraftpe"), "external_servers.txt"));
+        files.add(new File(new File(externalDir, "minecraftpe"), "external_servers.txt"));
+        files.add(new File(new File(new File(new File(new File(versionDir, "game_files"),
+                "games"), "com.mojang"), "minecraftpe"), "external_servers.txt"));
+        files.add(new File(new File(new File(versionDir, "game_files"), "minecraftpe"),
+                "external_servers.txt"));
+        files.add(new File(new File(versionDir, "minecraftpe"), "external_servers.txt"));
+        return files;
+    }
+
+    private static File serverListFile(Context context, String versionId) {
+        List<File> candidates = candidateServerFiles(context, versionId);
+        File fallback = candidates.get(0);
+        for (File candidate : candidates) {
+            if (candidate.isFile()) {
+                return candidate;
+            }
+        }
+        return fallback;
+    }
+
+    public static String listServersJson(Context context, String versionId) {
+        JSONArray array = new JSONArray();
+        try {
+            if (versionId == null || versionId.trim().isEmpty()) {
+                return array.toString();
+            }
+            File file = serverListFile(context, versionId);
+            if (!file.isFile()) {
+                return array.toString();
+            }
+            String raw = new String(readAllBytes(file), StandardCharsets.UTF_8);
+            if (!raw.isEmpty() && raw.charAt(0) == '\ufeff') {
+                raw = raw.substring(1);
+            }
+            Set<String> seen = new HashSet<>();
+            String[] lines = raw.split("\\r?\\n");
+            for (String line : lines) {
+                String trimmed = line.trim();
+                if (trimmed.isEmpty() || trimmed.startsWith("#")) {
+                    continue;
+                }
+                String[] parts = trimmed.split(":");
+                if (parts.length < 5) {
+                    continue;
+                }
+                String name = parts[1].trim();
+                String ip = parts[2].trim();
+                int port;
+                try {
+                    port = Integer.parseInt(parts[3].trim());
+                } catch (NumberFormatException ignored) {
+                    continue;
+                }
+                if (name.isEmpty() || ip.isEmpty() || port < 1 || port > 65535) {
+                    continue;
+                }
+                String key = name + "\u001f" + ip + "\u001f" + port;
+                if (!seen.add(key)) {
+                    continue;
+                }
+                JSONObject item = new JSONObject();
+                item.put("id", key);
+                item.put("name", name);
+                item.put("version", ip + ":" + port);
+                item.put("description", "External Server");
+                item.put("icon", "");
+                item.put("path", file.getAbsolutePath());
+                array.put(item);
+            }
+        } catch (Throwable error) {
+            Log.w(TAG, "Unable to list servers", error);
+        }
+        return array.toString();
+    }
+
+    public static String addServer(
+            Context context, String versionId, String rawName, String rawAddress) {
+        try {
+            if (versionId == null || versionId.trim().isEmpty()) {
+                return "Select a Minecraft version first";
+            }
+            String name = rawName == null ? "" : rawName.trim();
+            String address = rawAddress == null ? "" : rawAddress.trim();
+            if (address.isEmpty()) {
+                return "Server address is required";
+            }
+            address = address.replace(" ", "");
+            String host = address;
+            int port = 19132;
+            int colon = address.lastIndexOf(':');
+            if (colon > 0 && colon < address.length() - 1) {
+                String portPart = address.substring(colon + 1);
+                try {
+                    port = Integer.parseInt(portPart);
+                } catch (NumberFormatException ignored) {
+                    return "Invalid server port";
+                }
+                host = address.substring(0, colon);
+            }
+            if (host.isEmpty()) {
+                return "Server address is required";
+            }
+            if (port < 1 || port > 65535) {
+                return "Server port must be between 1 and 65535";
+            }
+            if (name.isEmpty()) {
+                name = host;
+            }
+            name = cleanValue(name.replace(':', ' '));
+            host = cleanValue(host.replace(':', ' '));
+            if (name.isEmpty() || host.isEmpty()) {
+                return "Server name or address is invalid";
+            }
+
+            File file = serverListFile(context, versionId);
+            File parent = file.getParentFile();
+            if (parent != null && !parent.isDirectory() && !parent.mkdirs()
+                    && !parent.isDirectory()) {
+                return "Could not create Minecraft server folder";
+            }
+            List<String> lines = new ArrayList<>();
+            int maxIndex = 0;
+            if (file.isFile()) {
+                String raw = new String(readAllBytes(file), StandardCharsets.UTF_8);
+                if (!raw.isEmpty() && raw.charAt(0) == '\ufeff') {
+                    raw = raw.substring(1);
+                }
+                for (String line : raw.split("\\r?\\n")) {
+                    String trimmed = line.trim();
+                    if (trimmed.isEmpty()) {
+                        continue;
+                    }
+                    lines.add(trimmed);
+                    String[] parts = trimmed.split(":");
+                    if (parts.length >= 5) {
+                        try {
+                            maxIndex = Math.max(maxIndex, Integer.parseInt(parts[0].trim()));
+                        } catch (NumberFormatException ignored) {
+                        }
+                        if (parts[1].trim().equals(name)
+                                && parts[2].trim().equals(host)
+                                && parts[3].trim().equals(String.valueOf(port))) {
+                            return "Server already exists";
+                        }
+                    }
+                }
+            }
+            long timestamp = System.currentTimeMillis() / 1000L;
+            lines.add((maxIndex + 1) + ":" + name + ":" + host + ":" + port
+                    + ":" + timestamp);
+            StringBuilder content = new StringBuilder();
+            for (String line : lines) {
+                content.append(line).append('\n');
+            }
+            writeAtomicText(file, content.toString());
+            return "";
+        } catch (Throwable error) {
+            return "Could not add server: " + describe(error);
+        }
+    }
+
+    public static String deleteServer(Context context, String versionId, String key) {
+        try {
+            if (versionId == null || versionId.trim().isEmpty()) {
+                return "Select a Minecraft version first";
+            }
+            File file = serverListFile(context, versionId);
+            if (!file.isFile()) {
+                return "Server was not found";
+            }
+            String[] keyParts = (key == null ? "" : key).split("\u001f", -1);
+            if (keyParts.length < 3) {
+                return "Server was not found";
+            }
+            String targetName = keyParts[0];
+            String targetIp = keyParts[1];
+            String targetPort = keyParts[2];
+            String raw = new String(readAllBytes(file), StandardCharsets.UTF_8);
+            if (!raw.isEmpty() && raw.charAt(0) == '\ufeff') {
+                raw = raw.substring(1);
+            }
+            List<String> kept = new ArrayList<>();
+            boolean deleted = false;
+            for (String line : raw.split("\\r?\\n")) {
+                String trimmed = line.trim();
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+                String[] parts = trimmed.split(":");
+                if (parts.length >= 5
+                        && parts[1].trim().equals(targetName)
+                        && parts[2].trim().equals(targetIp)
+                        && parts[3].trim().equals(targetPort)) {
+                    deleted = true;
+                    continue;
+                }
+                kept.add(trimmed);
+            }
+            if (!deleted) {
+                return "Server was not found";
+            }
+            StringBuilder content = new StringBuilder();
+            for (String line : kept) {
+                content.append(line).append('\n');
+            }
+            writeAtomicText(file, content.toString());
+            return "";
+        } catch (Throwable error) {
+            return "Could not remove server: " + describe(error);
+        }
+    }
+
+    private static void writeAtomicText(File file, String content) throws IOException {
+        File parent = file.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+            throw new IOException("Could not create directory: " + parent);
+        }
+        File temp = new File(file.getParentFile(), file.getName() + ".tmp");
+        try (OutputStream output = new BufferedOutputStream(new FileOutputStream(temp))) {
+            output.write(content.getBytes(StandardCharsets.UTF_8));
+        }
+        if (file.exists() && !file.delete()) {
+            deleteRecursively(temp);
+            throw new IOException("Could not replace server list");
+        }
+        if (!temp.renameTo(file)) {
+            try (InputStream in = new FileInputStream(temp);
+                 OutputStream out = new BufferedOutputStream(new FileOutputStream(file))) {
+                copyStream(in, out);
+            }
+            deleteRecursively(temp);
+        }
+    }
+
     public static String listWorldsJson(Context context, String versionId) {
         JSONArray array = new JSONArray();
         try {
