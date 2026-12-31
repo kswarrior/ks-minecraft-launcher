@@ -10,6 +10,8 @@ export struct AccountItem {
     id: string,
     name: string,
     active: bool,
+    initials: string,
+    avatar-color: color,
 }
 
 component FlatButton inherits Rectangle {
@@ -258,6 +260,37 @@ component MinecraftPlayer inherits Rectangle {
     }
 }
 
+component AccountAvatar inherits Rectangle {
+    in property <string> initials;
+    in property <color> avatar-color: #007aff;
+    in property <length> avatar-size: 26px;
+    in property <length> avatar-font-size: 11px;
+
+    width: root.avatar-size;
+    height: root.avatar-size;
+    border-radius: root.avatar-size / 2;
+    background: root.avatar-color;
+
+    if root.initials == "" : Image {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: parent.width * 0.62;
+        height: parent.height * 0.62;
+        source: @image-url("account.svg");
+        colorize: white;
+    }
+    if root.initials != "" : Text {
+        text: root.initials;
+        color: white;
+        font-size: root.avatar-font-size;
+        font-weight: 700;
+        width: 100%;
+        height: 100%;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
 component ColorSwatch inherits Rectangle {
     in property <color> swatch-color: white;
     in property <bool> selected: false;
@@ -388,6 +421,8 @@ export component AppWindow inherits Window {
     in-out property <bool> accounts-open: false;
     in-out property <bool> add-menu-open: false;
     in-out property <string> active-account-name: "";
+    in-out property <string> active-account-initials: "";
+    in-out property <color> active-account-color: #007aff;
 
     callback import-requested();
     callback import-installed-requested();
@@ -508,13 +543,13 @@ export component AppWindow inherits Window {
                     border-color: root.theme-color;
                     border-radius: 5px;
                     background: account-ta.pressed ? #bbbbbb : (account-ta.has-hover ? #e0e0e0 : root.theme-color);
-                    Image {
+                    AccountAvatar {
                         x: 10px;
                         y: (parent.height - self.height) / 2;
-                        width: 26px;
-                        height: 26px;
-                        source: @image-url("account_logo.png");
-                        image-fit: contain;
+                        avatar-size: 26px;
+                        avatar-font-size: 11px;
+                        initials: root.active-account-initials;
+                        avatar-color: root.active-account-color;
                     }
                     Rectangle {
                         x: 43px;
@@ -720,13 +755,13 @@ export component AppWindow inherits Window {
                                 border-width: 1px;
                                 border-color: account.active ? root.theme-color : #666666;
                                 background: row-ta.pressed ? #444444cc : (account.active ? #33333399 : #00000080);
-                                Image {
+                                AccountAvatar {
                                     x: 10px;
                                     y: (parent.height - self.height) / 2;
-                                    width: 28px;
-                                    height: 28px;
-                                    source: @image-url("account_logo.png");
-                                    image-fit: contain;
+                                    avatar-size: 28px;
+                                    avatar-font-size: 12px;
+                                    initials: account.initials;
+                                    avatar-color: account.avatar-color;
                                 }
                                 Rectangle {
                                     x: 47px;
