@@ -1,4 +1,5 @@
 mod platform;
+mod plugins;
 mod skin;
 mod store;
 
@@ -349,6 +350,27 @@ fn refresh_packs(ui: &AppWindow) {
     ))));
 }
 
+fn refresh_plugins(ui: &AppWindow) {
+    let Some(st) = state() else { return };
+    let files_root = match st.lock() {
+        Ok(guard) => guard.files_root.clone(),
+        Err(_) => return,
+    };
+    let items: Vec<PluginItem> = plugins::load_plugins(&files_root)
+        .into_iter()
+        .map(|plugin| PluginItem {
+            id: SharedString::from(plugin.id.as_str()),
+            name: SharedString::from(plugin.name.as_str()),
+            version: SharedString::from(plugin.version.as_str()),
+            description: SharedString::from(plugin.description.as_str()),
+            features: SharedString::from(plugin.features.join(", ").as_str()),
+            feature_count: plugin.features.len() as i32,
+            enabled: plugin.enabled,
+        })
+        .collect();
+    ui.set_plugins(ModelRc::from(std::rc::Rc::new(VecModel::from(items))));
+}
+
 fn stop_polling() {
     POLL_GENERATION.fetch_add(1, Ordering::SeqCst);
 }
@@ -631,6 +653,36 @@ pub fn handle_host_event(kind: i32, message: String) {
             let _ = ui_weak.upgrade_in_event_loop(move |ui| {
                 refresh_accounts(&ui);
                 ui.set_accounts_open(true);
+            });
+        }
+        14 => {
+            // Plugin import: "import|path", "error|message", or "cancelled".
+            let Some(files_root) = current_files_root() else { return };
+            let (action, payload) = message
+                .split_once('|')
+                .map(|(a, p)| (a.to_string(), p.to_string()))
+                .unwrap_or_else(|| (message.clone(), String::new()));
+            let result_text = match action.as_str() {
+                "import" => {
+                    let source = PathBuf::from(&payload);
+                    let result = plugins::install_from_file(&files_root, &source);
+                    let _ = fs::remove_file(&source);
+                    match result {
+                        Ok(plugin) => format!(
+                            "Imported {} ({} feature{})",
+                            plugin.name,
+                            plugin.features.len(),
+                            if plugin.features.len() == 1 { "" } else { "s" }
+                        ),
+                        Err(error) => format!("Plugin import failed: {error}"),
+                    }
+                }
+                "error" => format!("Plugin import failed: {payload}"),
+                _ => "Plugin import cancelled".to_string(),
+            };
+            let _ = ui_weak.upgrade_in_event_loop(move |ui| {
+                refresh_plugins(&ui);
+                ui.set_plugin_message(SharedString::from(result_text.as_str()));
             });
         }
         6 => {
@@ -941,6 +993,7 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
     load_custom_skin(ui, &files_root);
     load_custom_background(ui, &files_root);
     load_theme_settings(ui, &files_root);
+    refresh_plugins(ui);
 
     {
         let weak = ui.as_weak();
@@ -1039,6 +1092,66 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
             ui.set_library_tab(0);
             refresh_packs(&ui);
             ui.set_screen(SharedString::from("library"));
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_plugins_requested(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            ui.set_accounts_open(false);
+            refresh_plugins(&ui);
+            ui.set_plugin_message(SharedString::default());
+            ui.set_screen(SharedString::from("plugins"));
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_plugin_import_requested(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            ui.set_plugin_message(SharedString::from("Choose a plugin JSON file..."));
+            if let Err(error) = platform::host_open_plugin_picker() {
+                ui.set_plugin_message(SharedString::from(
+                    format!("Plugin import failed: {error}").as_str(),
+                ));
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_plugin_toggle_requested(move |id| {
+            let Some(ui) = weak.upgrade() else { return };
+            let Some(files_root) = current_files_root() else { return };
+            match plugins::toggle_plugin(&files_root, id.as_str()) {
+                Ok(enabled) => {
+                    ui.set_plugin_message(SharedString::from(
+                        if enabled {
+                            "Plugin enabled - its features are now in Mode Menu"
+                        } else {
+                            "Plugin disabled - its features are hidden from Mode Menu"
+                        },
+                    ));
+                }
+                Err(error) => {
+                    ui.set_plugin_message(SharedString::from(error.as_str()));
+                }
+            }
+            refresh_plugins(&ui);
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_plugin_delete_requested(move |id| {
+            let Some(ui) = weak.upgrade() else { return };
+            let Some(files_root) = current_files_root() else { return };
+            match plugins::delete_plugin(&files_root, id.as_str()) {
+                Ok(()) => {
+                    ui.set_plugin_message(SharedString::from("Plugin removed"));
+                }
+                Err(error) => {
+                    ui.set_plugin_message(SharedString::from(error.as_str()));
+                }
+            }
+            refresh_plugins(&ui);
         });
     }
     {

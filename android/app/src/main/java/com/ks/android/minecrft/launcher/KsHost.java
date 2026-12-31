@@ -60,6 +60,7 @@ public final class KsHost {
     private static volatile int PACK_PICKER_KIND = 0;
     private static volatile String PACK_PICKER_VERSION_ID = "";
     private static volatile int PACK_IMPORT_SEQUENCE = 0;
+    private static final int MAX_PLUGIN_FILE_BYTES = 256 * 1024;
 
     private static final class ImportCancelledException extends IOException {
         ImportCancelledException() {
@@ -268,6 +269,60 @@ public final class KsHost {
         thread.start();
     }
 
+    public static void openPluginPicker(Context context) {
+        if (!(context instanceof Activity)) {
+            throw new IllegalArgumentException("Plugin picker requires an Activity context");
+        }
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        ((Activity) context).startActivityForResult(intent, KsNativeActivity.REQUEST_PICK_PLUGIN);
+    }
+
+    public static void onPluginPickerResult(Context context, int resultCode, Intent data) {
+        if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
+            emit(14, "cancelled");
+            return;
+        }
+        final Uri uri = data.getData();
+        final Context appContext = context.getApplicationContext();
+        Thread thread = new Thread(() -> {
+            File temp = null;
+            try {
+                File dir = new File(new File(appContext.getFilesDir(), "ksmcl"), "plugins");
+                ensureDir(dir, "plugin");
+                temp = new File(dir, ".import-" + UUID.randomUUID() + ".json");
+                long copied = 0;
+                try (InputStream input = appContext.getContentResolver().openInputStream(uri);
+                     OutputStream output = new BufferedOutputStream(new FileOutputStream(temp))) {
+                    if (input == null) {
+                        throw new IOException("Could not open selected plugin");
+                    }
+                    byte[] buffer = new byte[8192];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) {
+                        copied += count;
+                        if (copied > MAX_PLUGIN_FILE_BYTES) {
+                            throw new IOException("Plugin file is too large (maximum 256 KB)");
+                        }
+                        output.write(buffer, 0, count);
+                    }
+                }
+                if (copied <= 0) {
+                    throw new IOException("Selected plugin file is empty");
+                }
+                emit(14, "import|" + temp.getAbsolutePath());
+            } catch (Throwable error) {
+                if (temp != null && temp.exists()) {
+                    temp.delete();
+                }
+                emit(14, "error|" + describe(error));
+            }
+        }, "ks-import-plugin");
+        thread.start();
+    }
+
     public static void importInstalled(Context context) {
         final Context appContext = context.getApplicationContext();
         IMPORT_CANCELLED = false;
@@ -450,6 +505,8 @@ public final class KsHost {
                     readThemeFloat(filesRoot, "menu_blur", 18f));
             intent.putExtra(GameHostActivity.EXTRA_MENU_OPACITY,
                     readThemeFloat(filesRoot, "menu_opacity", 78f));
+            intent.putExtra(GameHostActivity.EXTRA_PLUGIN_FEATURES,
+                    readPluginFeaturesJson(filesRoot));
             context.startActivity(intent);
             return null;
         } catch (Throwable error) {
@@ -500,6 +557,54 @@ public final class KsHost {
         } catch (Throwable ignored) {
         }
         return fallback;
+    }
+
+    private static String readPluginFeaturesJson(File filesRoot) {
+        JSONArray features = new JSONArray();
+        try {
+            File dir = new File(new File(filesRoot, "ksmcl"), "plugins");
+            File[] files = dir.listFiles();
+            if (files == null) {
+                return features.toString();
+            }
+            Arrays.sort(files, (a, b) -> a.getName().compareTo(b.getName()));
+            for (File file : files) {
+                if (file == null || !file.isFile() || file.getName().startsWith(".")
+                        || !file.getName().endsWith(".json")) {
+                    continue;
+                }
+                try {
+                    JSONObject plugin = new JSONObject(
+                            new String(readAllBytes(file), StandardCharsets.UTF_8));
+                    if (!plugin.optBoolean("enabled", true)) {
+                        continue;
+                    }
+                    JSONArray pluginFeatures = plugin.optJSONArray("features");
+                    if (pluginFeatures == null) {
+                        continue;
+                    }
+                    for (int i = 0; i < pluginFeatures.length(); i++) {
+                        Object entry = pluginFeatures.opt(i);
+                        String label = "";
+                        if (entry instanceof String) {
+                            label = ((String) entry).trim();
+                        } else if (entry instanceof JSONObject) {
+                            JSONObject object = (JSONObject) entry;
+                            label = object.optString("name",
+                                    object.optString("label",
+                                            object.optString("title", ""))).trim();
+                        }
+                        if (!label.isEmpty()) {
+                            features.put(label);
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable error) {
+            Log.w(TAG, "Unable to read plugin features", error);
+        }
+        return features.toString();
     }
 
     public static void cancelImport() {

@@ -38,6 +38,7 @@ import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -45,6 +46,7 @@ import com.mojang.minecraftpe.MainActivity;
 import com.microsoft.xal.androidjava.XalInitTelemetry;
 
 import org.conscrypt.Conscrypt;
+import org.json.JSONArray;
 import org.levimc.launcher.util.NativeBridgeHelper;
 import org.levimc.launcher.util.NativeImageGuard;
 
@@ -97,6 +99,7 @@ public class GameHostActivity extends MainActivity {
     static final String EXTRA_THEME_COLOR = "ks.theme_color";
     static final String EXTRA_MENU_BLUR = "ks.menu_blur";
     static final String EXTRA_MENU_OPACITY = "ks.menu_opacity";
+    static final String EXTRA_PLUGIN_FEATURES = "ks.plugin_features";
     private static final int DEFAULT_THEME_COLOR = 0xFF006400;
     private static final float DEFAULT_MENU_BLUR = 18f;
     private static final float DEFAULT_MENU_OPACITY = 78f;
@@ -128,6 +131,7 @@ public class GameHostActivity extends MainActivity {
     private boolean modeMenuOpen;
     private int menuCaptureToken;
     private boolean fullbrightEnabled;
+    private final ArrayList<String> pluginFeatures = new ArrayList<>();
     private final Object statusLock = new Object();
 
     @Override
@@ -163,6 +167,20 @@ public class GameHostActivity extends MainActivity {
                     launchIntent.getFloatExtra(EXTRA_MENU_BLUR, DEFAULT_MENU_BLUR)));
             overlayMenuOpacity = Math.max(20f, Math.min(100f,
                     launchIntent.getFloatExtra(EXTRA_MENU_OPACITY, DEFAULT_MENU_OPACITY)));
+            String pluginJson = launchIntent.getStringExtra(EXTRA_PLUGIN_FEATURES);
+            if (pluginJson != null && !pluginJson.isEmpty()) {
+                try {
+                    JSONArray features = new JSONArray(pluginJson);
+                    for (int i = 0; i < features.length(); i++) {
+                        String label = features.optString(i, "").trim();
+                        if (!label.isEmpty()) {
+                            pluginFeatures.add(label);
+                        }
+                    }
+                } catch (Throwable error) {
+                    Log.w(TAG, "Unable to read plugin features", error);
+                }
+            }
         }
         if (savedInstanceState != null) {
             // Match LeviLauncher: never restore a second native Minecraft
@@ -326,20 +344,50 @@ public class GameHostActivity extends MainActivity {
         rightSidebar.setClickable(true);
         rightSidebar.setVisibility(View.GONE);
 
-        String[] leftFeatures = new String[] {
+        ArrayList<String> leftFeatures = new ArrayList<>(Arrays.asList(
                 "Fullbright",
                 "Fly Mode",
                 "Speed",
-                "No Fall",
-        };
-        String[] rightFeatures = new String[] {
+                "No Fall"));
+        ArrayList<String> rightFeatures = new ArrayList<>(Arrays.asList(
                 "X-Ray",
                 "ESP / Tracers",
                 "Auto Clicker",
-                "Reach",
-        };
-        for (int i = 0; i < leftFeatures.length; i++) {
-            TextView feature = menuFeatureButton(leftFeatures[i]);
+                "Reach"));
+        for (int i = 0; i < pluginFeatures.size(); i++) {
+            if ((i & 1) == 0) {
+                leftFeatures.add(pluginFeatures.get(i));
+            } else {
+                rightFeatures.add(pluginFeatures.get(i));
+            }
+        }
+
+        LinearLayout leftList = new LinearLayout(this);
+        leftList.setOrientation(LinearLayout.VERTICAL);
+        leftList.setGravity(Gravity.CENTER_VERTICAL);
+        ScrollView leftScroll = new ScrollView(this);
+        leftScroll.setFillViewport(true);
+        leftScroll.setVerticalScrollBarEnabled(false);
+        leftScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        leftScroll.addView(leftList, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        leftSidebar.addView(leftScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout rightList = new LinearLayout(this);
+        rightList.setOrientation(LinearLayout.VERTICAL);
+        rightList.setGravity(Gravity.CENTER_VERTICAL);
+        ScrollView rightScroll = new ScrollView(this);
+        rightScroll.setFillViewport(true);
+        rightScroll.setVerticalScrollBarEnabled(false);
+        rightScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        rightScroll.addView(rightList, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        rightSidebar.addView(rightScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        for (int i = 0; i < leftFeatures.size(); i++) {
+            TextView feature = menuFeatureButton(leftFeatures.get(i));
             if (i == 0) {
                 fullbrightButton = feature;
                 feature.setOnClickListener(v -> toggleFullbright());
@@ -349,16 +397,16 @@ public class GameHostActivity extends MainActivity {
             if (i > 0) {
                 featureParams.topMargin = dp(9);
             }
-            leftSidebar.addView(feature, featureParams);
+            leftList.addView(feature, featureParams);
         }
-        for (int i = 0; i < rightFeatures.length; i++) {
-            TextView feature = menuFeatureButton(rightFeatures[i]);
+        for (int i = 0; i < rightFeatures.size(); i++) {
+            TextView feature = menuFeatureButton(rightFeatures.get(i));
             LinearLayout.LayoutParams featureParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
             if (i > 0) {
                 featureParams.topMargin = dp(9);
             }
-            rightSidebar.addView(feature, featureParams);
+            rightList.addView(feature, featureParams);
         }
 
         FrameLayout.LayoutParams leftParams = new FrameLayout.LayoutParams(

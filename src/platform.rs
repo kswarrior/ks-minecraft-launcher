@@ -377,6 +377,23 @@ pub fn host_open_background_picker() -> Result<(), String> {
     Ok(())
 }
 
+pub fn host_open_plugin_picker() -> Result<(), String> {
+    let vm = vm()?;
+    let (mut guard, activity) = activity_and_env(vm)?;
+    let env: &mut JNIEnv = &mut guard;
+    let host_class = host_class()?;
+    let res = env.call_static_method(
+        host_class,
+        "openPluginPicker",
+        "(Landroid/content/Context;)V",
+        &[JValue::Object(activity.as_obj())],
+    );
+    if res.is_err() || env.exception_check().unwrap_or(false) {
+        return Err(java_exception_text(env));
+    }
+    Ok(())
+}
+
 pub fn host_import_installed() -> Result<(), String> {
     let vm = vm()?;
     let (mut guard, activity) = activity_and_env(vm)?;

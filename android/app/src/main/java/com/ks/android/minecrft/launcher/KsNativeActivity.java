@@ -15,6 +15,7 @@ public class KsNativeActivity extends NativeActivity {
     static final int REQUEST_PICK_SKIN = 0x4B55;
     static final int REQUEST_PICK_BACKGROUND = 0x4B56;
     static final int REQUEST_PICK_PACK = 0x4B57;
+    static final int REQUEST_PICK_PLUGIN = 0x4B58;
 
     static {
         // Ensure JNI methods exported by libks_mcl.so are visible to the app
@@ -54,6 +55,8 @@ public class KsNativeActivity extends NativeActivity {
             KsHost.onBackgroundPickerResult(this, resultCode, data);
         } else if (requestCode == REQUEST_PICK_PACK) {
             KsHost.onPackPickerResult(this, resultCode, data);
+        } else if (requestCode == REQUEST_PICK_PLUGIN) {
+            KsHost.onPluginPickerResult(this, resultCode, data);
         }
     }
 
