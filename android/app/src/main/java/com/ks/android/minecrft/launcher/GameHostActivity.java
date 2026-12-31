@@ -291,7 +291,8 @@ public class GameHostActivity extends MainActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
         int screenWidth = getResources().getDisplayMetrics().widthPixels;
-        int sidebarWidth = Math.min(dp(210), Math.max(dp(150), screenWidth * 30 / 100));
+        int sidebarWidth = Math.round(
+                Math.min(dp(210), Math.max(dp(150), screenWidth * 30 / 100)) * 1.75f);
 
         LinearLayout leftSidebar = new LinearLayout(this);
         leftSidebar.setOrientation(LinearLayout.VERTICAL);
@@ -496,7 +497,7 @@ public class GameHostActivity extends MainActivity {
         scrim.animate().cancel();
         left.animate().cancel();
         right.animate().cancel();
-        int slide = Math.max(dp(220), Math.max(left.getWidth(), right.getWidth()));
+        int slide = Math.max(dp(420), Math.max(left.getWidth(), right.getWidth()));
         if (open) {
             scrim.setVisibility(View.VISIBLE);
             scrim.setAlpha(0f);
