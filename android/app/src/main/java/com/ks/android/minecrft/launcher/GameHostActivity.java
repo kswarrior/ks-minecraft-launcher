@@ -4,6 +4,16 @@ import android.content.Intent;
 import android.content.res.AssetManager;
 import android.content.res.ColorStateList;
 import android.content.res.Resources;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.BitmapShader;
+import android.graphics.Canvas;
+import android.graphics.ColorFilter;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -12,9 +22,12 @@ import android.os.Bundle;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -91,7 +104,7 @@ public class GameHostActivity extends MainActivity {
     private FrameLayout modeMenuOverlay;
     private View modeMenuScrim;
     private View modeMenuPanel;
-    private TextView modeMenuButton;
+    private ImageView modeMenuButton;
     private TextView fullbrightButton;
     private boolean modeMenuOpen;
     private boolean fullbrightEnabled;
@@ -363,23 +376,72 @@ public class GameHostActivity extends MainActivity {
         panelParams.gravity = Gravity.CENTER;
         root.addView(panel, panelParams);
 
-        TextView button = new TextView(this);
-        button.setText("MENU");
-        button.setTextColor(0xFFFFFFFF);
-        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        button.setGravity(Gravity.CENTER);
-        button.setSingleLine(true);
-        button.setPadding(dp(13), 0, dp(13), 0);
-        button.setBackground(roundedBackground(accent, dp(18), 0x80FFFFFF, dp(1)));
+        final int buttonSize = dp(48);
+        Bitmap logo = BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
+        ImageView button = new ImageView(this);
+        button.setImageDrawable(new OctagonLogoDrawable(logo));
+        button.setScaleType(ImageView.ScaleType.FIT_CENTER);
         button.setElevation(dp(8));
         button.setClickable(true);
         button.setFocusable(true);
-        button.setOnClickListener(v -> setModeMenuOpen(!modeMenuOpen));
+        button.setContentDescription("Mode Menu");
+        int screenHeight = getResources().getDisplayMetrics().heightPixels;
         FrameLayout.LayoutParams buttonParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
-        buttonParams.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+                buttonSize, buttonSize);
+        buttonParams.gravity = Gravity.TOP | Gravity.START;
         buttonParams.leftMargin = dp(12);
+        buttonParams.topMargin = Math.max(dp(12), (screenHeight - buttonSize) / 2);
+        final float touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
+        button.setOnTouchListener(new View.OnTouchListener() {
+            private float downRawX;
+            private float downRawY;
+            private int startLeft;
+            private int startTop;
+            private boolean moved;
+
+            @Override
+            public boolean onTouch(View view, MotionEvent event) {
+                FrameLayout.LayoutParams params =
+                        (FrameLayout.LayoutParams) view.getLayoutParams();
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downRawX = event.getRawX();
+                        downRawY = event.getRawY();
+                        startLeft = params.leftMargin;
+                        startTop = params.topMargin;
+                        moved = false;
+                        view.setPressed(true);
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        float dx = event.getRawX() - downRawX;
+                        float dy = event.getRawY() - downRawY;
+                        if (!moved && Math.hypot(dx, dy) > touchSlop) {
+                            moved = true;
+                        }
+                        if (moved) {
+                            int maxLeft = Math.max(0, root.getWidth() - view.getWidth());
+                            int maxTop = Math.max(0, root.getHeight() - view.getHeight());
+                            params.leftMargin = Math.max(0, Math.min(maxLeft, startLeft + Math.round(dx)));
+                            params.topMargin = Math.max(0, Math.min(maxTop, startTop + Math.round(dy)));
+                            view.setLayoutParams(params);
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP:
+                        view.setPressed(false);
+                        if (!moved) {
+                            view.performClick();
+                            setModeMenuOpen(!modeMenuOpen);
+                        }
+                        return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        view.setPressed(false);
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        });
         root.addView(button, buttonParams);
 
         modeMenuOverlay = root;
@@ -442,7 +504,83 @@ public class GameHostActivity extends MainActivity {
             modeMenuPanel.setVisibility(open ? View.VISIBLE : View.GONE);
         }
         if (modeMenuButton != null) {
-            modeMenuButton.setText(open ? "CLOSE" : "MENU");
+            modeMenuButton.setAlpha(open ? 0.82f : 1f);
+        }
+    }
+
+    private static final class OctagonLogoDrawable extends Drawable {
+        private final Bitmap bitmap;
+        private final Paint logoPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path octagon = new Path();
+
+        OctagonLogoDrawable(Bitmap bitmap) {
+            this.bitmap = bitmap;
+            logoPaint.setShader(new BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+            borderPaint.setStyle(Paint.Style.STROKE);
+            borderPaint.setColor(0xCCFFFFFF);
+            borderPaint.setStrokeWidth(2f);
+        }
+
+        @Override
+        protected void onBoundsChange(android.graphics.Rect bounds) {
+            super.onBoundsChange(bounds);
+            float w = bounds.width();
+            float h = bounds.height();
+            float cx = bounds.left + w / 2f;
+            float cy = bounds.top + h / 2f;
+            float radius = Math.min(w, h) / 2f - 1.5f;
+            octagon.reset();
+            for (int i = 0; i < 8; i++) {
+                double angle = Math.PI / 8.0 + i * Math.PI / 4.0;
+                float x = cx + (float) Math.cos(angle) * radius;
+                float y = cy + (float) Math.sin(angle) * radius;
+                if (i == 0) {
+                    octagon.moveTo(x, y);
+                } else {
+                    octagon.lineTo(x, y);
+                }
+            }
+            octagon.close();
+            if (bitmap != null && bitmap.getWidth() > 0 && bitmap.getHeight() > 0) {
+                float scale = Math.max(
+                        bounds.width() / (float) bitmap.getWidth(),
+                        bounds.height() / (float) bitmap.getHeight());
+                float tx = bounds.left + (bounds.width() - bitmap.getWidth() * scale) / 2f;
+                float ty = bounds.top + (bounds.height() - bitmap.getHeight() * scale) / 2f;
+                Matrix matrix = new Matrix();
+                matrix.setScale(scale, scale);
+                matrix.postTranslate(tx, ty);
+                logoPaint.getShader().setLocalMatrix(matrix);
+            }
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            android.graphics.Rect bounds = getBounds();
+            int save = canvas.save();
+            canvas.clipPath(octagon);
+            canvas.drawRect(bounds, logoPaint);
+            canvas.restoreToCount(save);
+            canvas.drawPath(octagon, borderPaint);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            logoPaint.setAlpha(alpha);
+            borderPaint.setAlpha(alpha);
+            invalidateSelf();
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter colorFilter) {
+            logoPaint.setColorFilter(colorFilter);
+            invalidateSelf();
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
         }
     }
 
