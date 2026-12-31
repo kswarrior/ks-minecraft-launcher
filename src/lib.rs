@@ -272,6 +272,7 @@ pub fn handle_host_event(kind: i32, message: String) {
             let installed = platform::host_is_installed().unwrap_or(false);
             let _ = ui_weak.upgrade_in_event_loop(move |ui| {
                 ui.set_installed_available(installed);
+                refresh_accounts(&ui);
                 if ui.get_screen() == "launching" {
                     let mut show_error = false;
                     let mut err_text = String::new();
@@ -369,6 +370,17 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
 
     {
         let weak = ui.as_weak();
+        ui.on_accounts_requested(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let open = !ui.get_accounts_open();
+            if open {
+                refresh_accounts(&ui);
+            }
+            ui.set_accounts_open(open);
+        });
+    }
+    {
+        let weak = ui.as_weak();
         ui.on_accounts_refresh_requested(move || {
             let Some(ui) = weak.upgrade() else { return };
             refresh_accounts(&ui);
@@ -390,6 +402,7 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
                 ui.set_message(SharedString::from(error.as_str()));
             }
             refresh_accounts(&ui);
+            ui.set_accounts_open(false);
         });
     }
     {
@@ -522,6 +535,12 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
                 let _ = std::fs::create_dir_all(parent);
             }
             let _ = std::fs::remove_file(&status_path);
+
+            ui.set_accounts_open(false);
+            if let Err(error) = platform::host_prepare_account() {
+                ui.set_message(SharedString::from(error.as_str()));
+                return;
+            }
 
             ui.set_screen(SharedString::from("launching"));
             ui.set_launch_failed(false);

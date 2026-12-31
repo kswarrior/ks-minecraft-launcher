@@ -268,6 +268,129 @@ export component AppWindow inherits Window {
                 }
             }
         }
+        if root.accounts-open : Rectangle {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            background: transparent;
+            accounts-backdrop-ta := TouchArea {
+                clicked => { root.accounts-requested(); }
+            }
+        }
+        if root.accounts-open : Rectangle {
+            x: 78px;
+            y: 76px;
+            width: 340px;
+            height: 280px;
+            background: black;
+            border-width: 1px;
+            border-color: root.theme-color;
+            border-radius: 5px;
+            clip: true;
+            VerticalLayout {
+                padding: 10px;
+                spacing: 8px;
+                HorizontalLayout {
+                    height: 36px;
+                    spacing: 8px;
+                    Text {
+                        text: "Accounts";
+                        color: white;
+                        font-size: 18px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        background: transparent;
+                    }
+                    Rectangle {
+                        width: 86px;
+                        height: 34px;
+                        border-radius: 5px;
+                        border-width: 1px;
+                        border-color: white;
+                        background: add-account-ta.pressed ? #bbbbbb : (add-account-ta.has-hover ? #e0e0e0 : white);
+                        Image {
+                            x: 8px;
+                            y: (parent.height - self.height) / 2;
+                            width: 19px;
+                            height: 19px;
+                            source: @image-url("plus.svg");
+                        }
+                        Text {
+                            x: 31px;
+                            y: 0;
+                            width: parent.width - 36px;
+                            height: parent.height;
+                            text: "Add";
+                            color: black;
+                            font-size: 15px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            horizontal-alignment: left;
+                        }
+                        add-account-ta := TouchArea {
+                            clicked => { root.add-account-requested(); }
+                        }
+                    }
+                }
+                if root.accounts.length == 0 : Text {
+                    text: "No accounts yet";
+                    color: #888888;
+                    font-size: 15px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    vertical-stretch: 1;
+                }
+                if root.accounts.length > 0 : Rectangle {
+                    height: 206px;
+                    background: transparent;
+                    clip: true;
+                    Flickable {
+                        width: 100%;
+                        height: 100%;
+                        content-width: self.width;
+                        VerticalLayout {
+                            width: 100%;
+                            spacing: 6px;
+                            for account[idx] in root.accounts : Rectangle {
+                                height: 46px;
+                                width: 100%;
+                                border-radius: 5px;
+                                border-width: 1px;
+                                border-color: account.active ? root.theme-color : #666666;
+                                background: row-ta.pressed ? #444444 : (account.active ? #333333 : #000000);
+                                Image {
+                                    x: 10px;
+                                    y: (parent.height - self.height) / 2;
+                                    width: 22px;
+                                    height: 22px;
+                                    source: @image-url("account_light.svg");
+                                }
+                                Text {
+                                    x: 42px;
+                                    y: 0;
+                                    width: parent.width - 54px;
+                                    height: parent.height;
+                                    text: account.name;
+                                    color: white;
+                                    font-size: 15px;
+                                    font-weight: account.active ? 600 : 400;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: left;
+                                    overflow: elide;
+                                }
+                                row-ta := TouchArea {
+                                    clicked => { root.account-selected(idx); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if root.screen == "version" : Rectangle {
