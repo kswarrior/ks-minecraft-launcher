@@ -29,7 +29,8 @@
 1. **Account dropdown**
    - Home top-left now has the settings button and an account button beside it.
    - The account button displays the active account's username, or `Account` when none is saved.
-   - Tapping it opens a black dropdown panel with:
+   - Tapping it only toggles the dropdown state locally in the UI callback (does not perform a JNI refresh while handling the tap).
+   - It opens a black dropdown panel with:
      - header `Accounts`,
      - top-right `+ Add` button,
      - vertically scrollable saved-account rows,
@@ -40,7 +41,8 @@
 
 2. **Adding an account (`+ Add`)**
    - Calls Rust callback `add-account-requested` → `platform::host_open_account_login()`.
-   - `KsHost.openAccountLogin` now posts `startActivity` onto the Android main looper and catches launch errors instead of letting a JNI-thread activity launch crash the app.
+   - `KsHost.openAccountLogin` posts `startActivity` onto the Android main looper and catches launch errors instead of letting a JNI-thread activity launch crash the app.
+   - `AccountLoginActivity` is now a plain `android.app.Activity` with its own `LoginTheme` (no AppCompat theme dependency), full `onCreate` fallback error screen, and deprecated `onBackPressed` handling to reduce launch crash risk.
    - Opens `AccountLoginActivity`, which displays Microsoft sign-in **inside the app frame** using an embedded WebView:
      - black app frame with top bar and back control,
      - Microsoft authorization page loaded in a bordered WebView,
