@@ -371,6 +371,7 @@ export component AppWindow inherits Window {
     in-out property <[PackItem]> skin-packs: [];
     in-out property <[PackItem]> worlds: [];
     in-out property <bool> pack-importing: false;
+    in-out property <float> pack-progress: 0.0;
     in-out property <string> pack-status: "";
     property <[PackItem]> visible-packs: root.library-tab == 2
         ? root.worlds
@@ -1680,7 +1681,52 @@ export component AppWindow inherits Window {
                                 clicked => { root.import-pack-requested(root.library-tab); }
                             }
                         }
-                        if (root.library-tab == 0 || root.library-tab == 1 || root.library-tab == 2 || root.library-tab == 3) && root.pack-status != "" : Text {
+                        if (root.library-tab == 0 || root.library-tab == 1 || root.library-tab == 2 || root.library-tab == 3) && root.pack-importing : VerticalLayout {
+                            width: 100%;
+                            spacing: 4px;
+                            HorizontalLayout {
+                                width: 100%;
+                                height: 18px;
+                                Text {
+                                    text: root.pack-status == "" ? "Importing..." : root.pack-status;
+                                    color: #cccccc;
+                                    font-size: 13px;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: left;
+                                    overflow: elide;
+                                }
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    background: transparent;
+                                }
+                                Text {
+                                    text: round(clamp(root.pack-progress, 0.0, 1.0) * 100) + "%";
+                                    color: white;
+                                    font-size: 13px;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: right;
+                                }
+                            }
+                            Rectangle {
+                                width: 100%;
+                                height: 8px;
+                                border-radius: 4px;
+                                background: #ffffff1f;
+                                border-width: 1px;
+                                border-color: #ffffff26;
+                                clip: true;
+                                Rectangle {
+                                    x: 0;
+                                    y: 0;
+                                    height: 100%;
+                                    width: parent.width * clamp(root.pack-progress, 0.0, 1.0);
+                                    border-radius: 4px;
+                                    background: root.theme-color;
+                                }
+                            }
+                        }
+                        if (root.library-tab == 0 || root.library-tab == 1 || root.library-tab == 2 || root.library-tab == 3) && !root.pack-importing && root.pack-status != "" : Text {
                             width: 100%;
                             text: root.pack-status;
                             color: #cccccc;

@@ -527,19 +527,40 @@ pub fn handle_host_event(kind: i32, message: String) {
                 match state_part.as_str() {
                     "busy" => {
                         ui.set_pack_importing(true);
+                        ui.set_pack_progress(0.0);
                         ui.set_pack_status(SharedString::from(detail.as_str()));
+                    }
+                    "progress" => {
+                        let (percent_text, status) = detail
+                            .split_once('|')
+                            .map(|(p, s)| (p.to_string(), s.to_string()))
+                            .unwrap_or((detail.clone(), String::new()));
+                        let percent = percent_text
+                            .trim()
+                            .parse::<f32>()
+                            .unwrap_or(0.0)
+                            .clamp(0.0, 100.0)
+                            / 100.0;
+                        ui.set_pack_importing(true);
+                        ui.set_pack_progress(percent);
+                        if !status.is_empty() {
+                            ui.set_pack_status(SharedString::from(status.as_str()));
+                        }
                     }
                     "cancel" => {
                         ui.set_pack_importing(false);
+                        ui.set_pack_progress(0.0);
                         ui.set_pack_status(SharedString::default());
                     }
                     "done" => {
                         ui.set_pack_importing(false);
+                        ui.set_pack_progress(1.0);
                         ui.set_pack_status(SharedString::from(detail.as_str()));
                         refresh_packs(&ui);
                     }
                     "error" => {
                         ui.set_pack_importing(false);
+                        ui.set_pack_progress(0.0);
                         ui.set_pack_status(SharedString::from(detail.as_str()));
                     }
                     _ => {}
@@ -1047,9 +1068,11 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
                 "Choose a pack file..."
             };
             ui.set_pack_importing(true);
+            ui.set_pack_progress(0.0);
             ui.set_pack_status(SharedString::from(prompt));
             if let Err(error) = platform::host_open_pack_picker(&version_id, kind_name) {
                 ui.set_pack_importing(false);
+                ui.set_pack_progress(0.0);
                 ui.set_pack_status(SharedString::from(format!("Pack import failed: {error}").as_str()));
             }
         });

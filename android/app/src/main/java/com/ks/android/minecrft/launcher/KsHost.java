@@ -67,6 +67,25 @@ public final class KsHost {
         }
     }
 
+    private static final class PackImportProgress {
+        private int lastPercent = -1;
+        private String lastMessage = "";
+
+        void report(int percent, String message) {
+            int clamped = Math.max(0, Math.min(100, percent));
+            if (clamped < lastPercent) {
+                clamped = lastPercent;
+            }
+            String text = message == null ? "" : message;
+            if (clamped == lastPercent && text.equals(lastMessage)) {
+                return;
+            }
+            lastPercent = clamped;
+            lastMessage = text;
+            emit(12, "progress|" + clamped + "|" + text);
+        }
+    }
+
     private KsHost() {
     }
 
@@ -1498,15 +1517,17 @@ public final class KsHost {
     }
 
     private static void importWorldFromUri(Context context, Uri uri, String versionId) {
-        emitPackStatus("busy", "Importing world...");
         File workRoot = new File(new File(context.getFilesDir(), "ksmcl"),
                 "world_import_" + UUID.randomUUID());
+        PackImportProgress progress = new PackImportProgress();
         int imported = 0;
         try {
+            progress.report(0, "Copying world...");
             if (!workRoot.mkdirs()) {
                 throw new IOException("Could not create import folder");
             }
             File archive = new File(workRoot, "world.mcworld");
+            long totalBytes = queryOpenableSize(context, uri);
             InputStream raw = context.getContentResolver().openInputStream(uri);
             if (raw == null) {
                 throw new IOException("Selected file could not be opened");
@@ -1514,7 +1535,8 @@ public final class KsHost {
             try (InputStream input = new BufferedInputStream(raw);
                  OutputStream output = new BufferedOutputStream(
                          new FileOutputStream(archive), 256 * 1024)) {
-                copyStream(input, output);
+                copyStreamWithPackProgress(
+                        input, output, totalBytes, progress, 0, 15, "Copying world...");
             }
             if (archive.length() <= 0) {
                 throw new IOException("Selected file is empty");
@@ -1523,14 +1545,14 @@ public final class KsHost {
             if (!unpackDir.mkdirs()) {
                 throw new IOException("Could not create extraction folder");
             }
-            extractZip(archive, unpackDir);
+            extractZip(archive, unpackDir, progress, 15, 45, "Extracting world...");
             List<File> worldRoots = new ArrayList<>();
             findWorldRoots(unpackDir, worldRoots, 0);
             if (worldRoots.isEmpty()) {
                 throw new IOException("No Minecraft world found in this file");
             }
             for (File sourceRoot : worldRoots) {
-                installWorldDirectory(context, versionId, sourceRoot);
+                installWorldDirectory(context, versionId, sourceRoot, progress);
                 imported++;
             }
             emitPackStatus("done", "Imported " + imported + " world"
@@ -1562,7 +1584,10 @@ public final class KsHost {
     }
 
     private static void installWorldDirectory(
-            Context context, String versionId, File sourceRoot) throws IOException {
+            Context context,
+            String versionId,
+            File sourceRoot,
+            PackImportProgress progress) throws IOException {
         File worldsRoot = primaryWorldRoot(context, versionId);
         if (!worldsRoot.isDirectory() && !worldsRoot.mkdirs()
                 && !worldsRoot.isDirectory()) {
@@ -1573,7 +1598,13 @@ public final class KsHost {
             throw new IOException("Could not create world staging folder");
         }
         try {
-            copyDirectory(sourceRoot, tempTarget);
+            if (progress != null) {
+                progress.report(45, "Installing world...");
+            }
+            long totalBytes = directorySize(sourceRoot);
+            long[] doneBytes = new long[] { 0L };
+            copyDirectoryTracked(sourceRoot, tempTarget, progress, totalBytes, doneBytes,
+                    45, 95, "Installing world...");
             String baseName = Long.toString(System.currentTimeMillis());
             File finalTarget = new File(worldsRoot, baseName);
             int suffix = 2;
@@ -1607,15 +1638,17 @@ public final class KsHost {
             importWorldFromUri(context, uri, versionId);
             return;
         }
-        emitPackStatus("busy", "Importing pack...");
         File workRoot = new File(new File(context.getFilesDir(), "ksmcl"),
                 "pack_import_" + UUID.randomUUID());
+        PackImportProgress progress = new PackImportProgress();
         int imported = 0;
         try {
+            progress.report(0, "Copying pack...");
             if (!workRoot.mkdirs()) {
                 throw new IOException("Could not create import folder");
             }
             File archive = new File(workRoot, "input.pack");
+            long totalBytes = queryOpenableSize(context, uri);
             InputStream raw = context.getContentResolver().openInputStream(uri);
             if (raw == null) {
                 throw new IOException("Selected file could not be opened");
@@ -1623,13 +1656,14 @@ public final class KsHost {
             try (InputStream input = new BufferedInputStream(raw);
                  OutputStream output = new BufferedOutputStream(
                          new FileOutputStream(archive), 256 * 1024)) {
-                copyStream(input, output);
+                copyStreamWithPackProgress(
+                        input, output, totalBytes, progress, 0, 15, "Copying pack...");
             }
             if (archive.length() <= 0) {
                 throw new IOException("Selected file is empty");
             }
             imported = processPackArchive(
-                    context, versionId, archive, defaultKind, workRoot, 0);
+                    context, versionId, archive, defaultKind, workRoot, 0, progress);
             if (imported <= 0) {
                 throw new IOException("No valid Minecraft pack found in this file");
             }
@@ -1648,7 +1682,8 @@ public final class KsHost {
             File archive,
             int defaultKind,
             File workRoot,
-            int depth) throws IOException {
+            int depth,
+            PackImportProgress progress) throws IOException {
         if (depth > 4) {
             throw new IOException("Pack archive is nested too deeply");
         }
@@ -1656,7 +1691,10 @@ public final class KsHost {
         if (!unpackDir.mkdirs()) {
             throw new IOException("Could not create extraction folder");
         }
-        extractZip(archive, unpackDir);
+        if (progress != null) {
+            progress.report(15, "Extracting pack...");
+        }
+        extractZip(archive, unpackDir, progress, 15, 45, "Extracting pack...");
         List<File> packRoots = new ArrayList<>();
         List<File> nestedArchives = new ArrayList<>();
         findPackRoots(unpackDir, packRoots, nestedArchives);
@@ -1665,7 +1703,7 @@ public final class KsHost {
         for (File packRoot : packRoots) {
             try {
                 imported += installPackDirectory(
-                        context, versionId, packRoot, defaultKind);
+                        context, versionId, packRoot, defaultKind, progress);
             } catch (IOException error) {
                 lastError = error;
             }
@@ -1673,7 +1711,8 @@ public final class KsHost {
         for (File nested : nestedArchives) {
             try {
                 imported += processPackArchive(
-                        context, versionId, nested, defaultKind, workRoot, depth + 1);
+                        context, versionId, nested, defaultKind, workRoot, depth + 1,
+                        progress);
             } catch (IOException error) {
                 lastError = error;
             }
@@ -1685,8 +1724,33 @@ public final class KsHost {
     }
 
     private static void extractZip(File archive, File destDir) throws IOException {
+        extractZip(archive, destDir, null, 0, 0, "");
+    }
+
+    private static void extractZip(
+            File archive,
+            File destDir,
+            PackImportProgress progress,
+            int startPercent,
+            int endPercent,
+            String label) throws IOException {
         String destPrefix = destDir.getCanonicalPath() + File.separator;
         try (ZipFile zip = new ZipFile(archive)) {
+            long totalBytes = 0;
+            int totalEntries = 0;
+            Enumeration<? extends ZipEntry> countEntries = zip.entries();
+            while (countEntries.hasMoreElements()) {
+                ZipEntry entry = countEntries.nextElement();
+                if (entry == null || entry.isDirectory()) {
+                    continue;
+                }
+                totalEntries++;
+                if (entry.getSize() > 0) {
+                    totalBytes += entry.getSize();
+                }
+            }
+            long doneBytes = 0;
+            int doneEntries = 0;
             Enumeration<? extends ZipEntry> entries = zip.entries();
             boolean any = false;
             while (entries.hasMoreElements()) {
@@ -1714,11 +1778,40 @@ public final class KsHost {
                 try (InputStream input = new BufferedInputStream(zip.getInputStream(entry));
                      OutputStream output = new BufferedOutputStream(
                              new FileOutputStream(target), 256 * 1024)) {
-                    copyStream(input, output);
+                    byte[] buffer = new byte[256 * 1024];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) {
+                        output.write(buffer, 0, count);
+                        doneBytes += count;
+                        if (progress != null) {
+                            double ratio;
+                            if (totalBytes > 0) {
+                                ratio = Math.min(1.0, (double) doneBytes / (double) totalBytes);
+                            } else if (totalEntries > 0) {
+                                ratio = Math.min(1.0,
+                                        (double) doneEntries / (double) totalEntries);
+                            } else {
+                                ratio = 0.0;
+                            }
+                            int percent = startPercent
+                                    + (int) Math.round(ratio * (endPercent - startPercent));
+                            progress.report(percent, label);
+                        }
+                    }
+                }
+                doneEntries++;
+                if (progress != null && totalBytes <= 0 && totalEntries > 0) {
+                    int percent = startPercent
+                            + (int) Math.round(((double) doneEntries / totalEntries)
+                                    * (endPercent - startPercent));
+                    progress.report(percent, label);
                 }
             }
             if (!any) {
                 throw new IOException("Pack archive is empty");
+            }
+            if (progress != null) {
+                progress.report(endPercent, label);
             }
         }
     }
@@ -1753,8 +1846,11 @@ public final class KsHost {
     }
 
     private static int installPackDirectory(
-            Context context, String versionId, File packRoot, int defaultKind)
-            throws IOException {
+            Context context,
+            String versionId,
+            File packRoot,
+            int defaultKind,
+            PackImportProgress progress) throws IOException {
         JSONObject manifest = readPackManifest(packRoot);
         if (manifest == null) {
             throw new IOException("Pack manifest.json is missing or invalid");
@@ -1814,7 +1910,13 @@ public final class KsHost {
                 throw new IOException("Could not create pack staging folder");
             }
             try {
-                copyDirectory(packRoot, tempTarget);
+                if (progress != null) {
+                    progress.report(50, "Installing pack...");
+                }
+                long totalBytes = directorySize(packRoot);
+                long[] doneBytes = new long[] { 0L };
+                copyDirectoryTracked(packRoot, tempTarget, progress, totalBytes, doneBytes,
+                        50, 95, "Installing pack...");
                 File finalTarget;
                 if (existing != null) {
                     finalTarget = existing;
@@ -1902,6 +2004,122 @@ public final class KsHost {
             target = new File(packRootDir, candidate);
         }
         return candidate;
+    }
+
+    private static long copyStreamWithPackProgress(
+            InputStream input,
+            OutputStream output,
+            long totalBytes,
+            PackImportProgress progress,
+            int startPercent,
+            int endPercent,
+            String label) throws IOException {
+        byte[] buffer = new byte[256 * 1024];
+        long total = 0;
+        int lastReported = -1;
+        int count;
+        while ((count = input.read(buffer)) != -1) {
+            output.write(buffer, 0, count);
+            total += count;
+            if (progress != null && totalBytes > 0) {
+                double ratio = Math.min(1.0, (double) total / (double) totalBytes);
+                int percent = startPercent
+                        + (int) Math.round(ratio * (endPercent - startPercent));
+                if (percent != lastReported) {
+                    lastReported = percent;
+                    progress.report(percent, label);
+                }
+            }
+        }
+        if (progress != null) {
+            progress.report(endPercent, label);
+        }
+        return total;
+    }
+
+    private static long directorySize(File directory) {
+        long total = 0;
+        File[] files = directory.listFiles();
+        if (files == null) {
+            return 0;
+        }
+        for (File file : files) {
+            if (file == null) {
+                continue;
+            }
+            if (file.isDirectory()) {
+                total += directorySize(file);
+            } else if (file.isFile()) {
+                total += Math.max(0L, file.length());
+            }
+        }
+        return total;
+    }
+
+    private static void copyDirectoryTracked(
+            File source,
+            File destination,
+            PackImportProgress progress,
+            long totalBytes,
+            long[] doneBytes,
+            int startPercent,
+            int endPercent,
+            String label) throws IOException {
+        if (!destination.isDirectory() && !destination.mkdirs()
+                && !destination.isDirectory()) {
+            throw new IOException("Could not create directory: " + destination);
+        }
+        File[] files = source.listFiles();
+        if (files == null) {
+            return;
+        }
+        for (File file : files) {
+            if (file == null) {
+                continue;
+            }
+            File target = new File(destination, file.getName());
+            if (file.isDirectory()) {
+                copyDirectoryTracked(file, target, progress, totalBytes, doneBytes,
+                        startPercent, endPercent, label);
+            } else if (file.isFile()) {
+                copyFileTracked(file, target, progress, totalBytes, doneBytes,
+                        startPercent, endPercent, label);
+            }
+        }
+        if (progress != null && doneBytes[0] > 0 && totalBytes <= 0) {
+            progress.report(endPercent, label);
+        }
+    }
+
+    private static void copyFileTracked(
+            File source,
+            File destination,
+            PackImportProgress progress,
+            long totalBytes,
+            long[] doneBytes,
+            int startPercent,
+            int endPercent,
+            String label) throws IOException {
+        File parent = destination.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+            throw new IOException("Could not create directory: " + parent);
+        }
+        try (InputStream input = new BufferedInputStream(new FileInputStream(source));
+             OutputStream output = new BufferedOutputStream(
+                     new FileOutputStream(destination), 256 * 1024)) {
+            byte[] buffer = new byte[256 * 1024];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                output.write(buffer, 0, count);
+                doneBytes[0] += count;
+                if (progress != null && totalBytes > 0) {
+                    double ratio = Math.min(1.0, (double) doneBytes[0] / (double) totalBytes);
+                    int percent = startPercent
+                            + (int) Math.round(ratio * (endPercent - startPercent));
+                    progress.report(percent, label);
+                }
+            }
+        }
     }
 
     private static void copyDirectory(File source, File destination) throws IOException {
