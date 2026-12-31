@@ -1166,12 +1166,14 @@ export component AppWindow inherits Window {
                             HorizontalLayout {
                                 height: 20px;
                                 spacing: 8px;
-                                Rectangle {
-                                    width: 3px;
-                                    height: 16px;
-                                    border-radius: 2px;
-                                    background: root.theme-color;
-                                    vertical-alignment: center;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 3px;
+                                        height: 16px;
+                                        border-radius: 2px;
+                                        background: root.theme-color;
+                                    }
                                 }
                                 Text {
                                     text: "Environment & Resources";
@@ -1218,12 +1220,14 @@ export component AppWindow inherits Window {
                             HorizontalLayout {
                                 height: 22px;
                                 spacing: 8px;
-                                Rectangle {
-                                    width: 3px;
-                                    height: 16px;
-                                    border-radius: 2px;
-                                    background: root.theme-color;
-                                    vertical-alignment: center;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 3px;
+                                        height: 16px;
+                                        border-radius: 2px;
+                                        background: root.theme-color;
+                                    }
                                 }
                                 Text {
                                     text: "Launch Log";
@@ -1236,12 +1240,14 @@ export component AppWindow inherits Window {
                                     horizontal-stretch: 1;
                                     background: transparent;
                                 }
-                                Rectangle {
-                                    width: 8px;
-                                    height: 8px;
-                                    border-radius: 4px;
-                                    background: root.launch-failed ? #ff3b30 : root.theme-color;
-                                    vertical-alignment: center;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 8px;
+                                        height: 8px;
+                                        border-radius: 4px;
+                                        background: root.launch-failed ? #ff3b30 : root.theme-color;
+                                    }
                                 }
                                 Text {
                                     text: root.launch-failed ? "ERROR" : "LIVE";
