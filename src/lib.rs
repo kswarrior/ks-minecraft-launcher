@@ -525,6 +525,34 @@ pub fn handle_host_event(kind: i32, message: String) {
                 }
             });
         }
+        9 => {
+            // Background image imported and encoded to PNG by Android.
+            let Some(files_root) = current_files_root() else { return };
+            let _ = files_root;
+            let path = PathBuf::from(message);
+            let _ = ui_weak.upgrade_in_event_loop(move |ui| {
+                match slint::Image::load_from_path(&path) {
+                    Ok(image) => {
+                        ui.set_custom_background(image);
+                        ui.set_custom_background_available(true);
+                        ui.set_background_status(SharedString::from(""));
+                    }
+                    Err(_) => {
+                        ui.set_background_status(SharedString::from("Could not load imported background"));
+                    }
+                }
+            });
+        }
+        10 => {
+            // Background import cancelled or failed
+            let _ = ui_weak.upgrade_in_event_loop(move |ui| {
+                if message == "Background import cancelled" {
+                    ui.set_background_status(SharedString::from(""));
+                } else {
+                    ui.set_background_status(SharedString::from(message.as_str()));
+                }
+            });
+        }
         _ => {}
     }
 }
@@ -568,6 +596,22 @@ fn load_custom_skin(ui: &AppWindow, files_root: &Path) {
     ui.set_custom_skin_available(false);
 }
 
+fn background_dir(files_root: &Path) -> PathBuf {
+    files_root.join("ksmcl").join("backgrounds")
+}
+
+fn load_custom_background(ui: &AppWindow, files_root: &Path) {
+    let path = background_dir(files_root).join("custom_background.png");
+    if path.is_file() {
+        if let Ok(image) = slint::Image::load_from_path(&path) {
+            ui.set_custom_background(image);
+            ui.set_custom_background_available(true);
+            return;
+        }
+    }
+    ui.set_custom_background_available(false);
+}
+
 fn theme_settings_path(files_root: &Path) -> PathBuf {
     files_root.join("ksmcl").join("theme.properties")
 }
@@ -592,6 +636,18 @@ fn load_theme_settings(ui: &AppWindow, files_root: &Path) {
     {
         ui.set_background_blur(blur.clamp(0.0, 40.0));
     }
+    if let Some(blur) = props
+        .get("button_bar_blur")
+        .and_then(|v| v.parse::<f32>().ok())
+    {
+        ui.set_button_bar_blur(blur.clamp(0.0, 40.0));
+    }
+    if let Some(radius) = props.get("card_radius").and_then(|v| v.parse::<f32>().ok()) {
+        ui.set_card_radius(radius.clamp(0.0, 30.0));
+    }
+    if let Some(radius) = props.get("button_radius").and_then(|v| v.parse::<f32>().ok()) {
+        ui.set_button_radius(radius.clamp(0.0, 30.0));
+    }
     if let Some(skin) = props.get("player_skin").and_then(|v| v.parse::<i32>().ok()) {
         if skin == 0 || skin == 1 || (skin == 2 && ui.get_custom_skin_available()) {
             ui.set_player_skin(skin);
@@ -610,7 +666,7 @@ fn save_theme_settings(ui: &AppWindow, files_root: &Path) {
         .replace('\n', "")
         .replace('\r', "");
     let content = format!(
-        "theme_color=#{:02x}{:02x}{:02x}\ntheme_index={}\ncustom_hex={}\ncard_blur={}\nbackground_blur={}\nplayer_skin={}\n",
+        "theme_color=#{:02x}{:02x}{:02x}\ntheme_index={}\ncustom_hex={}\ncard_blur={}\nbackground_blur={}\nbutton_bar_blur={}\ncard_radius={}\nbutton_radius={}\nplayer_skin={}\n",
         color.red(),
         color.green(),
         color.blue(),
@@ -618,6 +674,9 @@ fn save_theme_settings(ui: &AppWindow, files_root: &Path) {
         custom_hex,
         ui.get_card_blur(),
         ui.get_background_blur(),
+        ui.get_button_bar_blur(),
+        ui.get_card_radius(),
+        ui.get_button_radius(),
         ui.get_player_skin(),
     );
     let _ = fs::write(path, content);
@@ -678,6 +737,7 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
     refresh_accounts(ui);
     ui.set_accounts_open(false);
     load_custom_skin(ui, &files_root);
+    load_custom_background(ui, &files_root);
     load_theme_settings(ui, &files_root);
 
     {
@@ -912,6 +972,28 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
                 ui.set_skin_status(SharedString::from(error.as_str()));
                 ui.set_skin_menu_open(true);
             }
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        ui.on_import_background_requested(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            if let Err(error) = platform::host_open_background_picker() {
+                ui.set_background_status(SharedString::from(error.as_str()));
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_reset_background_requested(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            if let Some(root) = current_files_root() {
+                let path = background_dir(&root).join("custom_background.png");
+                let _ = fs::remove_file(path);
+            }
+            ui.set_custom_background_available(false);
+            ui.set_background_status(SharedString::from(""));
         });
     }
 

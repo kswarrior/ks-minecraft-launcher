@@ -1,6 +1,8 @@
 package com.ks.android.minecrft.launcher;
 
 import android.app.Activity;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
@@ -137,6 +139,90 @@ public final class KsHost {
                 emit(8, "Skin import failed: " + describe(error));
             }
         }, "ks-import-skin");
+        thread.start();
+    }
+
+    public static void openBackgroundPicker(Context context) {
+        if (!(context instanceof Activity)) {
+            throw new IllegalArgumentException("Background picker requires an Activity context");
+        }
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("image/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        ((Activity) context).startActivityForResult(intent, KsNativeActivity.REQUEST_PICK_BACKGROUND);
+    }
+
+    public static void onBackgroundPickerResult(Context context, int resultCode, Intent data) {
+        if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
+            emit(10, "Background import cancelled");
+            return;
+        }
+        final Uri uri = data.getData();
+        final Context appContext = context.getApplicationContext();
+        Thread thread = new Thread(() -> {
+            try {
+                File dir = new File(new File(appContext.getFilesDir(), "ksmcl"), "backgrounds");
+                if (!dir.isDirectory() && !dir.mkdirs()) {
+                    throw new IOException("Could not create background folder");
+                }
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                try (InputStream in = appContext.getContentResolver().openInputStream(uri)) {
+                    if (in == null) {
+                        throw new IOException("Could not open selected image");
+                    }
+                    BitmapFactory.decodeStream(in, null, bounds);
+                }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                    throw new IOException("Selected file is not a valid image");
+                }
+                int sample = 1;
+                int maxDim = Math.max(bounds.outWidth, bounds.outHeight);
+                while (maxDim / sample > 2048) {
+                    sample *= 2;
+                }
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inSampleSize = sample;
+                opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                Bitmap bitmap;
+                try (InputStream in = appContext.getContentResolver().openInputStream(uri)) {
+                    if (in == null) {
+                        throw new IOException("Could not open selected image");
+                    }
+                    bitmap = BitmapFactory.decodeStream(in, null, opts);
+                }
+                if (bitmap == null) {
+                    throw new IOException("Selected file is not a valid image");
+                }
+                File dest = new File(dir, "custom_background.png");
+                File temp = new File(dir, ".custom_background.tmp");
+                try (OutputStream output = new BufferedOutputStream(new FileOutputStream(temp))) {
+                    if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
+                        bitmap.recycle();
+                        throw new IOException("Could not encode background image");
+                    }
+                    output.flush();
+                } finally {
+                    bitmap.recycle();
+                }
+                if (dest.exists() && !dest.delete()) {
+                    temp.delete();
+                    throw new IOException("Could not replace background image");
+                }
+                if (!temp.renameTo(dest)) {
+                    try (InputStream in = new FileInputStream(temp);
+                         OutputStream out = new BufferedOutputStream(new FileOutputStream(dest))) {
+                        copyStream(in, out);
+                        out.flush();
+                    }
+                    temp.delete();
+                }
+                emit(9, dest.getAbsolutePath());
+            } catch (Throwable error) {
+                emit(10, "Background import failed: " + describe(error));
+            }
+        }, "ks-import-background");
         thread.start();
     }
 
