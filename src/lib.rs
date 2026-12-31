@@ -211,7 +211,7 @@ pub fn handle_host_event(kind: i32, message: String) {
                     message.clone()
                 }
                 .as_str()));
-                ui.set_screen(SharedString::from("home"));
+                ui.set_screen(SharedString::from("version"));
             });
         }
         2 => {
@@ -219,7 +219,7 @@ pub fn handle_host_event(kind: i32, message: String) {
             let _ = ui_weak.upgrade_in_event_loop(move |ui| {
                 ui.set_busy(false);
                 ui.set_message(SharedString::from(message.as_str()));
-                ui.set_screen(SharedString::from("home"));
+                ui.set_screen(SharedString::from("version"));
             });
         }
         3 => {
@@ -316,6 +316,14 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
                     }
                 }
             }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_versions_requested(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            refresh_versions(&ui, None);
+            ui.set_screen(SharedString::from("version"));
         });
     }
     {
