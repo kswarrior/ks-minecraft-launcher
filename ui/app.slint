@@ -621,10 +621,11 @@ export component AppWindow inherits Window {
                         spacing: 8px;
                         GridLayout {
                             width: 100%;
-                            columns: root.width >= 720px ? 3 : 2;
                             spacing: 8px;
                             for item[idx] in root.versions : Rectangle {
                                 height: 82px;
+                                col: Math.mod(idx, 2);
+                                row: Math.floor(idx / 2);
                                 horizontal-stretch: 1;
                                 border-radius: 5px;
                                 background: transparent;
