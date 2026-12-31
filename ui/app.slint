@@ -183,6 +183,15 @@ export component AppWindow inherits Window {
         image-fit: ImageFit.cover;
     }
 
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        backdrop-blur: root.background-blur * 1px;
+    }
+
     if root.screen == "loading" : Rectangle {
         background: transparent;
         VerticalLayout {
@@ -385,7 +394,8 @@ export component AppWindow inherits Window {
             y: 76px;
             width: 340px;
             height: 280px;
-            background: black;
+            background: #00000080;
+            backdrop-blur: root.card-blur * 1px;
             border-width: 1px;
             border-color: root.theme-color;
             border-radius: 5px;
@@ -463,7 +473,7 @@ export component AppWindow inherits Window {
                                 border-radius: 5px;
                                 border-width: 1px;
                                 border-color: account.active ? root.theme-color : #666666;
-                                background: row-ta.pressed ? #444444 : (account.active ? #333333 : #000000);
+                                background: row-ta.pressed ? #444444cc : (account.active ? #33333399 : #00000080);
                                 Image {
                                     x: 10px;
                                     y: (parent.height - self.height) / 2;
@@ -572,6 +582,7 @@ export component AppWindow inherits Window {
                 vertical-stretch: 1;
                 width: 100%;
                 background: transparent;
+                backdrop-blur: root.card-blur * 1px;
                 border-width: 1px;
                 border-color: #666666;
                 border-radius: 5px;
@@ -588,7 +599,7 @@ export component AppWindow inherits Window {
                             height: 66px;
                             width: 100%;
                             border-radius: 5px;
-                            background: black;
+                            background: #000000b3;
                             border-width: 1px;
                             border-color: idx == root.selected-index ? root.theme-color : #444444;
                             Text {
@@ -618,7 +629,7 @@ export component AppWindow inherits Window {
                                 border-width: 1px;
                                 border-color: root.theme-color;
                                 border-radius: 5px;
-                                background: black;
+                                background: #000000b3;
                                 Text {
                                     text: "Selected";
                                     color: root.theme-color;
@@ -679,14 +690,6 @@ export component AppWindow inherits Window {
 
     if root.screen == "settings" : Rectangle {
         background: transparent;
-        Rectangle {
-            x: 0;
-            y: 0;
-            width: 100%;
-            height: 100%;
-            background: transparent;
-            backdrop-blur: root.background-blur * 1px;
-        }
         VerticalLayout {
             padding: 18px;
             spacing: 12px;
@@ -937,7 +940,8 @@ export component AppWindow inherits Window {
             spacing: 14px;
             Rectangle {
                 width: 70%;
-                background: black;
+                background: #00000080;
+                backdrop-blur: root.card-blur * 1px;
                 border-width: 1px;
                 border-color: #666666;
                 border-radius: 5px;
