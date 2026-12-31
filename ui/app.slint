@@ -69,9 +69,9 @@ export component AppWindow inherits Window {
     in-out property <bool> busy: false;
     in-out property <bool> launch-failed: false;
     in-out property <bool> installed-available: false;
-    in-out property <color> theme-color: white;
+    in-out property <color> theme-color: #006400;
     in-out property <int> theme-index: 0;
-    in-out property <string> custom-hex: "#FFFFFF";
+    in-out property <string> custom-hex: "#006400";
     in-out property <[AccountItem]> accounts: [];
     in-out property <bool> accounts-open: false;
     in-out property <bool> add-menu-open: false;
@@ -640,10 +640,10 @@ export component AppWindow inherits Window {
                     HorizontalLayout {
                         spacing: 8px;
                         ColorSwatch {
-                            swatch-color: white;
+                            swatch-color: #006400;
                             selected: root.theme-index == 0;
                             selected-color: root.theme-color;
-                            clicked => { root.theme-index = 0; root.theme-color = white; }
+                            clicked => { root.theme-index = 0; root.theme-color = #006400; }
                         }
                         ColorSwatch {
                             swatch-color: #ff3b30;
