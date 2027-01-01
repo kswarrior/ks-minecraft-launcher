@@ -83,6 +83,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStream;
@@ -234,6 +235,8 @@ public class GameHostActivity extends MainActivity {
     private long hudLastCpuTotalTicks = -1L;
     private long hudLastCpuIdleTicks = -1L;
     private int hudLastCpuPercent = -1;
+    private int hudLastGpuPercent = -1;
+    private String hudLastRamText = "--";
     private final Runnable hudStatsRunnable = new Runnable() {
         @Override
         public void run() {
@@ -3862,6 +3865,518 @@ public class GameHostActivity extends MainActivity {
         return panel;
     }
 
+    private void initHudItems() {
+        if (!hudItems.isEmpty()) {
+            return;
+        }
+        addHudItem("fps", "FPS Counter", 0.02f, 0.04f);
+        addHudItem("cpu", "CPU", 0.02f, 0.10f);
+        addHudItem("gpu", "GPU", 0.02f, 0.16f);
+        addHudItem("ram", "RAM", 0.02f, 0.22f);
+        loadHudConfig();
+    }
+
+    private void addHudItem(String id, String label, float x, float y) {
+        HudItem item = new HudItem();
+        item.id = id;
+        item.label = label;
+        item.x = x;
+        item.y = y;
+        hudItems.add(item);
+    }
+
+    private HudItem findHudItem(String id) {
+        for (HudItem item : hudItems) {
+            if (item.id.equals(id)) {
+                return item;
+            }
+        }
+        return null;
+    }
+
+    private void loadHudConfig() {
+        android.content.SharedPreferences prefs =
+                getSharedPreferences("ksmcl_hud", MODE_PRIVATE);
+        for (HudItem item : hudItems) {
+            item.enabled = prefs.getBoolean("enabled_" + item.id, false);
+            item.x = clamp01(prefs.getFloat("x_" + item.id, item.x));
+            item.y = clamp01(prefs.getFloat("y_" + item.id, item.y));
+        }
+    }
+
+    private void saveHudConfig(boolean announce) {
+        android.content.SharedPreferences.Editor editor =
+                getSharedPreferences("ksmcl_hud", MODE_PRIVATE).edit();
+        for (HudItem item : hudItems) {
+            editor.putBoolean("enabled_" + item.id, item.enabled);
+            editor.putFloat("x_" + item.id, clamp01(item.x));
+            editor.putFloat("y_" + item.id, clamp01(item.y));
+        }
+        editor.apply();
+        if (announce) {
+            showToast("HUD saved");
+        }
+    }
+
+    private LinearLayout buildHudPanel() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setGravity(Gravity.TOP);
+
+        TextView label = new TextView(this);
+        label.setText("HUD Elements");
+        label.setTextColor(0xFFB0B7C3);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        panel.addView(label, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView editButton = menuActionButton("Edit", v -> openHudEditor());
+        LinearLayout.LayoutParams editParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        editParams.topMargin = dp(6);
+        panel.addView(editButton, editParams);
+
+        for (int i = 0; i < hudItems.size(); i++) {
+            final HudItem item = hudItems.get(i);
+            LinearLayout row = menuToggleRow(item.label);
+            Switch toggle = (Switch) row.getTag();
+            item.toggleRow = row;
+            item.toggleSwitch = toggle;
+            updateHudToggleRow(item);
+            row.setOnClickListener(v -> toggleHudItem(item, true));
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+            rowParams.topMargin = dp(8);
+            panel.addView(row, rowParams);
+        }
+        return panel;
+    }
+
+    private void updateHudToggleRow(HudItem item) {
+        if (item == null) {
+            return;
+        }
+        if (item.toggleSwitch != null) {
+            item.toggleSwitch.setChecked(item.enabled);
+        }
+        if (item.toggleRow != null) {
+            item.toggleRow.setBackground(pressableBackground(
+                    overlayToggleRowFill(item.enabled), dp(10), 0, 0));
+        }
+    }
+
+    private void toggleHudItem(HudItem item, boolean announce) {
+        if (item == null) {
+            return;
+        }
+        item.enabled = !item.enabled;
+        updateHudToggleRow(item);
+        saveHudConfig(false);
+        renderHudOverlay();
+        updateHudFpsTracking();
+        if (announce) {
+            showToast(item.label + (item.enabled ? " enabled" : " disabled"));
+        }
+    }
+
+    private void renderHudOverlay() {
+        if (hudOverlayLayer == null) {
+            return;
+        }
+        hudOverlayLayer.removeAllViews();
+        initHudItems();
+        for (HudItem item : hudItems) {
+            if (!hudEditorActive && !item.enabled) {
+                item.view = null;
+                continue;
+            }
+            TextView view = new TextView(this);
+            view.setTextColor(0xFFFFFFFF);
+            view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            view.setGravity(Gravity.CENTER);
+            view.setSingleLine(true);
+            view.setPadding(dp(8), dp(4), dp(8), dp(4));
+            view.setTag(item);
+            item.view = view;
+            updateHudViewAppearance(item, view);
+            updateHudItemText(item);
+            hudOverlayLayer.addView(view, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            if (hudEditorActive) {
+                view.setOnTouchListener(createHudTouchListener(item, view));
+            }
+            view.post(() -> positionHudView(view, item));
+        }
+        updateHudStats();
+    }
+
+    private void updateHudViewAppearance(HudItem item, TextView view) {
+        if (item == null || view == null) {
+            return;
+        }
+        int accent = overlayAccent | 0xFF000000;
+        int fill = hudEditorActive && item.enabled
+                ? ((overlayAccent & 0x00FFFFFF) | 0xCC000000)
+                : 0xB3000000;
+        int border = hudEditorActive ? accent : 0x66FFFFFF;
+        view.setBackground(roundedBackground(fill, dp(6), border, dp(1)));
+        view.setAlpha(hudEditorActive && !item.enabled ? 0.55f : 1f);
+    }
+
+    private void positionHudView(View view, HudItem item) {
+        if (hudOverlayLayer == null || view == null || item == null) {
+            return;
+        }
+        int layerWidth = hudOverlayLayer.getWidth();
+        int layerHeight = hudOverlayLayer.getHeight();
+        if (layerWidth <= 0) {
+            layerWidth = getResources().getDisplayMetrics().widthPixels;
+        }
+        if (layerHeight <= 0) {
+            layerHeight = getResources().getDisplayMetrics().heightPixels;
+        }
+        int viewWidth = view.getWidth() > 0 ? view.getWidth() : view.getMeasuredWidth();
+        int viewHeight = view.getHeight() > 0 ? view.getHeight() : view.getMeasuredHeight();
+        float maxX = Math.max(0f, layerWidth - viewWidth);
+        float maxY = Math.max(0f, layerHeight - viewHeight);
+        view.setX(clamp01(item.x) * maxX);
+        view.setY(clamp01(item.y) * maxY);
+    }
+
+    private void positionAllHudViews() {
+        if (hudOverlayLayer == null) {
+            return;
+        }
+        for (int i = 0; i < hudOverlayLayer.getChildCount(); i++) {
+            View child = hudOverlayLayer.getChildAt(i);
+            if (child != null && child.getTag() instanceof HudItem) {
+                positionHudView(child, (HudItem) child.getTag());
+            }
+        }
+    }
+
+    private View.OnTouchListener createHudTouchListener(HudItem item, View view) {
+        final int touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
+        return new View.OnTouchListener() {
+            private float downRawX;
+            private float downRawY;
+            private float startX;
+            private float startY;
+            private boolean moved;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                if (!hudEditorActive) {
+                    return false;
+                }
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downRawX = event.getRawX();
+                        downRawY = event.getRawY();
+                        startX = v.getX();
+                        startY = v.getY();
+                        moved = false;
+                        v.setPressed(true);
+                        v.setAlpha(0.8f);
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        float dx = event.getRawX() - downRawX;
+                        float dy = event.getRawY() - downRawY;
+                        if (!moved && Math.hypot(dx, dy) > touchSlop) {
+                            moved = true;
+                        }
+                        if (moved) {
+                            int layerWidth = hudOverlayLayer != null
+                                    ? hudOverlayLayer.getWidth()
+                                    : getResources().getDisplayMetrics().widthPixels;
+                            int layerHeight = hudOverlayLayer != null
+                                    ? hudOverlayLayer.getHeight()
+                                    : getResources().getDisplayMetrics().heightPixels;
+                            float maxX = Math.max(0f,
+                                    layerWidth - v.getWidth());
+                            float maxY = Math.max(0f,
+                                    layerHeight - v.getHeight());
+                            float nx = Math.max(0f, Math.min(maxX, startX + dx));
+                            float ny = Math.max(0f, Math.min(maxY, startY + dy));
+                            v.setX(nx);
+                            v.setY(ny);
+                            item.x = maxX > 0f ? nx / maxX : 0f;
+                            item.y = maxY > 0f ? ny / maxY : 0f;
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP:
+                        v.setPressed(false);
+                        updateHudViewAppearance(item, (TextView) v);
+                        if (moved) {
+                            saveHudConfig(false);
+                        }
+                        return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        v.setPressed(false);
+                        updateHudViewAppearance(item, (TextView) v);
+                        return true;
+                    default:
+                        return true;
+                }
+            }
+        };
+    }
+
+    private void openHudEditor() {
+        if (hudEditorActive || controlEditorActive || modeMenuOverlay == null) {
+            return;
+        }
+        initHudItems();
+        setControlDropdownOpen(false);
+        closeActiveModeDialog();
+        releaseSyntheticTouchMouse();
+        releaseAllControlKeys();
+        hudEditorActive = true;
+        setModeMenuOpen(false);
+        if (modeMenuButton != null) {
+            modeMenuButton.setVisibility(View.GONE);
+        }
+        if (controlOverlayLayer != null) {
+            controlOverlayLayer.setVisibility(View.GONE);
+        }
+        renderHudOverlay();
+        if (hudEditorTopBar != null) {
+            hudEditorTopBar.animate().cancel();
+            hudEditorTopBar.setVisibility(View.VISIBLE);
+            hudEditorTopBar.setAlpha(0f);
+            hudEditorTopBar.animate().alpha(1f).setDuration(160).start();
+        }
+        updateHudFpsTracking();
+    }
+
+    private void closeHudEditor(boolean announce) {
+        if (!hudEditorActive) {
+            return;
+        }
+        saveHudConfig(announce);
+        hudEditorActive = false;
+        if (hudEditorTopBar != null) {
+            hudEditorTopBar.animate().cancel();
+            hudEditorTopBar.setVisibility(View.GONE);
+        }
+        if (modeMenuButton != null) {
+            modeMenuButton.setVisibility(View.VISIBLE);
+        }
+        if (controlOverlayLayer != null) {
+            controlOverlayLayer.setVisibility(View.VISIBLE);
+        }
+        renderHudOverlay();
+        refreshControlVisibility(true);
+        updateHudFpsTracking();
+    }
+
+    private View buildHudEditorTopBar() {
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        SidebarBackdropDrawable barBackground =
+                modeSurfaceDrawable(dp(12), 0x40FFFFFF, dp(1));
+        scroll.setBackground(barBackground);
+        bindModeBackdrop(scroll, barBackground, false);
+        scroll.setPadding(dp(6), dp(6), dp(6), dp(6));
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+
+        String[] labels = {"Save", "Exit"};
+        View.OnClickListener[] actions = {
+                v -> {
+                    saveHudConfig(true);
+                    closeHudEditor(false);
+                },
+                v -> closeHudEditor(false)
+        };
+        for (int i = 0; i < labels.length; i++) {
+            TextView button = menuActionButton(labels[i], actions[i]);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+            if (i > 0) {
+                params.leftMargin = dp(6);
+            }
+            row.addView(button, params);
+        }
+        scroll.addView(row, new HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        return scroll;
+    }
+
+    private void updateHudItemText(HudItem item) {
+        if (item == null || item.view == null) {
+            return;
+        }
+        String text;
+        if ("fps".equals(item.id)) {
+            text = "FPS: " + (hudLastFps >= 0 ? String.valueOf(hudLastFps) : "--");
+        } else if ("cpu".equals(item.id)) {
+            text = "CPU: " + (hudLastCpuPercent >= 0
+                    ? hudLastCpuPercent + "%" : "--");
+        } else if ("gpu".equals(item.id)) {
+            text = "GPU: " + (hudLastGpuPercent >= 0
+                    ? hudLastGpuPercent + "%" : "N/A");
+        } else if ("ram".equals(item.id)) {
+            text = "RAM: " + (hudLastRamText == null ? "--" : hudLastRamText);
+        } else {
+            text = item.label;
+        }
+        item.view.setText(text);
+    }
+
+    private void updateHudStats() {
+        sampleHudCpu();
+        hudLastGpuPercent = readHudGpuPercent();
+        hudLastRamText = readHudRamText();
+        for (HudItem item : hudItems) {
+            updateHudItemText(item);
+        }
+    }
+
+    private void sampleHudCpu() {
+        BufferedReader reader = null;
+        try {
+            reader = new BufferedReader(new FileReader("/proc/stat"));
+            String line = reader.readLine();
+            if (line == null || !line.startsWith("cpu")) {
+                return;
+            }
+            String[] parts = line.trim().split("\\s+");
+            long total = 0L;
+            long idle = 0L;
+            for (int i = 1; i < parts.length; i++) {
+                try {
+                    long value = Long.parseLong(parts[i]);
+                    total += value;
+                    if (i == 4 || i == 5) {
+                        idle += value;
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            if (total <= 0L) {
+                return;
+            }
+            if (hudLastCpuTotalTicks >= 0L && total > hudLastCpuTotalTicks) {
+                long totalDelta = total - hudLastCpuTotalTicks;
+                long idleDelta = idle - hudLastCpuIdleTicks;
+                float percent = (totalDelta - idleDelta) * 100f / totalDelta;
+                hudLastCpuPercent = Math.max(0, Math.min(100,
+                        Math.round(percent)));
+            } else {
+                float percent = (total - idle) * 100f / total;
+                hudLastCpuPercent = Math.max(0, Math.min(100,
+                        Math.round(percent)));
+            }
+            hudLastCpuTotalTicks = total;
+            hudLastCpuIdleTicks = idle;
+        } catch (Throwable ignored) {
+        } finally {
+            if (reader != null) {
+                try {
+                    reader.close();
+                } catch (IOException ignored) {
+                }
+            }
+        }
+    }
+
+    private int readHudGpuPercent() {
+        String[] paths = {
+                "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage",
+                "/sys/devices/platform/kgsl-3d0.0/kgsl/kgsl-3d0/gpu_busy_percentage",
+                "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage",
+                "/sys/kernel/gpu/gpu_busy",
+                "/sys/devices/platform/gpu/busy"
+        };
+        for (String path : paths) {
+            File file = new File(path);
+            if (!file.isFile() || !file.canRead()) {
+                continue;
+            }
+            BufferedReader reader = null;
+            try {
+                reader = new BufferedReader(new FileReader(file));
+                String line = reader.readLine();
+                if (line == null) {
+                    continue;
+                }
+                String value = line.trim().replace("%", "").trim();
+                int space = value.indexOf(' ');
+                if (space > 0) {
+                    value = value.substring(0, space);
+                }
+                float percent = Float.parseFloat(value);
+                return Math.max(0, Math.min(100, Math.round(percent)));
+            } catch (Throwable ignored) {
+            } finally {
+                if (reader != null) {
+                    try {
+                        reader.close();
+                    } catch (IOException ignored) {
+                    }
+                }
+            }
+        }
+        return -1;
+    }
+
+    private String readHudRamText() {
+        try {
+            ActivityManager manager =
+                    (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            if (manager == null) {
+                return "--";
+            }
+            ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
+            manager.getMemoryInfo(info);
+            if (info.totalMem <= 0L) {
+                return "--";
+            }
+            double totalGb = info.totalMem / 1073741824.0;
+            double usedGb = (info.totalMem - info.availMem) / 1073741824.0;
+            return String.format(Locale.US, "%.1f/%.1f GB", usedGb, totalGb);
+        } catch (Throwable ignored) {
+            return "--";
+        }
+    }
+
+    private void updateHudFpsTracking() {
+        boolean fpsEnabled = false;
+        for (HudItem item : hudItems) {
+            if ("fps".equals(item.id) && item.enabled) {
+                fpsEnabled = true;
+                break;
+            }
+        }
+        boolean need = hudOverlayLayer != null && runtimeStarted && !failed
+                && (hudEditorActive || fpsEnabled);
+        if (need && !hudFpsTracking) {
+            hudFpsTracking = true;
+            hudFpsFrames = 0L;
+            hudFpsStartedMs = 0L;
+            Choreographer.getInstance().postFrameCallback(hudFpsCallback);
+        } else if (!need && hudFpsTracking) {
+            hudFpsTracking = false;
+            Choreographer.getInstance().removeFrameCallback(hudFpsCallback);
+            hudLastFps = -1;
+            for (HudItem item : hudItems) {
+                if ("fps".equals(item.id)) {
+                    updateHudItemText(item);
+                }
+            }
+        }
+    }
+
     private void showControlPresetMenu() {
         setControlDropdownOpen(!controlDropdownOpen);
     }
@@ -4599,7 +5114,8 @@ public class GameHostActivity extends MainActivity {
         if (view == null || item == null) {
             return;
         }
-        boolean visible = controlEditorActive || shouldShowControl(item, controlInWorld);
+        boolean visible = !hudEditorActive
+                && (controlEditorActive || shouldShowControl(item, controlInWorld));
         view.setVisibility(visible ? View.VISIBLE : View.GONE);
     }
 
@@ -4620,7 +5136,8 @@ public class GameHostActivity extends MainActivity {
                 continue;
             }
             ControlItem item = (ControlItem) child.getTag();
-            boolean visible = controlEditorActive || shouldShowControl(item, inWorld);
+            boolean visible = !hudEditorActive
+                    && (controlEditorActive || shouldShowControl(item, inWorld));
             child.setVisibility(visible ? View.VISIBLE : View.GONE);
             if (!visible) {
                 hidControl = true;
@@ -5665,7 +6182,7 @@ public class GameHostActivity extends MainActivity {
         if (!runtimeStarted || failed) {
             return true;
         }
-        if (controlEditorActive || modeMenuOpen) {
+        if (controlEditorActive || hudEditorActive || modeMenuOpen) {
             releaseSyntheticTouchMouse();
             return true;
         }
@@ -6813,7 +7330,7 @@ public class GameHostActivity extends MainActivity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         String[] labels = left
-                ? new String[] {"Control", "Tap-2", "Tap-3"}
+                ? new String[] {"Control", "HUD", "Tap-3"}
                 : new String[] {"Tap-1", "Tap-2", "Tap-3", "Tap-4", "Tap-5"};
         for (int i = 0; i < labels.length; i++) {
             final int index = i;
@@ -6862,14 +7379,19 @@ public class GameHostActivity extends MainActivity {
         }
         if (left) {
             boolean showControl = selectedIndex == 0;
+            boolean showHud = selectedIndex == 1;
             if (!showControl) {
                 setControlDropdownOpen(false);
             }
             if (leftControlPanel != null) {
                 leftControlPanel.setVisibility(showControl ? View.VISIBLE : View.GONE);
             }
+            if (leftHudPanel != null) {
+                leftHudPanel.setVisibility(showHud ? View.VISIBLE : View.GONE);
+            }
             if (leftFeaturePanel != null) {
-                leftFeaturePanel.setVisibility(showControl ? View.GONE : View.VISIBLE);
+                leftFeaturePanel.setVisibility(showControl || showHud
+                        ? View.GONE : View.VISIBLE);
             }
         }
     }
@@ -6932,6 +7454,7 @@ public class GameHostActivity extends MainActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
         loadControlPresets();
+        initHudItems();
         controlOverlayLayer = new FrameLayout(this);
         controlOverlayLayer.setClipChildren(false);
         // Empty touches inside the control layer must still start the look
@@ -6943,6 +7466,14 @@ public class GameHostActivity extends MainActivity {
         controlOverlayLayer.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->
                 positionAllControlViews());
         root.addView(controlOverlayLayer, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        hudOverlayLayer = new FrameLayout(this);
+        hudOverlayLayer.setClipChildren(false);
+        hudOverlayLayer.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->
+                positionAllHudViews());
+        root.addView(hudOverlayLayer, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -6989,12 +7520,16 @@ public class GameHostActivity extends MainActivity {
         leftList.setOrientation(LinearLayout.VERTICAL);
         leftList.setGravity(Gravity.TOP);
         leftControlPanel = buildControlPanel();
+        leftHudPanel = buildHudPanel();
+        leftHudPanel.setVisibility(View.GONE);
         leftFeaturePanel = new LinearLayout(this);
         modeMenuLeftFeatures = leftFeaturePanel;
         leftFeaturePanel.setOrientation(LinearLayout.VERTICAL);
         leftFeaturePanel.setGravity(Gravity.CENTER_VERTICAL);
         leftFeaturePanel.setVisibility(View.GONE);
         leftList.addView(leftControlPanel, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        leftList.addView(leftHudPanel, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         leftList.addView(leftFeaturePanel, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -7169,6 +7704,14 @@ public class GameHostActivity extends MainActivity {
         editorBarParams.setMargins(dp(8), dp(10), dp(8), 0);
         root.addView(controlEditorTopBar, editorBarParams);
 
+        hudEditorTopBar = buildHudEditorTopBar();
+        hudEditorTopBar.setVisibility(View.GONE);
+        FrameLayout.LayoutParams hudEditorBarParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hudEditorBarParams.gravity = Gravity.TOP;
+        hudEditorBarParams.setMargins(dp(8), dp(10), dp(8), 0);
+        root.addView(hudEditorTopBar, hudEditorBarParams);
+
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 Insets ime = insets.getInsets(WindowInsets.Type.ime());
@@ -7203,8 +7746,12 @@ public class GameHostActivity extends MainActivity {
         }
         root.requestApplyInsets();
         renderControlOverlay();
+        renderHudOverlay();
         controlVisibilityHandler.removeCallbacks(controlVisibilityRunnable);
         controlVisibilityHandler.post(controlVisibilityRunnable);
+        hudStatsHandler.removeCallbacks(hudStatsRunnable);
+        hudStatsHandler.post(hudStatsRunnable);
+        updateHudFpsTracking();
         preloadPluginScripts();
         root.postDelayed(this::forceKeyboardMouseInputMode, 600);
         root.postDelayed(this::forceKeyboardMouseInputMode, 2000);
@@ -7816,6 +8363,11 @@ public class GameHostActivity extends MainActivity {
     @Override
     protected void onDestroy() {
         controlVisibilityHandler.removeCallbacks(controlVisibilityRunnable);
+        hudStatsHandler.removeCallbacks(hudStatsRunnable);
+        if (hudFpsTracking) {
+            hudFpsTracking = false;
+            Choreographer.getInstance().removeFrameCallback(hudFpsCallback);
+        }
         try {
             setLeviKeepRunningInBackground(false);
         } catch (Throwable ignored) {
