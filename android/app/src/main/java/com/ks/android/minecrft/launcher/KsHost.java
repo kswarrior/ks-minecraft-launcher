@@ -608,6 +608,10 @@ public final class KsHost {
                     readThemeFloat(filesRoot, "menu_blur", 18f));
             intent.putExtra(GameHostActivity.EXTRA_MENU_OPACITY,
                     readThemeFloat(filesRoot, "menu_opacity", 78f));
+            intent.putExtra(GameHostActivity.EXTRA_MENU_CARD_BLUR,
+                    readThemeFloat(filesRoot, "menu_card_blur", 18f));
+            intent.putExtra(GameHostActivity.EXTRA_MENU_CARD_OPACITY,
+                    readThemeFloat(filesRoot, "menu_card_opacity", 78f));
             intent.putExtra(GameHostActivity.EXTRA_MENU_SURFACE_STYLE,
                     readThemeInt(filesRoot, "menu_surface_style", 1));
             intent.putExtra(GameHostActivity.EXTRA_MENU_BUTTON_STYLE,

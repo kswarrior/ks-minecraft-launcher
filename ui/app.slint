@@ -479,6 +479,8 @@ export component AppWindow inherits Window {
     in-out property <float> button-bar-blur: 12;
     in-out property <float> menu-blur: 18;
     in-out property <float> menu-opacity: 78;
+    in-out property <float> menu-card-blur: 18;
+    in-out property <float> menu-card-opacity: 78;
     in-out property <int> menu-surface-style: 1;
     in-out property <int> menu-button-style: 1;
     in-out property <int> menu-dropdown-style: 1;
@@ -560,6 +562,8 @@ export component AppWindow inherits Window {
     changed menu-theme-index => { root.save-theme-settings(); }
     changed menu-blur => { root.save-theme-settings(); }
     changed menu-opacity => { root.save-theme-settings(); }
+    changed menu-card-blur => { root.save-theme-settings(); }
+    changed menu-card-opacity => { root.save-theme-settings(); }
     changed menu-surface-style => { root.save-theme-settings(); }
     changed menu-button-style => { root.save-theme-settings(); }
     changed menu-dropdown-style => { root.save-theme-settings(); }

@@ -906,6 +906,15 @@ fn load_theme_settings(ui: &AppWindow, files_root: &Path) {
     if let Some(opacity) = props.get("menu_opacity").and_then(|v| v.parse::<f32>().ok()) {
         ui.set_menu_opacity(opacity.clamp(0.0, 100.0));
     }
+    if let Some(blur) = props.get("menu_card_blur").and_then(|v| v.parse::<f32>().ok()) {
+        ui.set_menu_card_blur(blur.clamp(0.0, 40.0));
+    }
+    if let Some(opacity) = props
+        .get("menu_card_opacity")
+        .and_then(|v| v.parse::<f32>().ok())
+    {
+        ui.set_menu_card_opacity(opacity.clamp(0.0, 100.0));
+    }
     if let Some(style) = props
         .get("menu_surface_style")
         .and_then(|v| v.parse::<i32>().ok())
@@ -976,7 +985,7 @@ fn save_theme_settings(ui: &AppWindow, files_root: &Path) {
         .replace('\n', "")
         .replace('\r', "");
     let content = format!(
-        "theme_color=#{:02x}{:02x}{:02x}\ntheme_index={}\ncustom_hex={}\nmenu_theme_color=#{:02x}{:02x}{:02x}\nmenu_theme_index={}\nmenu_custom_hex={}\ncard_blur={}\nbackground_blur={}\nbutton_bar_blur={}\nmenu_blur={}\nmenu_opacity={}\nmenu_surface_style={}\nmenu_button_style={}\nmenu_dropdown_style={}\nmenu_toggle_style={}\nmenu_slider_style={}\nmenu_card_style={}\ncard_radius={}\nbutton_radius={}\nplayer_skin={}\nselected_emote={}\n",
+        "theme_color=#{:02x}{:02x}{:02x}\ntheme_index={}\ncustom_hex={}\nmenu_theme_color=#{:02x}{:02x}{:02x}\nmenu_theme_index={}\nmenu_custom_hex={}\ncard_blur={}\nbackground_blur={}\nbutton_bar_blur={}\nmenu_blur={}\nmenu_opacity={}\nmenu_card_blur={}\nmenu_card_opacity={}\nmenu_surface_style={}\nmenu_button_style={}\nmenu_dropdown_style={}\nmenu_toggle_style={}\nmenu_slider_style={}\nmenu_card_style={}\ncard_radius={}\nbutton_radius={}\nplayer_skin={}\nselected_emote={}\n",
         color.red(),
         color.green(),
         color.blue(),
@@ -992,6 +1001,8 @@ fn save_theme_settings(ui: &AppWindow, files_root: &Path) {
         ui.get_button_bar_blur(),
         ui.get_menu_blur(),
         ui.get_menu_opacity(),
+        ui.get_menu_card_blur(),
+        ui.get_menu_card_opacity(),
         ui.get_menu_surface_style(),
         ui.get_menu_button_style(),
         ui.get_menu_dropdown_style(),

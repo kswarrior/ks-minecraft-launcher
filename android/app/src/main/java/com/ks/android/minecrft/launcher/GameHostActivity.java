@@ -156,6 +156,8 @@ public class GameHostActivity extends MainActivity {
     static final String EXTRA_THEME_COLOR = "ks.theme_color";
     static final String EXTRA_MENU_BLUR = "ks.menu_blur";
     static final String EXTRA_MENU_OPACITY = "ks.menu_opacity";
+    static final String EXTRA_MENU_CARD_BLUR = "ks.menu_card_blur";
+    static final String EXTRA_MENU_CARD_OPACITY = "ks.menu_card_opacity";
     static final String EXTRA_MENU_SURFACE_STYLE = "ks.menu_surface_style";
     static final String EXTRA_MENU_BUTTON_STYLE = "ks.menu_button_style";
     static final String EXTRA_MENU_DROPDOWN_STYLE = "ks.menu_dropdown_style";
@@ -167,6 +169,8 @@ public class GameHostActivity extends MainActivity {
     private static final int DEFAULT_THEME_COLOR = 0xFF006400;
     private static final float DEFAULT_MENU_BLUR = 18f;
     private static final float DEFAULT_MENU_OPACITY = 78f;
+    private static final float DEFAULT_CARD_BLUR = 18f;
+    private static final float DEFAULT_CARD_OPACITY = 78f;
 
     static {
         try {
@@ -206,6 +210,8 @@ public class GameHostActivity extends MainActivity {
     private int overlayAccent = DEFAULT_THEME_COLOR;
     private float overlayMenuBlur = DEFAULT_MENU_BLUR;
     private float overlayMenuOpacity = DEFAULT_MENU_OPACITY;
+    private float overlayCardBlur = DEFAULT_CARD_BLUR;
+    private float overlayCardOpacity = DEFAULT_CARD_OPACITY;
     private int overlayMenuSurfaceStyle = OVERLAY_STYLE_TRANSPARENT;
     private int overlayButtonStyle = OVERLAY_STYLE_TRANSPARENT;
     private int overlayDropdownStyle = OVERLAY_STYLE_TRANSPARENT;
@@ -216,6 +222,7 @@ public class GameHostActivity extends MainActivity {
     private SidebarBackdropDrawable modeMenuLeftBackground;
     private SidebarBackdropDrawable modeMenuRightBackground;
     private Bitmap currentBackdropBitmap;
+    private Bitmap currentCardBackdropBitmap;
     private ImageView menuBlurLayer;
     private final ArrayList<BackdropBinding> backdropBindings = new ArrayList<>();
     private View activeModeDialog;
@@ -260,6 +267,8 @@ public class GameHostActivity extends MainActivity {
     private ThemeStyleGroup themeCardGroup;
     private ConfigSliderRow themeBlurSlider;
     private ConfigSliderRow themeOpacitySlider;
+    private ConfigSliderRow themeCardBlurSlider;
+    private ConfigSliderRow themeCardOpacitySlider;
     private final Handler themeHandler = new Handler(Looper.getMainLooper());
     private final Runnable themeBackdropRefreshRunnable = this::refreshMenuBackdropForTheme;
     private TextView controlDropdownLabel;
@@ -669,6 +678,10 @@ public class GameHostActivity extends MainActivity {
                     launchIntent.getFloatExtra(EXTRA_MENU_BLUR, DEFAULT_MENU_BLUR)));
             overlayMenuOpacity = Math.max(0f, Math.min(100f,
                     launchIntent.getFloatExtra(EXTRA_MENU_OPACITY, DEFAULT_MENU_OPACITY)));
+            overlayCardBlur = Math.max(0f, Math.min(40f,
+                    launchIntent.getFloatExtra(EXTRA_MENU_CARD_BLUR, DEFAULT_CARD_BLUR)));
+            overlayCardOpacity = Math.max(0f, Math.min(100f,
+                    launchIntent.getFloatExtra(EXTRA_MENU_CARD_OPACITY, DEFAULT_CARD_OPACITY)));
             overlayMenuSurfaceStyle = clampOverlayStyle(
                     launchIntent.getIntExtra(EXTRA_MENU_SURFACE_STYLE,
                             OVERLAY_STYLE_TRANSPARENT));
@@ -815,9 +828,23 @@ public class GameHostActivity extends MainActivity {
                 overlayElementFill(style, darkFill), strokeColor, strokeWidthPx);
     }
 
+    private int cardFillColor() {
+        if (overlayCardStyle == OVERLAY_STYLE_TRANSPARENT) {
+            return 0x00000000;
+        }
+        int alpha = Math.round(Math.max(0f, Math.min(100f, overlayCardOpacity))
+                * 255f / 100f);
+        alpha = Math.max(0, Math.min(255, alpha));
+        int rgb = overlayCardStyle == OVERLAY_STYLE_THEME_SHADE
+                ? (overlayAccent & 0x00FFFFFF) : 0x0015181D;
+        return (alpha << 24) | rgb;
+    }
+
     private SidebarBackdropDrawable modeCardDrawable(int radiusPx) {
-        return elementSurfaceDrawable(overlayCardStyle, radiusPx, 0xFF15181D,
-                overlayElementBorder(overlayCardStyle), dp(1));
+        SidebarBackdropDrawable drawable = new SidebarBackdropDrawable(
+                radiusPx, cardFillColor(), overlayElementBorder(overlayCardStyle), dp(1));
+        drawable.setCardSurface(true);
+        return drawable;
     }
 
     private void bindModeBackdrop(View view, SidebarBackdropDrawable drawable,
@@ -849,8 +876,15 @@ public class GameHostActivity extends MainActivity {
         }
         // Transparent mode menu surfaces must stay see-through so controls,
         // HUD elements, and editor toolbars remain visible behind them.
-        Bitmap bitmap = overlayMenuSurfaceStyle == OVERLAY_STYLE_TRANSPARENT
-                ? null : currentBackdropBitmap;
+        // Cards have their own blur setting so they can stay frosted even
+        // when the sidebar surface fill is transparent.
+        Bitmap bitmap;
+        if (binding.drawable.isCardSurface()) {
+            bitmap = overlayCardBlur > 0f ? currentCardBackdropBitmap : null;
+        } else {
+            bitmap = overlayMenuSurfaceStyle == OVERLAY_STYLE_TRANSPARENT
+                    ? null : currentBackdropBitmap;
+        }
         if (bitmap == null) {
             binding.drawable.setBackdrop(null, 0f, 0f, 1f, 1f);
             return;
@@ -886,6 +920,12 @@ public class GameHostActivity extends MainActivity {
     private void refreshBackdropBindings() {
         ArrayList<BackdropBinding> snapshot = new ArrayList<>(backdropBindings);
         for (BackdropBinding binding : snapshot) {
+            if (binding != null && binding.drawable != null
+                    && binding.drawable.isCardSurface()) {
+                binding.drawable.setFillColor(cardFillColor());
+                binding.drawable.setStrokeColor(
+                        overlayElementBorder(overlayCardStyle));
+            }
             updateBackdropBinding(binding);
         }
     }
@@ -9399,6 +9439,8 @@ public class GameHostActivity extends MainActivity {
             values.put("menu_custom_hex", hex);
             values.put("menu_blur", trimFloatSetting(overlayMenuBlur));
             values.put("menu_opacity", trimFloatSetting(overlayMenuOpacity));
+            values.put("menu_card_blur", trimFloatSetting(overlayCardBlur));
+            values.put("menu_card_opacity", trimFloatSetting(overlayCardOpacity));
             values.put("menu_surface_style", String.valueOf(overlayMenuSurfaceStyle));
             values.put("menu_button_style", String.valueOf(overlayButtonStyle));
             values.put("menu_dropdown_style", String.valueOf(overlayDropdownStyle));
@@ -9660,6 +9702,33 @@ public class GameHostActivity extends MainActivity {
                     applyOverlayThemeChange(true);
                 });
         addThemeSelector(panel, themeCardGroup, 10);
+        addThemeLabel(panel,
+                "Card blur and opacity apply to config cards, dialog cards, HUD Import, and Add control cards.",
+                11, 0xFFB0B7C3, false, 6);
+
+        themeCardBlurSlider = buildConfigSliderRow("Card Blur", 0, 40,
+                Math.round(overlayCardBlur), " px", value -> {
+                    overlayCardBlur = Math.max(0f, Math.min(40f, value));
+                    saveOverlayThemeSettings();
+                    scheduleThemeBackdropRefresh();
+                });
+        LinearLayout.LayoutParams cardBlurParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardBlurParams.topMargin = dp(8);
+        panel.addView(themeCardBlurSlider.view, cardBlurParams);
+
+        themeCardOpacitySlider = buildConfigSliderRow("Card Opacity", 0, 100,
+                Math.round(overlayCardOpacity), "%", value -> {
+                    overlayCardOpacity = Math.max(0f, Math.min(100f, value));
+                    saveOverlayThemeSettings();
+                    applyOverlayThemeChange(false);
+                });
+        LinearLayout.LayoutParams cardOpacityParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardOpacityParams.topMargin = dp(8);
+        panel.addView(themeCardOpacitySlider.view, cardOpacityParams);
 
         View bottomSpacer = new View(this);
         panel.addView(bottomSpacer, new LinearLayout.LayoutParams(
@@ -9703,6 +9772,15 @@ public class GameHostActivity extends MainActivity {
         if (themeOpacitySlider != null) {
             applySliderTheme(themeOpacitySlider.seekBar);
             themeOpacitySlider.setValueSilently(Math.round(overlayMenuOpacity));
+        }
+        if (themeCardBlurSlider != null) {
+            applySliderTheme(themeCardBlurSlider.seekBar);
+            themeCardBlurSlider.setValueSilently(Math.round(overlayCardBlur));
+        }
+        if (themeCardOpacitySlider != null) {
+            applySliderTheme(themeCardOpacitySlider.seekBar);
+            themeCardOpacitySlider.setValueSilently(
+                    Math.round(overlayCardOpacity));
         }
     }
 
@@ -10716,6 +10794,7 @@ public class GameHostActivity extends MainActivity {
         private final RectF drawRect = new RectF();
         private final RectF strokeRect = new RectF();
         private final float strokeWidth;
+        private boolean cardSurface;
         private Bitmap backdrop;
         private BitmapShader shader;
         private float srcLeft;
@@ -10753,6 +10832,19 @@ public class GameHostActivity extends MainActivity {
         void setFillColor(int color) {
             fillPaint.setColor(color);
             invalidateSelf();
+        }
+
+        void setStrokeColor(int color) {
+            strokePaint.setColor(color);
+            invalidateSelf();
+        }
+
+        void setCardSurface(boolean cardSurface) {
+            this.cardSurface = cardSurface;
+        }
+
+        boolean isCardSurface() {
+            return cardSurface;
         }
 
         void setBackdrop(Bitmap bitmap, float left, float top, float width, float height) {
