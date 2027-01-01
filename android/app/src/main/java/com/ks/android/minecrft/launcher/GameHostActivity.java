@@ -276,6 +276,17 @@ public class GameHostActivity extends MainActivity {
     private View hudConfigPage;
     private FrameLayout configKeyPage;
     private ControlItem configControlItem;
+    private EditText configNameInput;
+    private TextView configNamePreview;
+    private final ArrayList<String> controlSvgNames = new ArrayList<>();
+    private final Map<String, String> controlSvgMarkup = new HashMap<>();
+    private boolean controlSvgsLoaded;
+    private static final Map<String, SvgVector> svgVectorCache = new HashMap<>();
+    private static final int SVG_COLOR_CURRENT = Integer.MIN_VALUE;
+    private static final Pattern CONTROL_SVG_PATTERN = Pattern.compile(
+            "(?is)<svg\\b[^>]*>.*?</svg>|\\[svg:([a-zA-Z0-9_\\-]+)\\]");
+    private static final Pattern SVG_TRANSFORM_PATTERN = Pattern.compile(
+            "([a-zA-Z]+)\\s*\\(([^)]*)\\)");
     private TextView configKeyButton;
     private TextView configBgColorButton;
     private TextView configTextColorButton;
@@ -3599,13 +3610,13 @@ public class GameHostActivity extends MainActivity {
                                 String type = itemJson.optString("type", "button")
                                         .trim().toLowerCase(Locale.ROOT);
                                 item.type = type.equals("joystick") ? "joystick" : "button";
-                                item.label = itemJson.optString("label",
-                                        item.type.equals("joystick") ? "Joystick" : "Button")
-                                        .trim();
-                                if (item.label.isEmpty()) {
-                                    item.label = item.type.equals("joystick")
+                                String loadedLabel = itemJson.optString("label",
+                                        item.type.equals("joystick") ? "Joystick" : "Button");
+                                if (loadedLabel == null || loadedLabel.trim().isEmpty()) {
+                                    loadedLabel = item.type.equals("joystick")
                                             ? "Joystick" : "Button";
                                 }
+                                item.label = loadedLabel;
                                 item.keyName = itemJson.optString("keyName", "Unassigned")
                                         .trim();
                                 if (item.keyName.isEmpty()) {
@@ -5753,11 +5764,8 @@ public class GameHostActivity extends MainActivity {
 
     private void updateControlView(TextView view, ControlItem item) {
         boolean joystick = "joystick".equals(item.type);
-        String label = item.label == null || item.label.trim().isEmpty()
-                ? (joystick ? "Joystick" : "Button") : item.label;
-        String key = item.keyName == null || item.keyName.trim().isEmpty()
-                || item.keyName.equals("Unassigned") ? "Unassigned" : item.keyName;
-        view.setText(label + "\n" + (joystick ? "WASD" : key));
+        view.setText(buildControlLabelSpannable(item, item.textColor),
+                TextView.BufferType.SPANNABLE);
         view.setTextColor(item.textColor);
         view.setBackground(new ControlShapeDrawable(
                 item.backgroundColor,
@@ -5780,6 +5788,86 @@ public class GameHostActivity extends MainActivity {
         }
     }
 
+    private String controlDisplayLabel(ControlItem item) {
+        boolean joystick = item != null && "joystick".equals(item.type);
+        if (item == null || item.label == null || item.label.trim().isEmpty()) {
+            return joystick ? "Joystick" : "Button";
+        }
+        return item.label;
+    }
+
+    private static String plainControlLabel(String raw, String fallback) {
+        if (raw == null) {
+            return fallback;
+        }
+        Matcher matcher = CONTROL_SVG_PATTERN.matcher(raw);
+        StringBuilder builder = new StringBuilder();
+        int last = 0;
+        while (matcher.find()) {
+            builder.append(raw, last, matcher.start());
+            last = matcher.end();
+        }
+        builder.append(raw, last, raw.length());
+        String plain = builder.toString().replaceAll("[\\r\\n\\t]+", " ")
+                .replaceAll("\\s{2,}", " ").trim();
+        return plain.isEmpty() ? fallback : plain;
+    }
+
+    private void updateConfigNamePreview(ControlItem item) {
+        if (configNamePreview == null || item == null) {
+            return;
+        }
+        configNamePreview.setText(buildControlLabelSpannable(item, item.textColor),
+                TextView.BufferType.SPANNABLE);
+        configNamePreview.setTextColor(item.textColor);
+        configNamePreview.setBackground(new ControlShapeDrawable(
+                item.backgroundColor,
+                item.borderColor,
+                dp(Math.round(clampRange(item.cornerRadius, 0f, 60f))),
+                dp(2),
+                item.borderSides,
+                "joystick".equals(item.type)));
+    }
+
+    private CharSequence buildControlLabelSpannable(ControlItem item, int tintColor) {
+        String raw = controlDisplayLabel(item);
+        SpannableStringBuilder builder = new SpannableStringBuilder();
+        Matcher matcher = CONTROL_SVG_PATTERN.matcher(raw);
+        int last = 0;
+        while (matcher.find()) {
+            if (matcher.start() > last) {
+                builder.append(raw, last, matcher.start());
+            }
+            String tokenName = matcher.group(1);
+            SvgVector vector = null;
+            if (matcher.group(0).regionMatches(true, 0, "<svg", 0, 4)) {
+                vector = getSvgVector(matcher.group(0));
+            } else if (tokenName != null) {
+                String markup = getBuiltInControlSvgMarkup(tokenName);
+                if (markup != null) {
+                    vector = getSvgVector(markup);
+                }
+            }
+            if (vector != null) {
+                int placeholderStart = builder.length();
+                builder.append("\uFFFC");
+                builder.setSpan(new SvgReplacementSpan(vector, tintColor),
+                        placeholderStart, builder.length(),
+                        Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            } else if (tokenName != null) {
+                builder.append(matcher.group(0));
+            }
+            last = matcher.end();
+        }
+        if (last < raw.length()) {
+            builder.append(raw, last, raw.length());
+        }
+        if (builder.length() == 0) {
+            builder.append(controlDisplayLabel(null));
+        }
+        return builder;
+    }
+
     private View findControlView(ControlItem item) {
         if (controlOverlayLayer == null || item == null) {
             return null;
@@ -5798,6 +5886,9 @@ public class GameHostActivity extends MainActivity {
         if (actual instanceof TextView) {
             updateControlView((TextView) actual, item);
             positionControlView(actual, item);
+        }
+        if (item != null && configControlItem == item) {
+            updateConfigNamePreview(item);
         }
     }
 
@@ -6311,23 +6402,6 @@ public class GameHostActivity extends MainActivity {
         updateJoystickKey(activeKeys, KeyEvent.KEYCODE_S, down);
         updateJoystickKey(activeKeys, KeyEvent.KEYCODE_A, left);
         updateJoystickKey(activeKeys, KeyEvent.KEYCODE_D, right);
-        String label = item.label == null || item.label.trim().isEmpty()
-                ? "Joystick" : item.label;
-        StringBuilder direction = new StringBuilder();
-        if (up) {
-            direction.append("W");
-        }
-        if (down) {
-            direction.append("S");
-        }
-        if (left) {
-            direction.append("A");
-        }
-        if (right) {
-            direction.append("D");
-        }
-        ((TextView) v).setText(label + "\n"
-                + (direction.length() == 0 ? "WASD" : direction.toString()));
     }
 
     private void updateJoystickKey(Set<Integer> activeKeys, int keyCode, boolean pressed) {
@@ -7083,6 +7157,8 @@ public class GameHostActivity extends MainActivity {
         controlConfigPage = null;
         configKeyPage = null;
         configControlItem = null;
+        configNameInput = null;
+        configNamePreview = null;
         hideSoftKeyboard();
         configKeyButton = null;
         configXSlider = null;
