@@ -4294,6 +4294,15 @@ public class GameHostActivity extends MainActivity {
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         actionScrollParams.topMargin = dp(6);
         content.addView(actionScroll, actionScrollParams);
+        TextView actionHint = new TextView(this);
+        actionHint.setText("Tap to enable one or more actions");
+        actionHint.setTextColor(0xFF8B93A1);
+        actionHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        LinearLayout.LayoutParams actionHintParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        actionHintParams.topMargin = dp(4);
+        content.addView(actionHint, actionHintParams);
 
         LinearLayout durationRow = new LinearLayout(this);
         durationRow.setOrientation(LinearLayout.HORIZONTAL);
