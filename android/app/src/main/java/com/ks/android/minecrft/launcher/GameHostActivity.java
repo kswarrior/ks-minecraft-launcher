@@ -5065,8 +5065,33 @@ public class GameHostActivity extends MainActivity {
         }
     }
 
+    private boolean isHudScreenActive() {
+        try {
+            String screen = MC_GetActiveScreen();
+            if (screen == null) {
+                return false;
+            }
+            String name = screen.trim().toLowerCase(Locale.ROOT);
+            if (name.isEmpty()) {
+                return false;
+            }
+            return name.equals("hud")
+                    || name.equals("hud_screen")
+                    || name.equals("hudscreen")
+                    || name.startsWith("hud_screen")
+                    || name.startsWith("hudscreen")
+                    || name.endsWith("hud_screen");
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private boolean isGameplayInputMode() {
+        return isGameplayPointerLocked() || isHudScreenActive();
+    }
+
     private void sendControlMouseScroll(float vertical) {
-        if (isGameplayPointerLocked()) {
+        if (isGameplayInputMode()) {
             dispatchSyntheticMouseEvent(MotionEvent.ACTION_SCROLL,
                     0f, 0f, syntheticMouseButtonsDown, 0, vertical, 0f, 0f, 0L,
                     InputDevice.SOURCE_MOUSE_RELATIVE);
@@ -5163,7 +5188,7 @@ public class GameHostActivity extends MainActivity {
     }
 
     private void sendSyntheticMouseButtonDown(int button, float x, float y) {
-        sendSyntheticMouseButtonDown(button, x, y, isGameplayPointerLocked());
+        sendSyntheticMouseButtonDown(button, x, y, isGameplayInputMode());
     }
 
     private void sendSyntheticMouseButtonDown(int button, float x, float y,
@@ -5338,12 +5363,30 @@ public class GameHostActivity extends MainActivity {
         return super.processMotionEvent(event);
     }
 
+    private void cancelSyntheticTouchHold() {
+        syntheticTouchHandler.removeCallbacks(syntheticTouchHoldRunnable);
+        syntheticTouchHoldArmed = false;
+    }
+
+    private void triggerSyntheticTouchHold() {
+        if (syntheticTouchPointerId < 0 || !syntheticTouchGameplay
+                || syntheticTouchMoved || syntheticTouchHoldTriggered) {
+            return;
+        }
+        syntheticTouchHoldArmed = false;
+        syntheticTouchHoldTriggered = true;
+        syntheticTouchPrimaryDown = true;
+        sendSyntheticMouseButtonDown(MotionEvent.BUTTON_PRIMARY, 0f, 0f, true);
+    }
+
     private void releaseSyntheticTouchMouse() {
+        cancelSyntheticTouchHold();
         if (syntheticTouchPrimaryDown) {
             sendSyntheticMouseButtonUp(MotionEvent.BUTTON_PRIMARY,
                     syntheticTouchLastX, syntheticTouchLastY);
             syntheticTouchPrimaryDown = false;
         }
+        syntheticTouchHoldTriggered = false;
         syntheticTouchPointerId = -1;
         syntheticTouchMoved = false;
         syntheticTouchGameplay = false;
@@ -5378,11 +5421,42 @@ public class GameHostActivity extends MainActivity {
         syntheticTouchAccumX = 0f;
         syntheticTouchAccumY = 0f;
         syntheticTouchMoved = false;
-        syntheticTouchGameplay = isGameplayPointerLocked();
-        if (!syntheticTouchGameplay) {
+        syntheticTouchHoldTriggered = false;
+        syntheticTouchGameplay = isGameplayInputMode();
+        if (syntheticTouchGameplay) {
+            // Do not press primary on touch down. A drag is camera look; only
+            // an intentional long hold presses primary (break/attack).
+            syntheticTouchHoldArmed = true;
+            syntheticTouchHandler.postDelayed(syntheticTouchHoldRunnable,
+                    GAMEPLAY_TOUCH_HOLD_MS);
+        } else {
+            // Inventory/menu: press immediately so items can be dragged.
             syntheticTouchPrimaryDown = true;
             sendSyntheticMouseButtonDown(MotionEvent.BUTTON_PRIMARY, x, y, false);
         }
+    }
+
+    private void finishGameMouseTouch(MotionEvent event, boolean cancelled,
+            boolean allowTap) {
+        cancelSyntheticTouchHold();
+        if (!syntheticTouchGameplay) {
+            int index = event.findPointerIndex(syntheticTouchPointerId);
+            if (index >= 0) {
+                syntheticTouchLastX = event.getX(index);
+                syntheticTouchLastY = event.getY(index);
+            }
+            releaseSyntheticTouchMouse();
+            return;
+        }
+        if (!cancelled && allowTap && !syntheticTouchMoved
+                && !syntheticTouchHoldTriggered) {
+            // Short tap/click: emit a complete mouse click.
+            sendSyntheticMouseButtonDown(
+                    MotionEvent.BUTTON_PRIMARY, 0f, 0f, true);
+            sendSyntheticMouseButtonUp(MotionEvent.BUTTON_PRIMARY, 0f, 0f);
+            syntheticTouchPrimaryDown = false;
+        }
+        releaseSyntheticTouchMouse();
     }
 
     private boolean handleGameMouseTouch(MotionEvent event) {
@@ -5424,6 +5498,7 @@ public class GameHostActivity extends MainActivity {
                             return true;
                         }
                         syntheticTouchMoved = true;
+                        cancelSyntheticTouchHold();
                         float moveX = syntheticTouchAccumX;
                         float moveY = syntheticTouchAccumY;
                         syntheticTouchAccumX = 0f;
@@ -5443,37 +5518,30 @@ public class GameHostActivity extends MainActivity {
                     return true;
                 }
                 int actionIndex = event.getActionIndex();
-                if (syntheticTouchPointerId != event.getPointerId(actionIndex)) {
+                int liftedId = event.getPointerId(actionIndex);
+                if (syntheticTouchPointerId != liftedId) {
                     return true;
                 }
                 if (action == MotionEvent.ACTION_POINTER_UP
                         && event.getPointerCount() > 1) {
-                    int nextIndex = actionIndex == 0 ? 1 : 0;
-                    syntheticTouchPointerId = event.getPointerId(nextIndex);
-                    syntheticTouchLastX = event.getX(nextIndex);
-                    syntheticTouchLastY = event.getY(nextIndex);
-                    return true;
-                }
-                if (syntheticTouchGameplay) {
-                    if (!syntheticTouchMoved) {
-                        sendSyntheticMouseButtonDown(
-                                MotionEvent.BUTTON_PRIMARY, 0f, 0f, true);
-                        sendSyntheticMouseButtonUp(
-                                MotionEvent.BUTTON_PRIMARY, 0f, 0f);
+                    int nextIndex = -1;
+                    for (int i = 0; i < event.getPointerCount(); i++) {
+                        if (event.getPointerId(i) != liftedId) {
+                            nextIndex = i;
+                            break;
+                        }
                     }
-                    releaseSyntheticTouchMouse();
+                    finishGameMouseTouch(event, true, false);
+                    if (nextIndex >= 0) {
+                        beginGameMouseTouch(event, nextIndex);
+                    }
                     return true;
                 }
-                int index = event.findPointerIndex(syntheticTouchPointerId);
-                if (index >= 0) {
-                    syntheticTouchLastX = event.getX(index);
-                    syntheticTouchLastY = event.getY(index);
-                }
-                releaseSyntheticTouchMouse();
+                finishGameMouseTouch(event, false, true);
                 return true;
             }
             case MotionEvent.ACTION_CANCEL: {
-                releaseSyntheticTouchMouse();
+                finishGameMouseTouch(event, true, false);
                 return true;
             }
             default:
