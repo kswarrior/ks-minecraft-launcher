@@ -3864,6 +3864,14 @@ public class GameHostActivity extends MainActivity {
         return button;
     }
 
+    private TextView dangerActionButton(String label, View.OnClickListener listener) {
+        TextView button = menuActionButton(label, listener);
+        button.setTextColor(0xFFFF6B6B);
+        button.setBackground(pressableBackground(
+                0x33FF4D4D, dp(10), 0x99FF6B6B, dp(1)));
+        return button;
+    }
+
     private ImageView menuIconButton(int drawableRes, String description,
             View.OnClickListener listener) {
         ImageView button = new ImageView(this);
@@ -4811,6 +4819,12 @@ public class GameHostActivity extends MainActivity {
                 });
         content.addView(configSliderPair(xRow, yRow), configSliderParams());
 
+        content.addView(configSectionLabel("Manage"),
+                configSectionLabelParams(dp(16)));
+        TextView removeButton = dangerActionButton("Remove HUD Element",
+                v -> removeHudItem(item));
+        content.addView(removeButton, configButtonParams(dp(6)));
+
         hudConfigPage = page;
         addCenteredConfigPage(page, column, scroll, () -> {
             saveHudConfig(false);
@@ -4819,6 +4833,21 @@ public class GameHostActivity extends MainActivity {
         if (hudEditorTopBar != null) {
             hudEditorTopBar.bringToFront();
         }
+    }
+
+    private void removeHudItem(HudItem item) {
+        if (item == null) {
+            return;
+        }
+        item.enabled = false;
+        saveHudConfig(false);
+        closeHudConfigPage();
+        renderHudOverlay();
+        updateHudStats();
+        updateHudFpsTracking();
+        String label = item.label == null || item.label.trim().isEmpty()
+                ? "HUD element" : item.label;
+        showToast(label + " removed");
     }
 
     private void updateHudItemText(HudItem item) {
@@ -7894,6 +7923,19 @@ public class GameHostActivity extends MainActivity {
         closeActiveModeDialog();
     }
 
+    private void removeControlItem(ControlItem item) {
+        if (item == null || activeControlPreset == null) {
+            return;
+        }
+        String label = plainControlLabel(item.label,
+                "joystick".equals(item.type) ? "Joystick" : "Button");
+        activeControlPreset.items.remove(item);
+        closeControlConfigPage();
+        renderControlOverlay();
+        saveControlPresets(false);
+        showToast("Removed " + label);
+    }
+
     private String configKeyButtonLabel(ControlItem item) {
         String key = item.keyName == null || item.keyName.trim().isEmpty()
                 || item.keyName.equals("Unassigned")
@@ -8583,6 +8625,12 @@ public class GameHostActivity extends MainActivity {
         content.addView(positionHint, positionHintParams);
 
         addControlVisibilitySection(content, item);
+
+        content.addView(configSectionLabel("Manage"),
+                configSectionLabelParams(dp(16)));
+        TextView removeButton = dangerActionButton("Remove Control",
+                v -> removeControlItem(item));
+        content.addView(removeButton, configButtonParams(dp(6)));
 
         updateConfigKeyChips();
         updateConfigModeToggles();
