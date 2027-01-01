@@ -4140,6 +4140,7 @@ public class GameHostActivity extends MainActivity {
         releaseSyntheticTouchMouse();
         releaseAllControlKeys();
         hudEditorActive = true;
+        resetToolbarPosition(hudEditorTopBar);
         setModeMenuOpen(false);
         if (modeMenuButton != null) {
             modeMenuButton.setVisibility(View.GONE);
@@ -4724,6 +4725,7 @@ public class GameHostActivity extends MainActivity {
         setControlDropdownOpen(false);
         releaseSyntheticTouchMouse();
         controlEditorActive = true;
+        resetToolbarPosition(controlEditorTopBar);
         setModeMenuOpen(false);
         if (modeMenuButton != null) {
             modeMenuButton.setVisibility(View.GONE);
@@ -4761,6 +4763,73 @@ public class GameHostActivity extends MainActivity {
             loadControlPresets();
         }
         renderControlOverlay();
+    }
+
+    private void makeToolbarMovable(View toolbar) {
+        if (toolbar == null) {
+            return;
+        }
+        final int touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
+        toolbar.setOnTouchListener(new View.OnTouchListener() {
+            private float downRawX;
+            private float downRawY;
+            private float startTransX;
+            private float startTransY;
+            private boolean moved;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                View parent = v.getParent() instanceof View ? (View) v.getParent() : null;
+                if (parent == null) {
+                    return false;
+                }
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downRawX = event.getRawX();
+                        downRawY = event.getRawY();
+                        startTransX = v.getTranslationX();
+                        startTransY = v.getTranslationY();
+                        moved = false;
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        float dx = event.getRawX() - downRawX;
+                        float dy = event.getRawY() - downRawY;
+                        if (!moved && Math.hypot(dx, dy) > touchSlop) {
+                            moved = true;
+                        }
+                        if (moved) {
+                            FrameLayout.LayoutParams params =
+                                    (FrameLayout.LayoutParams) v.getLayoutParams();
+                            float baseX = (parent.getWidth() - v.getWidth()) / 2f;
+                            float baseY = params.topMargin;
+                            float maxTx = Math.max(0f,
+                                    parent.getWidth() - v.getWidth() - baseX);
+                            float minTx = -Math.min(baseX, Math.max(0f, baseX));
+                            float maxTy = Math.max(0f,
+                                    parent.getHeight() - v.getHeight() - baseY);
+                            v.setTranslationX(clampRange(startTransX + dx,
+                                    minTx, maxTx));
+                            v.setTranslationY(clampRange(startTransY + dy,
+                                    -baseY, maxTy));
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        return true;
+                    default:
+                        return true;
+                }
+            }
+        });
+    }
+
+    private void resetToolbarPosition(View toolbar) {
+        if (toolbar == null) {
+            return;
+        }
+        toolbar.setTranslationX(0f);
+        toolbar.setTranslationY(0f);
     }
 
     private View buildControlEditorTopBar() {
@@ -7715,17 +7784,19 @@ public class GameHostActivity extends MainActivity {
         controlEditorTopBar = buildControlEditorTopBar();
         controlEditorTopBar.setVisibility(View.GONE);
         FrameLayout.LayoutParams editorBarParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        editorBarParams.gravity = Gravity.TOP;
-        editorBarParams.setMargins(dp(8), dp(10), dp(8), 0);
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        editorBarParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        editorBarParams.topMargin = dp(10);
+        makeToolbarMovable(controlEditorTopBar);
         root.addView(controlEditorTopBar, editorBarParams);
 
         hudEditorTopBar = buildHudEditorTopBar();
         hudEditorTopBar.setVisibility(View.GONE);
         FrameLayout.LayoutParams hudEditorBarParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hudEditorBarParams.gravity = Gravity.TOP;
-        hudEditorBarParams.setMargins(dp(8), dp(10), dp(8), 0);
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hudEditorBarParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        hudEditorBarParams.topMargin = dp(10);
+        makeToolbarMovable(hudEditorTopBar);
         root.addView(hudEditorTopBar, hudEditorBarParams);
 
         root.setOnApplyWindowInsetsListener((v, insets) -> {
