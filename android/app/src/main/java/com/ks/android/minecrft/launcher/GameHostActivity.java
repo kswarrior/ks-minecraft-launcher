@@ -5940,17 +5940,25 @@ public class GameHostActivity extends MainActivity {
         float opacity = clampRange(item.opacity, 0f, 100f);
         float blur = clampRange(item.blur, 0f, 40f);
         int textColor = scaleColorAlpha(item.textColor, opacity);
-        view.setText(buildControlLabelSpannable(item, textColor),
-                TextView.BufferType.SPANNABLE);
+        if (joystick) {
+            view.setText("");
+        } else {
+            view.setText(buildControlLabelSpannable(item, textColor),
+                    TextView.BufferType.SPANNABLE);
+        }
         view.setTextColor(textColor);
-        view.setBackground(new ControlShapeDrawable(
+        ControlShapeDrawable shape = new ControlShapeDrawable(
                 scaleColorAlpha(item.backgroundColor, opacity),
                 scaleColorAlpha(item.borderColor, opacity),
                 dp(Math.round(clampRange(item.cornerRadius, 0f, 60f))),
                 dp(2),
                 item.borderSides,
                 joystick,
-                dp(Math.round(blur))));
+                dp(Math.round(blur)));
+        if (joystick) {
+            shape.enableJoystickBall(textColor);
+        }
+        view.setBackground(shape);
         applyControlBlurLayer(view, blur);
         view.setAlpha(1f);
         applyControlVisibility(view, item);
@@ -5998,17 +6006,27 @@ public class GameHostActivity extends MainActivity {
         float opacity = clampRange(item.opacity, 0f, 100f);
         float blur = clampRange(item.blur, 0f, 40f);
         int textColor = scaleColorAlpha(item.textColor, opacity);
-        configNamePreview.setText(buildControlLabelSpannable(item, textColor),
-                TextView.BufferType.SPANNABLE);
+        boolean joystick = "joystick".equals(item.type);
+        if (joystick) {
+            configNamePreview.setText("");
+        } else {
+            configNamePreview.setText(
+                    buildControlLabelSpannable(item, textColor),
+                    TextView.BufferType.SPANNABLE);
+        }
         configNamePreview.setTextColor(textColor);
-        configNamePreview.setBackground(new ControlShapeDrawable(
+        ControlShapeDrawable shape = new ControlShapeDrawable(
                 scaleColorAlpha(item.backgroundColor, opacity),
                 scaleColorAlpha(item.borderColor, opacity),
                 dp(Math.round(clampRange(item.cornerRadius, 0f, 60f))),
                 dp(2),
                 item.borderSides,
-                "joystick".equals(item.type),
-                dp(Math.round(blur))));
+                joystick,
+                dp(Math.round(blur)));
+        if (joystick) {
+            shape.enableJoystickBall(textColor);
+        }
+        configNamePreview.setBackground(shape);
         applyControlBlurLayer(configNamePreview, blur);
     }
 
@@ -6153,11 +6171,16 @@ public class GameHostActivity extends MainActivity {
     private static final class ControlShapeDrawable extends Drawable {
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint ballPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final float radiusPx;
         private final float borderWidthPx;
         private final int borderSides;
         private final boolean oval;
         private final float blurPx;
+        private final BlurMaskFilter blurFilter;
+        private boolean joystickBall;
+        private float ballOffsetX;
+        private float ballOffsetY;
 
         ControlShapeDrawable(int fillColor, int borderColor, float radiusPx,
                 float borderWidthPx, int borderSides, boolean oval,
@@ -6174,11 +6197,47 @@ public class GameHostActivity extends MainActivity {
             borderPaint.setStrokeWidth(borderWidthPx);
             borderPaint.setStrokeJoin(Paint.Join.ROUND);
             borderPaint.setStrokeCap(Paint.Cap.ROUND);
+            ballPaint.setStyle(Paint.Style.FILL);
             if (blurPx > 0f) {
-                BlurMaskFilter filter = new BlurMaskFilter(blurPx,
+                blurFilter = new BlurMaskFilter(blurPx,
                         BlurMaskFilter.Blur.NORMAL);
-                fillPaint.setMaskFilter(filter);
-                borderPaint.setMaskFilter(filter);
+                fillPaint.setMaskFilter(blurFilter);
+                borderPaint.setMaskFilter(blurFilter);
+                ballPaint.setMaskFilter(blurFilter);
+            } else {
+                blurFilter = null;
+            }
+        }
+
+        void enableJoystickBall(int color) {
+            joystickBall = true;
+            ballPaint.setColor(color);
+        }
+
+        void setJoystickBallOffset(float nx, float ny) {
+            ballOffsetX = Math.max(-1f, Math.min(1f, nx));
+            ballOffsetY = Math.max(-1f, Math.min(1f, ny));
+            invalidateSelf();
+        }
+
+        private void drawJoystickBall(Canvas canvas, Rect bounds) {
+            if (!joystickBall) {
+                return;
+            }
+            float centerX = bounds.exactCenterX();
+            float centerY = bounds.exactCenterY();
+            float halfMin = Math.min(bounds.width(), bounds.height()) * 0.5f;
+            float ballRadius = Math.max(1f, halfMin * 0.24f);
+            float travel = Math.max(0f,
+                    halfMin - borderWidthPx - ballRadius);
+            float ballX = centerX + ballOffsetX * travel;
+            float ballY = centerY + ballOffsetY * travel;
+            canvas.drawCircle(ballX, ballY, ballRadius, ballPaint);
+            if (borderSides != 0 && borderWidthPx > 0f
+                    && Color.alpha(borderPaint.getColor()) != 0) {
+                canvas.drawCircle(ballX, ballY,
+                        Math.max(0f, ballRadius - borderWidthPx / 2f),
+                        borderPaint);
             }
         }
 
@@ -6196,6 +6255,7 @@ public class GameHostActivity extends MainActivity {
                     rect.inset(borderWidthPx / 2f, borderWidthPx / 2f);
                     canvas.drawOval(rect, borderPaint);
                 }
+                drawJoystickBall(canvas, bounds);
                 return;
             }
             float radius = Math.min(radiusPx,
@@ -6205,50 +6265,50 @@ public class GameHostActivity extends MainActivity {
             } else {
                 canvas.drawRect(rect, fillPaint);
             }
-            if (borderSides == 0 || borderWidthPx <= 0f
-                    || Color.alpha(borderPaint.getColor()) == 0) {
-                return;
-            }
-            rect.inset(borderWidthPx / 2f, borderWidthPx / 2f);
-            if (borderSides == CONTROL_BORDER_ALL) {
-                if (radius > 0f) {
-                    canvas.drawRoundRect(rect, radius, radius, borderPaint);
+            if (borderSides != 0 && borderWidthPx > 0f
+                    && Color.alpha(borderPaint.getColor()) != 0) {
+                rect.inset(borderWidthPx / 2f, borderWidthPx / 2f);
+                if (borderSides == CONTROL_BORDER_ALL) {
+                    if (radius > 0f) {
+                        canvas.drawRoundRect(rect, radius, radius, borderPaint);
+                    } else {
+                        canvas.drawRect(rect, borderPaint);
+                    }
                 } else {
-                    canvas.drawRect(rect, borderPaint);
+                    float clippedRadius = Math.min(radius,
+                            Math.min(rect.width(), rect.height()) / 2f);
+                    float span = clippedRadius + borderWidthPx;
+                    if ((borderSides & CONTROL_BORDER_TOP) != 0) {
+                        canvas.save();
+                        canvas.clipRect(bounds.left, bounds.top, bounds.right,
+                                bounds.top + span);
+                        drawBorderPath(canvas, rect, clippedRadius);
+                        canvas.restore();
+                    }
+                    if ((borderSides & CONTROL_BORDER_RIGHT) != 0) {
+                        canvas.save();
+                        canvas.clipRect(bounds.right - span, bounds.top,
+                                bounds.right, bounds.bottom);
+                        drawBorderPath(canvas, rect, clippedRadius);
+                        canvas.restore();
+                    }
+                    if ((borderSides & CONTROL_BORDER_BOTTOM) != 0) {
+                        canvas.save();
+                        canvas.clipRect(bounds.left, bounds.bottom - span,
+                                bounds.right, bounds.bottom);
+                        drawBorderPath(canvas, rect, clippedRadius);
+                        canvas.restore();
+                    }
+                    if ((borderSides & CONTROL_BORDER_LEFT) != 0) {
+                        canvas.save();
+                        canvas.clipRect(bounds.left, bounds.top,
+                                bounds.left + span, bounds.bottom);
+                        drawBorderPath(canvas, rect, clippedRadius);
+                        canvas.restore();
+                    }
                 }
-                return;
             }
-            float clippedRadius = Math.min(radius,
-                    Math.min(rect.width(), rect.height()) / 2f);
-            float span = clippedRadius + borderWidthPx;
-            if ((borderSides & CONTROL_BORDER_TOP) != 0) {
-                canvas.save();
-                canvas.clipRect(bounds.left, bounds.top, bounds.right,
-                        bounds.top + span);
-                drawBorderPath(canvas, rect, clippedRadius);
-                canvas.restore();
-            }
-            if ((borderSides & CONTROL_BORDER_RIGHT) != 0) {
-                canvas.save();
-                canvas.clipRect(bounds.right - span, bounds.top,
-                        bounds.right, bounds.bottom);
-                drawBorderPath(canvas, rect, clippedRadius);
-                canvas.restore();
-            }
-            if ((borderSides & CONTROL_BORDER_BOTTOM) != 0) {
-                canvas.save();
-                canvas.clipRect(bounds.left, bounds.bottom - span,
-                        bounds.right, bounds.bottom);
-                drawBorderPath(canvas, rect, clippedRadius);
-                canvas.restore();
-            }
-            if ((borderSides & CONTROL_BORDER_LEFT) != 0) {
-                canvas.save();
-                canvas.clipRect(bounds.left, bounds.top,
-                        bounds.left + span, bounds.bottom);
-                drawBorderPath(canvas, rect, clippedRadius);
-                canvas.restore();
-            }
+            drawJoystickBall(canvas, bounds);
         }
 
         private void drawBorderPath(Canvas canvas, RectF rect, float radius) {
@@ -7262,6 +7322,10 @@ public class GameHostActivity extends MainActivity {
             nx /= magnitude;
             ny /= magnitude;
         }
+        if (v.getBackground() instanceof ControlShapeDrawable) {
+            ((ControlShapeDrawable) v.getBackground())
+                    .setJoystickBallOffset(nx, ny);
+        }
         float threshold = 0.22f;
         boolean up = ny < -threshold;
         boolean down = ny > threshold;
@@ -8120,8 +8184,11 @@ public class GameHostActivity extends MainActivity {
         configNamePreview.setIncludeFontPadding(false);
         configNamePreview.setPadding(dp(8), dp(8), dp(8), dp(8));
         LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
+                joystickItem ? dp(92) : ViewGroup.LayoutParams.MATCH_PARENT,
+                joystickItem ? dp(92) : ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (joystickItem) {
+            previewParams.gravity = Gravity.CENTER_HORIZONTAL;
+        }
         previewParams.topMargin = dp(8);
         content.addView(configNamePreview, previewParams);
         updateConfigNamePreview(item);
