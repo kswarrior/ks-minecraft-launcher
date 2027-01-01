@@ -4074,6 +4074,7 @@ public class GameHostActivity extends MainActivity {
             loadControlPresets();
         }
         setControlDropdownOpen(false);
+        releaseSyntheticTouchMouse();
         controlEditorActive = true;
         setModeMenuOpen(false);
         if (modeMenuButton != null) {
@@ -5203,10 +5204,6 @@ public class GameHostActivity extends MainActivity {
             dispatchSyntheticMouseEvent(MotionEvent.ACTION_MOVE,
                     x, y, remaining, 0, 0f, 0f, 0f, downTime);
         }
-    }
-
-    private boolean isSyntheticMouseButtonDown(int button) {
-        return (syntheticMouseButtonsDown & button) != 0;
     }
 
     private void forceKeyboardMouseInputMode() {
@@ -6774,6 +6771,9 @@ public class GameHostActivity extends MainActivity {
             closeAddControlMenu();
         }
         modeMenuOpen = open;
+        if (open) {
+            releaseSyntheticTouchMouse();
+        }
         final int token = ++menuCaptureToken;
         if (modeMenuButton != null) {
             modeMenuButton.setAlpha(open ? 0.82f : 1f);
@@ -7353,6 +7353,7 @@ public class GameHostActivity extends MainActivity {
     @Override
     public void onPause() {
         Log.i(TAG, "GameHostActivity.onPause");
+        releaseSyntheticTouchMouse();
         super.onPause();
     }
 
