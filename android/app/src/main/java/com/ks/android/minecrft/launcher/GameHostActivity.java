@@ -1,5 +1,7 @@
 package com.ks.android.minecrft.launcher;
 
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -35,6 +37,7 @@ import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.text.Editable;
+import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.Log;
 import android.util.TypedValue;
@@ -196,6 +199,10 @@ public class GameHostActivity extends MainActivity {
     private LinearLayout leftControlPanel;
     private LinearLayout leftFeaturePanel;
     private TextView controlDropdownLabel;
+    private ScrollView controlDropdownContainer;
+    private LinearLayout controlDropdownList;
+    private ValueAnimator controlDropdownAnimator;
+    private boolean controlDropdownOpen;
     private FrameLayout controlOverlayLayer;
     private View controlEditorTopBar;
     private boolean controlEditorActive;
@@ -3409,23 +3416,144 @@ public class GameHostActivity extends MainActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rowParams.topMargin = dp(6);
         panel.addView(row, rowParams);
+
+        controlDropdownContainer = new ScrollView(this);
+        controlDropdownContainer.setFillViewport(false);
+        controlDropdownContainer.setVerticalScrollBarEnabled(false);
+        controlDropdownContainer.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        controlDropdownContainer.setBackground(roundedBackground(
+                0xFF171C23, dp(10), 0x40FFFFFF, dp(1)));
+        controlDropdownContainer.setVisibility(View.GONE);
+
+        controlDropdownList = new LinearLayout(this);
+        controlDropdownList.setOrientation(LinearLayout.VERTICAL);
+        controlDropdownList.setPadding(dp(4), dp(4), dp(4), dp(4));
+        controlDropdownContainer.addView(controlDropdownList,
+                new ScrollView.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout.LayoutParams dropdownListParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0);
+        dropdownListParams.topMargin = dp(6);
+        panel.addView(controlDropdownContainer, dropdownListParams);
         return panel;
     }
 
     private void showControlPresetMenu() {
-        final String[] labels = new String[controlPresets.size()];
-        for (int i = 0; i < controlPresets.size(); i++) {
-            labels[i] = controlPresets.get(i).name;
+        setControlDropdownOpen(!controlDropdownOpen);
+    }
+
+    private void rebuildControlDropdown() {
+        if (controlDropdownList == null) {
+            return;
         }
-        new AlertDialog.Builder(this)
-                .setTitle("Select Control")
-                .setItems(labels, (dialog, which) -> {
-                    if (which >= 0 && which < controlPresets.size()) {
-                        selectControlPreset(controlPresets.get(which));
+        controlDropdownList.removeAllViews();
+        for (int i = 0; i < controlPresets.size(); i++) {
+            final ControlPreset preset = controlPresets.get(i);
+            boolean selected = preset == activeControlPreset;
+            TextView item = new TextView(this);
+            item.setText(preset.name);
+            item.setTextColor(selected ? 0xFFFFFFFF : 0xFFD0D5DD);
+            item.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            item.setTypeface(Typeface.DEFAULT, selected ? Typeface.BOLD : Typeface.NORMAL);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setSingleLine(true);
+            item.setEllipsize(TextUtils.TruncateAt.END);
+            item.setPadding(dp(12), 0, dp(12), 0);
+            item.setBackground(pressableBackground(
+                    selected ? ((overlayAccent & 0x00FFFFFF) | 0x33000000) : 0x00000000,
+                    dp(8), 0, 0));
+            item.setClickable(true);
+            item.setFocusable(true);
+            item.setOnClickListener(v -> {
+                selectControlPreset(preset);
+                setControlDropdownOpen(false);
+            });
+            controlDropdownList.addView(item, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+        }
+    }
+
+    private void setControlDropdownOpen(boolean open) {
+        if (controlDropdownContainer == null || controlDropdownOpen == open) {
+            return;
+        }
+        controlDropdownOpen = open;
+        if (controlDropdownAnimator != null) {
+            controlDropdownAnimator.cancel();
+            controlDropdownAnimator = null;
+        }
+        controlDropdownContainer.animate().cancel();
+        if (open) {
+            rebuildControlDropdown();
+            LinearLayout.LayoutParams params = (LinearLayout.LayoutParams)
+                    controlDropdownContainer.getLayoutParams();
+            params.height = 0;
+            controlDropdownContainer.setLayoutParams(params);
+            controlDropdownContainer.setVisibility(View.VISIBLE);
+            controlDropdownContainer.setAlpha(0f);
+            controlDropdownContainer.setTranslationY(-dp(6));
+            controlDropdownContainer.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(180)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .start();
+            int targetHeight = Math.min(
+                    Math.max(1, controlPresets.size()) * dp(40) + dp(8), dp(216));
+            ValueAnimator animator = ValueAnimator.ofInt(0, targetHeight);
+            animator.setDuration(200);
+            animator.setInterpolator(new DecelerateInterpolator());
+            animator.addUpdateListener(animation -> {
+                if (!controlDropdownOpen) {
+                    return;
+                }
+                int height = (Integer) animation.getAnimatedValue();
+                ViewGroup.LayoutParams layoutParams = controlDropdownContainer.getLayoutParams();
+                if (layoutParams.height != height) {
+                    layoutParams.height = height;
+                    controlDropdownContainer.setLayoutParams(layoutParams);
+                }
+            });
+            animator.start();
+            controlDropdownAnimator = animator;
+        } else {
+            controlDropdownContainer.animate()
+                    .alpha(0f)
+                    .translationY(-dp(4))
+                    .setDuration(140)
+                    .setInterpolator(new AccelerateInterpolator())
+                    .start();
+            ValueAnimator animator = ValueAnimator.ofInt(
+                    Math.max(0, controlDropdownContainer.getHeight()), 0);
+            animator.setDuration(160);
+            animator.setInterpolator(new AccelerateInterpolator());
+            animator.addUpdateListener(animation -> {
+                int height = (Integer) animation.getAnimatedValue();
+                ViewGroup.LayoutParams layoutParams = controlDropdownContainer.getLayoutParams();
+                if (layoutParams.height != height) {
+                    layoutParams.height = height;
+                    controlDropdownContainer.setLayoutParams(layoutParams);
+                }
+            });
+            animator.addListener(new AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(android.animation.Animator animation) {
+                    if (!controlDropdownOpen && controlDropdownContainer != null) {
+                        controlDropdownContainer.setVisibility(View.GONE);
+                        controlDropdownContainer.setTranslationY(0f);
+                        controlDropdownContainer.setAlpha(1f);
+                        ViewGroup.LayoutParams layoutParams =
+                                controlDropdownContainer.getLayoutParams();
+                        layoutParams.height = 0;
+                        controlDropdownContainer.setLayoutParams(layoutParams);
                     }
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+                }
+            });
+            animator.start();
+            controlDropdownAnimator = animator;
+        }
     }
 
     private void promptControlName(String title, String initial, String positive,
@@ -3479,6 +3607,7 @@ public class GameHostActivity extends MainActivity {
         if (preset == null) {
             return;
         }
+        setControlDropdownOpen(false);
         activeControlPreset = preset;
         updateControlDropdownLabel();
         renderControlOverlay();
@@ -3519,6 +3648,7 @@ public class GameHostActivity extends MainActivity {
         if (activeControlPreset == null) {
             loadControlPresets();
         }
+        setControlDropdownOpen(false);
         controlEditorActive = true;
         setModeMenuOpen(false);
         if (modeMenuButton != null) {
@@ -5438,6 +5568,9 @@ public class GameHostActivity extends MainActivity {
         }
         if (left) {
             boolean showControl = selectedIndex == 0;
+            if (!showControl) {
+                setControlDropdownOpen(false);
+            }
             if (leftControlPanel != null) {
                 leftControlPanel.setVisibility(showControl ? View.VISIBLE : View.GONE);
             }
@@ -5579,7 +5712,7 @@ public class GameHostActivity extends MainActivity {
         LinearLayout rightList = new LinearLayout(this);
         modeMenuRightList = rightList;
         rightList.setOrientation(LinearLayout.VERTICAL);
-        rightList.setGravity(Gravity.CENTER_VERTICAL);
+        rightList.setGravity(Gravity.TOP);
         ScrollView rightScroll = new ScrollView(this);
         rightScroll.setFillViewport(true);
         rightScroll.setVerticalScrollBarEnabled(false);
@@ -5861,6 +5994,9 @@ public class GameHostActivity extends MainActivity {
     }
 
     private void setModeMenuOpen(boolean open) {
+        if (!open) {
+            setControlDropdownOpen(false);
+        }
         modeMenuOpen = open;
         final int token = ++menuCaptureToken;
         if (modeMenuButton != null) {
