@@ -251,6 +251,8 @@ public class GameHostActivity extends MainActivity {
     private float syntheticTouchLastY;
     private float syntheticTouchAccumX;
     private float syntheticTouchAccumY;
+    private float syntheticTouchLookRemainderX;
+    private float syntheticTouchLookRemainderY;
     private boolean syntheticTouchMoved;
     private boolean syntheticTouchGameplay;
     private boolean syntheticTouchPrimaryDown;
@@ -5283,7 +5285,7 @@ public class GameHostActivity extends MainActivity {
     }
 
     private void forceKeyboardMouseInputMode() {
-        if (!runtimeStarted || failed) {
+        if (!runtimeStarted || failed || isGameplayPointerLocked()) {
             return;
         }
         int width = getResources().getDisplayMetrics().widthPixels;
@@ -5342,6 +5344,21 @@ public class GameHostActivity extends MainActivity {
         syntheticTouchGameplay = false;
         syntheticTouchAccumX = 0f;
         syntheticTouchAccumY = 0f;
+        syntheticTouchLookRemainderX = 0f;
+        syntheticTouchLookRemainderY = 0f;
+    }
+
+    private void queueSyntheticLookMove(float dx, float dy) {
+        syntheticTouchLookRemainderX += dx;
+        syntheticTouchLookRemainderY += dy;
+        int moveX = (int) syntheticTouchLookRemainderX;
+        int moveY = (int) syntheticTouchLookRemainderY;
+        if (moveX == 0 && moveY == 0) {
+            return;
+        }
+        syntheticTouchLookRemainderX -= moveX;
+        syntheticTouchLookRemainderY -= moveY;
+        sendSyntheticRelativeMouseMove(moveX, moveY);
     }
 
     private void beginGameMouseTouch(MotionEvent event, int index) {
@@ -5406,9 +5423,9 @@ public class GameHostActivity extends MainActivity {
                         float moveY = syntheticTouchAccumY;
                         syntheticTouchAccumX = 0f;
                         syntheticTouchAccumY = 0f;
-                        sendSyntheticRelativeMouseMove(moveX, moveY);
+                        queueSyntheticLookMove(moveX, moveY);
                     } else {
-                        sendSyntheticRelativeMouseMove(dx, dy);
+                        queueSyntheticLookMove(dx, dy);
                     }
                 } else {
                     sendSyntheticMouseButtonMove(x, y, dx, dy);
@@ -5422,6 +5439,14 @@ public class GameHostActivity extends MainActivity {
                 }
                 int actionIndex = event.getActionIndex();
                 if (syntheticTouchPointerId != event.getPointerId(actionIndex)) {
+                    return true;
+                }
+                if (action == MotionEvent.ACTION_POINTER_UP
+                        && event.getPointerCount() > 1) {
+                    int nextIndex = actionIndex == 0 ? 1 : 0;
+                    syntheticTouchPointerId = event.getPointerId(nextIndex);
+                    syntheticTouchLastX = event.getX(nextIndex);
+                    syntheticTouchLastY = event.getY(nextIndex);
                     return true;
                 }
                 if (syntheticTouchGameplay) {
@@ -6534,6 +6559,20 @@ public class GameHostActivity extends MainActivity {
         root.setClickable(true);
         root.setSoundEffectsEnabled(false);
         root.setOnTouchListener((v, event) -> handleGameMouseTouch(event));
+
+        // Dedicated full-screen touch target for empty game area. Keeping this
+        // as its own child (below the menu scrim and custom controls) lets
+        // Android split multi-touch between the joystick/custom controls and
+        // this view, so a second finger can look around while the first is
+        // held on the joystick.
+        View gameTouchCatcher = new View(this);
+        gameTouchCatcher.setClickable(true);
+        gameTouchCatcher.setFocusable(false);
+        gameTouchCatcher.setSoundEffectsEnabled(false);
+        gameTouchCatcher.setOnTouchListener((v, event) -> handleGameMouseTouch(event));
+        root.addView(gameTouchCatcher, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
 
         View scrim = new View(this);
         scrim.setBackgroundColor(0x99000000);
