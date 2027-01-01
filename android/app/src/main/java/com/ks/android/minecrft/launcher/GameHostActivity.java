@@ -7156,36 +7156,91 @@ public class GameHostActivity extends MainActivity {
             private boolean autoKeyDown;
             private boolean clickLoopActive;
             private final Set<Integer> activeJoystickKeys = new HashSet<>();
+            private final ArrayList<Runnable> pendingKeyActions = new ArrayList<>();
+            private int keyActionToken;
+
+            private void cancelPendingKeyActions() {
+                keyActionToken++;
+                for (Runnable runnable : pendingKeyActions) {
+                    controlClickHandler.removeCallbacks(runnable);
+                }
+                pendingKeyActions.clear();
+            }
+
+            private int bindingMaxDelay() {
+                ensureKeyBindings(item);
+                int max = 0;
+                for (ControlKeyBinding binding : item.keys) {
+                    if (binding != null && binding.keyCode != 0) {
+                        max = Math.max(max, Math.max(0, binding.delayMs));
+                    }
+                }
+                return max;
+            }
+
+            private void pressItemKeys() {
+                cancelPendingKeyActions();
+                final int token = keyActionToken;
+                ensureKeyBindings(item);
+                for (ControlKeyBinding binding : item.keys) {
+                    if (binding == null || binding.keyCode == 0) {
+                        continue;
+                    }
+                    final int keyCode = binding.keyCode;
+                    final int delay = Math.max(0, binding.delayMs);
+                    if (delay <= 0) {
+                        setControlKeyHeld(keyCode, true);
+                    } else {
+                        final Runnable action = () -> {
+                            if (token == keyActionToken) {
+                                setControlKeyHeld(keyCode, true);
+                            }
+                        };
+                        pendingKeyActions.add(action);
+                        controlClickHandler.postDelayed(action, delay);
+                    }
+                }
+            }
+
+            private void releaseItemKeys() {
+                cancelPendingKeyActions();
+                ensureKeyBindings(item);
+                for (ControlKeyBinding binding : item.keys) {
+                    if (binding != null && binding.keyCode != 0) {
+                        setControlKeyHeld(binding.keyCode, false);
+                    }
+                }
+            }
 
             private void releaseHold() {
                 if (holdKeyDown) {
                     holdKeyDown = false;
-                    setControlKeyHeld(item.keyCode, false);
+                    releaseItemKeys();
                 }
             }
 
             private void toggleHold() {
                 if (holdKeyDown) {
                     releaseHold();
-                } else if (item.keyCode != 0) {
+                } else if (hasControlKeys(item)) {
                     holdKeyDown = true;
-                    setControlKeyHeld(item.keyCode, true);
+                    pressItemKeys();
                 }
             }
 
             private void releaseAuto() {
                 if (autoKeyDown) {
                     autoKeyDown = false;
-                    setControlKeyHeld(item.keyCode, false);
+                    releaseItemKeys();
                 }
             }
 
             private void pulseDown() {
-                if (item.keyCode == 0 || pulseKeyDown) {
+                if (!hasControlKeys(item) || pulseKeyDown) {
                     return;
                 }
                 pulseKeyDown = true;
-                setControlKeyHeld(item.keyCode, true);
+                pressItemKeys();
             }
 
             private void pulseUp() {
@@ -7193,14 +7248,14 @@ public class GameHostActivity extends MainActivity {
                     return;
                 }
                 pulseKeyDown = false;
-                setControlKeyHeld(item.keyCode, false);
+                releaseItemKeys();
             }
 
             private void stopPulseSequence() {
                 sequenceToken++;
                 if (pulseKeyDown) {
                     pulseKeyDown = false;
-                    setControlKeyHeld(item.keyCode, false);
+                    releaseItemKeys();
                 }
             }
 
@@ -7243,13 +7298,14 @@ public class GameHostActivity extends MainActivity {
                 if (repeat && (latched ? !clickLoopActive : !fingerDown)) {
                     return;
                 }
+                final int activeDuration = duration + bindingMaxDelay();
                 pulseDown();
                 if (doubleClick) {
-                    postPulseStep(token, generation, duration, () -> {
+                    postPulseStep(token, generation, activeDuration, () -> {
                         pulseUp();
                         postPulseStep(token, generation, gap, () -> {
                             pulseDown();
-                            postPulseStep(token, generation, duration, () -> {
+                            postPulseStep(token, generation, activeDuration, () -> {
                                 pulseUp();
                                 if (repeat) {
                                     scheduleNextCycle(token, generation, true,
@@ -7259,7 +7315,7 @@ public class GameHostActivity extends MainActivity {
                         });
                     });
                 } else {
-                    postPulseStep(token, generation, duration, () -> {
+                    postPulseStep(token, generation, activeDuration, () -> {
                         pulseUp();
                         if (repeat) {
                             scheduleNextCycle(token, generation, false,
@@ -7272,7 +7328,7 @@ public class GameHostActivity extends MainActivity {
             private void startPulse(boolean doubleClick, boolean repeat,
                     boolean latched) {
                 stopPulseSequence();
-                if (item.keyCode == 0) {
+                if (!hasControlKeys(item)) {
                     clickLoopActive = false;
                     return;
                 }
@@ -7310,9 +7366,9 @@ public class GameHostActivity extends MainActivity {
                             clickLoopActive = false;
                             stopPulseSequence();
                             releaseHold();
-                            if (item.keyCode != 0 && !autoKeyDown) {
+                            if (hasControlKeys(item) && !autoKeyDown) {
                                 autoKeyDown = true;
-                                setControlKeyHeld(item.keyCode, true);
+                                pressItemKeys();
                             }
                         } else if (click && hold) {
                             // Combined Clicking + Hold: tap toggles continuous
