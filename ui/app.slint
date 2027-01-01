@@ -1333,11 +1333,16 @@ export component AppWindow inherits Window {
                 vertical-stretch: 1;
                 spacing: 12px;
                 Rectangle {
-                    width: 180px;
+                    width: 190px;
                     vertical-stretch: 1;
-                    background: transparent;
+                    background: #00000080;
+                    backdrop-blur: root.card-blur * 1px;
+                    border-width: 1px;
+                    border-color: #ffffff26;
+                    border-radius: root.card-radius * 1px;
+                    clip: true;
                     VerticalLayout {
-                        padding: 0;
+                        padding: 10px;
                         spacing: 8px;
                         HorizontalLayout {
                             height: 44px;
@@ -1459,14 +1464,13 @@ export component AppWindow inherits Window {
                     }
                 }
                 Rectangle {
-                    width: 1px;
-                    vertical-stretch: 1;
-                    background: #ffffff33;
-                }
-                Rectangle {
                     horizontal-stretch: 1;
                     vertical-stretch: 1;
-                    background: transparent;
+                    background: #00000080;
+                    backdrop-blur: root.card-blur * 1px;
+                    border-width: 1px;
+                    border-color: #ffffff26;
+                    border-radius: root.card-radius * 1px;
                     clip: true;
                     Flickable {
                         width: 100%;
@@ -1474,7 +1478,7 @@ export component AppWindow inherits Window {
                         content-width: self.width;
                         VerticalLayout {
                             width: 100%;
-                            padding: 0;
+                            padding: 14px;
                             spacing: 10px;
                             if root.settings-tab == 0 : VerticalLayout {
                                 width: 100%;
