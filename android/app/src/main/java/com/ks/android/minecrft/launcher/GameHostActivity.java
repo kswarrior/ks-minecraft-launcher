@@ -380,6 +380,8 @@ public class GameHostActivity extends MainActivity {
     private static final int CONTROL_ACTION_AUTO = 16;
     private static final int CONTROL_ACTION_ALL = 31;
 
+    private static final int CONFIG_PAGE_MAX_WIDTH_DP = 560;
+    private static final int CONFIG_PAGE_MAX_HEIGHT_DP = 620;
     private static final int SCREEN_TAP_NONE = 0;
     private static final int SCREEN_TAP_LEFT = 1;
     private static final int SCREEN_TAP_RIGHT = 2;
@@ -4535,18 +4537,19 @@ public class GameHostActivity extends MainActivity {
         closeHudConfigPage();
 
         FrameLayout page = new FrameLayout(this);
-        SidebarBackdropDrawable pageBackground = modeSurfaceDrawable(0, 0, 0);
+        SidebarBackdropDrawable pageBackground =
+                modeSurfaceDrawable(dp(18), 0x40FFFFFF, dp(1));
         page.setBackground(pageBackground);
-        bindModeBackdrop(page, pageBackground, true);
+        bindModeBackdrop(page, pageBackground, false);
         page.setClickable(true);
         page.setFocusable(true);
 
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
-        column.setPadding(dp(16), dp(70), dp(16), dp(12));
+        column.setPadding(dp(16), dp(14), dp(16), dp(12));
         page.addView(column, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
+                ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
@@ -4584,7 +4587,8 @@ public class GameHostActivity extends MainActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         column.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
 
         content.addView(configSectionLabel("Colours"),
                 configSectionLabelParams(dp(16)));
@@ -4713,10 +4717,7 @@ public class GameHostActivity extends MainActivity {
         content.addView(configSliderPair(xRow, yRow), configSliderParams());
 
         hudConfigPage = page;
-        modeMenuOverlay.addView(page, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-        page.bringToFront();
+        addCenteredConfigPage(page, column, scroll);
         if (hudEditorTopBar != null) {
             hudEditorTopBar.bringToFront();
         }
@@ -7002,6 +7003,7 @@ public class GameHostActivity extends MainActivity {
     }
 
     private void closeControlConfigPage() {
+        closeConfigKeyPage();
         if (controlConfigPage != null) {
             ViewGroup parent = (ViewGroup) controlConfigPage.getParent();
             if (parent != null) {
@@ -7049,6 +7051,13 @@ public class GameHostActivity extends MainActivity {
         configKeyPage = null;
         configKeyChips.clear();
         configKeyChipCodes.clear();
+        if (controlConfigPage != null) {
+            controlConfigPage.setVisibility(View.VISIBLE);
+            controlConfigPage.bringToFront();
+            if (controlEditorTopBar != null) {
+                controlEditorTopBar.bringToFront();
+            }
+        }
     }
 
     private void openConfigKeyPage(ControlItem item, FrameLayout page) {
@@ -7057,18 +7066,19 @@ public class GameHostActivity extends MainActivity {
         }
         closeConfigKeyPage();
         FrameLayout keyPage = new FrameLayout(this);
-        SidebarBackdropDrawable keyBackground = modeSurfaceDrawable(0, 0, 0);
+        SidebarBackdropDrawable keyBackground =
+                modeSurfaceDrawable(dp(18), 0x40FFFFFF, dp(1));
         keyPage.setBackground(keyBackground);
-        bindModeBackdrop(keyPage, keyBackground, true);
+        bindModeBackdrop(keyPage, keyBackground, false);
         keyPage.setClickable(true);
         keyPage.setFocusable(true);
 
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
-        column.setPadding(dp(16), dp(70), dp(16), dp(12));
+        column.setPadding(dp(16), dp(14), dp(16), dp(12));
         keyPage.addView(column, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
+                ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
@@ -7101,7 +7111,8 @@ public class GameHostActivity extends MainActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         column.addView(keyScroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
 
         keyContent.addView(configSectionLabel("Keyboard"), configSectionLabelParams(0));
         HorizontalScrollView selectedKeyRowScroll = null;
@@ -7160,10 +7171,10 @@ public class GameHostActivity extends MainActivity {
 
         updateConfigKeyChips();
         configKeyPage = keyPage;
-        page.addView(keyPage, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-        keyPage.bringToFront();
+        if (controlConfigPage != null) {
+            controlConfigPage.setVisibility(View.INVISIBLE);
+        }
+        addCenteredConfigPage(keyPage, column, keyScroll);
         if (controlEditorTopBar != null) {
             controlEditorTopBar.bringToFront();
         }
@@ -7192,18 +7203,19 @@ public class GameHostActivity extends MainActivity {
         configControlItem = item;
 
         FrameLayout page = new FrameLayout(this);
-        SidebarBackdropDrawable pageBackground = modeSurfaceDrawable(0, 0, 0);
+        SidebarBackdropDrawable pageBackground =
+                modeSurfaceDrawable(dp(18), 0x40FFFFFF, dp(1));
         page.setBackground(pageBackground);
-        bindModeBackdrop(page, pageBackground, true);
+        bindModeBackdrop(page, pageBackground, false);
         page.setClickable(true);
         page.setFocusable(true);
 
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
-        column.setPadding(dp(16), dp(70), dp(16), dp(12));
+        column.setPadding(dp(16), dp(14), dp(16), dp(12));
         page.addView(column, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
+                ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
@@ -7239,7 +7251,8 @@ public class GameHostActivity extends MainActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         column.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
 
         if (!joystickItem) {
         configKeyButton = menuActionButton(configKeyButtonLabel(item),
@@ -7532,13 +7545,55 @@ public class GameHostActivity extends MainActivity {
         updateConfigModeToggles();
         updateConfigBorderChips();
         controlConfigPage = page;
-        modeMenuOverlay.addView(page, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-        page.bringToFront();
+        addCenteredConfigPage(page, column, scroll);
         if (controlEditorTopBar != null) {
             controlEditorTopBar.bringToFront();
         }
+    }
+
+    private void addCenteredConfigPage(FrameLayout page, LinearLayout column,
+            ScrollView scroll) {
+        if (modeMenuOverlay == null || page == null) {
+            return;
+        }
+        int rootWidth = modeMenuOverlay.getWidth() > 0
+                ? modeMenuOverlay.getWidth()
+                : getResources().getDisplayMetrics().widthPixels;
+        int rootHeight = modeMenuOverlay.getHeight() > 0
+                ? modeMenuOverlay.getHeight()
+                : getResources().getDisplayMetrics().heightPixels;
+        int width = Math.min(dp(CONFIG_PAGE_MAX_WIDTH_DP),
+                Math.max(dp(200), Math.round(rootWidth * 0.75f)));
+        final int maxHeight = Math.min(dp(CONFIG_PAGE_MAX_HEIGHT_DP),
+                Math.max(dp(200), Math.round(rootHeight * 0.80f)));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                width, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        modeMenuOverlay.addView(page, lp);
+        page.bringToFront();
+        page.post(() -> {
+            if (page.getParent() == null) {
+                return;
+            }
+            if (page.getHeight() > maxHeight) {
+                FrameLayout.LayoutParams params =
+                        (FrameLayout.LayoutParams) page.getLayoutParams();
+                params.height = maxHeight;
+                page.setLayoutParams(params);
+                if (column != null) {
+                    column.setLayoutParams(new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT));
+                }
+                if (scroll != null
+                        && scroll.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                    LinearLayout.LayoutParams scrollParams =
+                            (LinearLayout.LayoutParams) scroll.getLayoutParams();
+                    scrollParams.height = 0;
+                    scrollParams.weight = 1f;
+                    scroll.setLayoutParams(scrollParams);
+                }
+            }
+        });
     }
 
     private LinearLayout.LayoutParams configSectionLabelParams(int topMarginPx) {
