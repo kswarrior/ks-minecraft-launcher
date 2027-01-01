@@ -390,12 +390,25 @@ public class GameHostActivity extends MainActivity {
         boolean scriptQueued;
     }
 
+    private static final class ControlKeyBinding {
+        String label;
+        int keyCode;
+        int delayMs;
+
+        ControlKeyBinding(String label, int keyCode, int delayMs) {
+            this.label = label == null ? "" : label;
+            this.keyCode = keyCode;
+            this.delayMs = Math.max(0, Math.min(10000, delayMs));
+        }
+    }
+
     private static final class ControlItem {
         String id = "";
         String type = "button";
         String label = "Button";
         String keyName = "Unassigned";
         int keyCode = 0;
+        final ArrayList<ControlKeyBinding> keys = new ArrayList<>();
         float x = 0.5f;
         float y = 0.5f;
         int backgroundColor = 0xDD242A32;
@@ -570,22 +583,17 @@ public class GameHostActivity extends MainActivity {
                     "'", KeyEvent.KEYCODE_APOSTROPHE,
                     "Enter", KeyEvent.KEYCODE_ENTER),
             controlKeyRow(
-                    "L Shift", KeyEvent.KEYCODE_SHIFT_LEFT,
+                    "Shift", KeyEvent.KEYCODE_SHIFT_LEFT,
                     "Z", KeyEvent.KEYCODE_Z, "X", KeyEvent.KEYCODE_X,
                     "C", KeyEvent.KEYCODE_C, "V", KeyEvent.KEYCODE_V,
                     "B", KeyEvent.KEYCODE_B, "N", KeyEvent.KEYCODE_N,
                     "M", KeyEvent.KEYCODE_M, ",", KeyEvent.KEYCODE_COMMA,
-                    ".", KeyEvent.KEYCODE_PERIOD, "/", KeyEvent.KEYCODE_SLASH,
-                    "R Shift", KeyEvent.KEYCODE_SHIFT_RIGHT),
+                    ".", KeyEvent.KEYCODE_PERIOD, "/", KeyEvent.KEYCODE_SLASH),
             controlKeyRow(
-                    "L Ctrl", KeyEvent.KEYCODE_CTRL_LEFT,
-                    "L Alt", KeyEvent.KEYCODE_ALT_LEFT,
+                    "Ctrl", KeyEvent.KEYCODE_CTRL_LEFT,
+                    "Alt", KeyEvent.KEYCODE_ALT_LEFT,
                     "Space", KeyEvent.KEYCODE_SPACE,
-                    "R Alt", KeyEvent.KEYCODE_ALT_RIGHT,
-                    "R Ctrl", KeyEvent.KEYCODE_CTRL_RIGHT,
-                    "L Meta", KeyEvent.KEYCODE_META_LEFT,
-                    "R Meta", KeyEvent.KEYCODE_META_RIGHT,
-                    "Fn", KeyEvent.KEYCODE_FUNCTION),
+                    "Meta", KeyEvent.KEYCODE_META_LEFT),
             controlKeyRow(
                     "Insert", KeyEvent.KEYCODE_INSERT,
                     "Delete", KeyEvent.KEYCODE_FORWARD_DEL,
@@ -596,8 +604,7 @@ public class GameHostActivity extends MainActivity {
                     "Up", KeyEvent.KEYCODE_DPAD_UP,
                     "Down", KeyEvent.KEYCODE_DPAD_DOWN,
                     "Left", KeyEvent.KEYCODE_DPAD_LEFT,
-                    "Right", KeyEvent.KEYCODE_DPAD_RIGHT,
-                    "Center", KeyEvent.KEYCODE_DPAD_CENTER),
+                    "Right", KeyEvent.KEYCODE_DPAD_RIGHT),
             controlKeyRow(
                     "NumLock", KeyEvent.KEYCODE_NUM_LOCK,
                     "Num 0", KeyEvent.KEYCODE_NUMPAD_0,
@@ -3593,6 +3600,9 @@ public class GameHostActivity extends MainActivity {
         item.label = label;
         item.keyName = keyName;
         item.keyCode = keyCode;
+        if (keyCode != 0) {
+            item.keys.add(new ControlKeyBinding(keyName, keyCode, 0));
+        }
         item.x = x;
         item.y = y;
         item.width = width;
@@ -3614,10 +3624,10 @@ public class GameHostActivity extends MainActivity {
                 "default-jump", "button", "Jump", "Space", KeyEvent.KEYCODE_SPACE,
                 0.93f, 0.72f, 72f, 48f));
         preset.items.add(defaultControlItem(
-                "default-sneak", "button", "Sneak", "L Shift", KeyEvent.KEYCODE_SHIFT_LEFT,
+                "default-sneak", "button", "Sneak", "Shift", KeyEvent.KEYCODE_SHIFT_LEFT,
                 0.80f, 0.83f, 78f, 46f));
         preset.items.add(defaultControlItem(
-                "default-sprint", "button", "Sprint", "L Ctrl", KeyEvent.KEYCODE_CTRL_LEFT,
+                "default-sprint", "button", "Sprint", "Ctrl", KeyEvent.KEYCODE_CTRL_LEFT,
                 0.94f, 0.55f, 72f, 46f));
         preset.items.add(defaultControlItem(
                 "default-attack", "button", "Attack", "Mouse Left", CONTROL_MOUSE_LEFT,
@@ -3714,6 +3724,29 @@ public class GameHostActivity extends MainActivity {
                                     item.keyName = "Unassigned";
                                 }
                                 item.keyCode = itemJson.optInt("keyCode", 0);
+                                JSONArray keysJson = itemJson.optJSONArray("keys");
+                                if (keysJson != null) {
+                                    for (int k = 0; k < keysJson.length(); k++) {
+                                        JSONObject keyJson = keysJson.optJSONObject(k);
+                                        if (keyJson == null) {
+                                            continue;
+                                        }
+                                        int code = keyJson.optInt("keyCode", 0);
+                                        if (code == 0) {
+                                            continue;
+                                        }
+                                        String keyLabel = keyJson.optString("keyName", "");
+                                        if (keyLabel == null || keyLabel.trim().isEmpty()) {
+                                            keyLabel = keyControlLabel(code);
+                                        }
+                                        item.keys.add(new ControlKeyBinding(
+                                                keyLabel, code, keyJson.optInt("delayMs", 0)));
+                                    }
+                                } else if (item.keyCode != 0) {
+                                    item.keys.add(new ControlKeyBinding(
+                                            item.keyName, item.keyCode, 0));
+                                }
+                                syncLegacyControlKey(item);
                                 item.x = clamp01((float) itemJson.optDouble("x", 0.35));
                                 item.y = clamp01((float) itemJson.optDouble("y", 0.35));
                                 item.backgroundColor = (int) itemJson.optLong(
@@ -3852,7 +3885,7 @@ public class GameHostActivity extends MainActivity {
         }
         try {
             JSONObject root = new JSONObject();
-            root.put("version", 3);
+            root.put("version", 4);
             root.put("selected", activeControlPreset != null
                     ? activeControlPreset.name : "Default");
             JSONArray presets = new JSONArray();
@@ -3867,6 +3900,19 @@ public class GameHostActivity extends MainActivity {
                     itemJson.put("label", item.label);
                     itemJson.put("keyName", item.keyName);
                     itemJson.put("keyCode", item.keyCode);
+                    JSONArray keysArray = new JSONArray();
+                    for (ControlKeyBinding binding : item.keys) {
+                        if (binding == null || binding.keyCode == 0) {
+                            continue;
+                        }
+                        JSONObject keyJson = new JSONObject();
+                        keyJson.put("keyName", binding.label);
+                        keyJson.put("keyCode", binding.keyCode);
+                        keyJson.put("delayMs", Math.max(0,
+                                Math.min(10000, binding.delayMs)));
+                        keysArray.put(keyJson);
+                    }
+                    itemJson.put("keys", keysArray);
                     itemJson.put("x", item.x);
                     itemJson.put("y", item.y);
                     itemJson.put("backgroundColor", item.backgroundColor);
@@ -5509,6 +5555,13 @@ public class GameHostActivity extends MainActivity {
             cloned.label = item.label;
             cloned.keyName = item.keyName;
             cloned.keyCode = item.keyCode;
+            for (ControlKeyBinding binding : item.keys) {
+                if (binding == null) {
+                    continue;
+                }
+                cloned.keys.add(new ControlKeyBinding(
+                        binding.label, binding.keyCode, binding.delayMs));
+            }
             cloned.x = item.x;
             cloned.y = item.y;
             cloned.backgroundColor = item.backgroundColor;
@@ -8194,17 +8247,142 @@ public class GameHostActivity extends MainActivity {
         showToast("Removed " + label);
     }
 
+    private static String keyControlLabel(int keyCode) {
+        for (ControlKeyDef[] row : CONTROL_KEY_ROWS) {
+            for (ControlKeyDef def : row) {
+                if (def.keyCode == keyCode) {
+                    return def.label;
+                }
+            }
+        }
+        return "Key " + keyCode;
+    }
+
+    private static void syncLegacyControlKey(ControlItem item) {
+        if (item == null) {
+            return;
+        }
+        if (item.keys.isEmpty()) {
+            item.keyName = "Unassigned";
+            item.keyCode = 0;
+        } else {
+            ControlKeyBinding first = item.keys.get(0);
+            item.keyName = first.label;
+            item.keyCode = first.keyCode;
+        }
+    }
+
+    private static void ensureKeyBindings(ControlItem item) {
+        if (item == null || !item.keys.isEmpty() || item.keyCode == 0) {
+            return;
+        }
+        String label = item.keyName == null || item.keyName.trim().isEmpty()
+                ? keyControlLabel(item.keyCode) : item.keyName;
+        item.keys.add(new ControlKeyBinding(label, item.keyCode, 0));
+        syncLegacyControlKey(item);
+    }
+
+    private static boolean hasControlKeys(ControlItem item) {
+        if (item == null) {
+            return false;
+        }
+        ensureKeyBindings(item);
+        for (ControlKeyBinding binding : item.keys) {
+            if (binding != null && binding.keyCode != 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasControlKeyCode(ControlItem item, int keyCode) {
+        if (item == null || keyCode == 0) {
+            return false;
+        }
+        ensureKeyBindings(item);
+        for (ControlKeyBinding binding : item.keys) {
+            if (binding != null && binding.keyCode == keyCode) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String controlKeySummary(ControlItem item) {
+        if (item == null) {
+            return "Unassigned";
+        }
+        ensureKeyBindings(item);
+        if (item.keys.isEmpty()) {
+            return "Unassigned";
+        }
+        StringBuilder builder = new StringBuilder();
+        for (ControlKeyBinding binding : item.keys) {
+            if (binding == null || binding.keyCode == 0) {
+                continue;
+            }
+            if (builder.length() > 0) {
+                builder.append(" + ");
+            }
+            builder.append(binding.label);
+        }
+        return builder.length() == 0 ? "Unassigned" : builder.toString();
+    }
+
     private String configKeyButtonLabel(ControlItem item) {
-        String key = item.keyName == null || item.keyName.trim().isEmpty()
-                || item.keyName.equals("Unassigned")
-                ? "Unassigned" : item.keyName;
-        return "Select Key: " + key;
+        return "Select Keys: " + controlKeySummary(item);
     }
 
     private void updateConfigKeyButton() {
         if (configKeyButton != null && configControlItem != null) {
             configKeyButton.setText(configKeyButtonLabel(configControlItem));
         }
+    }
+
+    private void promptControlKeyDelay(ControlKeyBinding binding, Runnable onChanged) {
+        if (binding == null) {
+            return;
+        }
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        styleConfigInput(input);
+        input.setText(String.valueOf(Math.max(0, binding.delayMs)));
+        input.setSelection(input.getText().length());
+        TextView hint = new TextView(this);
+        hint.setText("Delay in milliseconds after pressing the button. 0 = instant.");
+        hint.setTextColor(0xFF8B93A1);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.addView(input, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        hintParams.topMargin = dp(6);
+        container.addView(hint, hintParams);
+        showModeDialog("Delay: " + binding.label, container, "Save", dismiss -> {
+            String raw = input.getText() == null ? ""
+                    : input.getText().toString().trim();
+            int value;
+            try {
+                value = raw.isEmpty() ? 0 : Integer.parseInt(raw);
+            } catch (NumberFormatException error) {
+                showToast("Enter a delay in milliseconds");
+                return;
+            }
+            if (value < 0 || value > 10000) {
+                showToast("Delay must be 0-10000 ms");
+                return;
+            }
+            binding.delayMs = value;
+            dismiss.run();
+            if (onChanged != null) {
+                onChanged.run();
+            }
+        });
+        input.requestFocus();
     }
 
     private void addControlNameSection(LinearLayout content, ControlItem item,
@@ -8411,6 +8589,7 @@ public class GameHostActivity extends MainActivity {
             return;
         }
         closeConfigKeyPage();
+        ensureKeyBindings(item);
         FrameLayout keyPage = new FrameLayout(this);
         SidebarBackdropDrawable keyBackground = modeCardDrawable(dp(18));
         keyPage.setBackground(keyBackground);
@@ -8429,7 +8608,7 @@ public class GameHostActivity extends MainActivity {
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(this);
-        title.setText("Select Key");
+        title.setText("Select Keys");
         title.setTextColor(0xFFF2F4F7);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -8445,6 +8624,112 @@ public class GameHostActivity extends MainActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        LinearLayout selectedSection = new LinearLayout(this);
+        selectedSection.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams selectedSectionParams =
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+        selectedSectionParams.topMargin = dp(10);
+        column.addView(selectedSection, selectedSectionParams);
+
+        TextView selectedTitle = new TextView(this);
+        selectedTitle.setText("Selected keys (tap a key to set delay)");
+        selectedTitle.setTextColor(0xFFB0B7C3);
+        selectedTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        selectedTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        selectedSection.addView(selectedTitle, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        HorizontalScrollView selectedScroll = new HorizontalScrollView(this);
+        selectedScroll.setHorizontalScrollBarEnabled(false);
+        selectedScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout selectedRow = new LinearLayout(this);
+        selectedRow.setOrientation(LinearLayout.HORIZONTAL);
+        selectedRow.setGravity(Gravity.CENTER_VERTICAL);
+        selectedScroll.addView(selectedRow, new HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams selectedScrollParams =
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+        selectedScrollParams.topMargin = dp(6);
+        selectedSection.addView(selectedScroll, selectedScrollParams);
+
+        final Runnable[] rebuildSelected = new Runnable[1];
+        rebuildSelected[0] = () -> {
+            selectedRow.removeAllViews();
+            if (item.keys.isEmpty()) {
+                TextView empty = new TextView(this);
+                empty.setText("No keys selected");
+                empty.setTextColor(0xFF8B93A1);
+                empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                empty.setGravity(Gravity.CENTER_VERTICAL);
+                empty.setPadding(dp(2), 0, dp(2), 0);
+                selectedRow.addView(empty, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+                return;
+            }
+            int selectedFill = overlayButtonStyle == OVERLAY_STYLE_TRANSPARENT
+                    ? accentColor(0x66) : (overlayAccent | 0xFF000000);
+            int selectedBorder = accentColor(0xCC);
+            int added = 0;
+            for (ControlKeyBinding binding : item.keys) {
+                if (binding == null || binding.keyCode == 0) {
+                    continue;
+                }
+                LinearLayout pill = new LinearLayout(this);
+                pill.setOrientation(LinearLayout.HORIZONTAL);
+                pill.setGravity(Gravity.CENTER_VERTICAL);
+                pill.setPadding(dp(10), 0, dp(5), 0);
+                pill.setClickable(true);
+                pill.setFocusable(true);
+                pill.setBackground(pressableBackground(
+                        selectedFill, dp(9), selectedBorder, dp(1)));
+
+                TextView keyLabel = new TextView(this);
+                keyLabel.setText(binding.label);
+                keyLabel.setTextColor(0xFFFFFFFF);
+                keyLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                keyLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+                keyLabel.setSingleLine(true);
+                pill.addView(keyLabel, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                TextView delayLabel = new TextView(this);
+                delayLabel.setText(binding.delayMs + " ms");
+                delayLabel.setTextColor(0xFFE0E6F0);
+                delayLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+                delayLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+                delayLabel.setSingleLine(true);
+                delayLabel.setPadding(dp(6), dp(2), dp(6), dp(2));
+                delayLabel.setBackground(pressableBackground(
+                        accentColor(0x33), dp(6), accentColor(0x88), dp(1)));
+                LinearLayout.LayoutParams delayParams =
+                        new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT);
+                delayParams.leftMargin = dp(8);
+                pill.addView(delayLabel, delayParams);
+
+                pill.setOnClickListener(v -> promptControlKeyDelay(binding, () -> {
+                    rebuildSelected[0].run();
+                    updateConfigKeyButton();
+                }));
+                LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
+                if (added > 0) {
+                    pillParams.leftMargin = dp(6);
+                }
+                selectedRow.addView(pill, pillParams);
+                added++;
+            }
+        };
+        rebuildSelected[0].run();
+
         ScrollView keyScroll = new ScrollView(this);
         keyScroll.setFillViewport(true);
         keyScroll.setVerticalScrollBarEnabled(false);
@@ -8455,9 +8740,11 @@ public class GameHostActivity extends MainActivity {
         keyScroll.addView(keyContent, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
-        column.addView(keyScroll, new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams keyScrollParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        keyScrollParams.topMargin = dp(10);
+        column.addView(keyScroll, keyScrollParams);
 
         keyContent.addView(configSectionLabel("Keyboard"), configSectionLabelParams(0));
         HorizontalScrollView selectedKeyRowScroll = null;
@@ -8484,15 +8771,31 @@ public class GameHostActivity extends MainActivity {
                 chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
                 chip.setOnClickListener(v -> {
                     configControlItem = item;
-                    item.keyName = keyDef.label;
-                    item.keyCode = keyDef.keyCode;
+                    int existingIndex = -1;
+                    for (int k = 0; k < item.keys.size(); k++) {
+                        ControlKeyBinding candidate = item.keys.get(k);
+                        if (candidate != null
+                                && candidate.keyCode == keyDef.keyCode) {
+                            existingIndex = k;
+                            break;
+                        }
+                    }
+                    if (existingIndex >= 0) {
+                        item.keys.remove(existingIndex);
+                    } else {
+                        item.keys.add(new ControlKeyBinding(
+                                keyDef.label, keyDef.keyCode, 0));
+                    }
+                    syncLegacyControlKey(item);
+                    updateConfigKeyChips();
+                    rebuildSelected[0].run();
                     refreshControlItemViews(item);
                     updateConfigKeyButton();
-                    closeConfigKeyPage();
                 });
                 configKeyChips.add(chip);
                 configKeyChipCodes.add(keyDef.keyCode);
-                if (keyDef.keyCode == item.keyCode) {
+                if (selectedKeyChip == null
+                        && hasControlKeyCode(item, keyDef.keyCode)) {
                     selectedKeyChip = chip;
                     selectedKeyRowScroll = keyRowScroll;
                 }
@@ -9236,7 +9539,8 @@ public class GameHostActivity extends MainActivity {
         for (int i = 0; i < configKeyChips.size()
                 && i < configKeyChipCodes.size(); i++) {
             styleConfigChip(configKeyChips.get(i),
-                    configKeyChipCodes.get(i) == configControlItem.keyCode);
+                    hasControlKeyCode(configControlItem,
+                            configKeyChipCodes.get(i)));
         }
     }
 
