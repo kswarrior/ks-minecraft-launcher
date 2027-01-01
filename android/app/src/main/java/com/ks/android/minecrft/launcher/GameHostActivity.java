@@ -3602,14 +3602,19 @@ public class GameHostActivity extends MainActivity {
         if (keyCode <= 0) {
             return;
         }
+        long now = SystemClock.uptimeMillis();
+        // Dispatch a full keyboard KeyEvent through the normal Activity key path.
+        // MainActivity.dispatchKeyEvent forwards to nativeKeyHandler first and then
+        // falls back to GameActivity's input dispatch, which is what hardware
+        // keyboard events use. Calling nativeKeyHandler directly skips the
+        // GameActivity path when nativeKeyHandler returns false, so on-screen
+        // buttons and the joystick never reached gameplay.
+        KeyEvent event = new KeyEvent(now, now, action, keyCode, 0, 0, -1, 0, 0,
+                InputDevice.SOURCE_KEYBOARD);
         try {
-            nativeKeyHandler(keyCode, action);
-        } catch (Throwable error) {
-            Log.w(TAG, "nativeKeyHandler failed for key " + keyCode, error);
-            long now = SystemClock.uptimeMillis();
-            KeyEvent event = new KeyEvent(now, now, action, keyCode, 0);
-            event.setSource(InputDevice.SOURCE_KEYBOARD);
             dispatchKeyEvent(event);
+        } catch (Throwable error) {
+            Log.w(TAG, "Failed to dispatch control key " + keyCode, error);
         }
     }
 
