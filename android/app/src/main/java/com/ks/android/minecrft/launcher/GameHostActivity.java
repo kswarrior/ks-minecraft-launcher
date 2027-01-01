@@ -198,6 +198,11 @@ public class GameHostActivity extends MainActivity {
     private TextView configBorderColorButton;
     private final ArrayList<TextView> configKeyChips = new ArrayList<>();
     private final ArrayList<TextView> configBorderChips = new ArrayList<>();
+    private FrameLayout configPreviewStage;
+    private TextView configPreviewView;
+    private ConfigSliderRow configXSlider;
+    private ConfigSliderRow configYSlider;
+    private boolean updatingConfigControls;
     private int dynamicFeatureCounter;
     private final ArrayList<ControlPreset> controlPresets = new ArrayList<>();
     private final Map<Integer, Integer> controlHeldKeyCounts = new HashMap<>();
@@ -238,6 +243,24 @@ public class GameHostActivity extends MainActivity {
 
     private interface ControlProgressCallback {
         void onValue(int value);
+    }
+
+    private interface ControlColorCallback {
+        void onColor(int color);
+    }
+
+    private static final class ConfigSliderRow {
+        LinearLayout view;
+        SeekBar seekBar;
+        TextView valueView;
+        int min;
+        String suffix;
+
+        void setValueSilently(int value) {
+            int clamped = Math.max(min, Math.min(min + seekBar.getMax(), value));
+            seekBar.setProgress(clamped - min);
+            valueView.setText(clamped + suffix);
+        }
     }
 
     private static final class ControlPreset {
@@ -2978,6 +3001,22 @@ public class GameHostActivity extends MainActivity {
                                 item.keyCode = itemJson.optInt("keyCode", 0);
                                 item.x = clamp01((float) itemJson.optDouble("x", 0.35));
                                 item.y = clamp01((float) itemJson.optDouble("y", 0.35));
+                                item.backgroundColor = (int) itemJson.optLong(
+                                        "backgroundColor", 0xDD242A32L);
+                                item.textColor = (int) itemJson.optLong(
+                                        "textColor", 0xFFFFFFFFL);
+                                item.borderColor = (int) itemJson.optLong(
+                                        "borderColor", 0x99FFFFFFL);
+                                item.cornerRadius = clampRange((float) itemJson.optDouble(
+                                        "cornerRadius", 10.0), 0f, 60f);
+                                item.borderSides = itemJson.optInt(
+                                        "borderSides", CONTROL_BORDER_ALL) & CONTROL_BORDER_ALL;
+                                float defaultWidth = item.type.equals("joystick") ? 92f : 78f;
+                                float defaultHeight = item.type.equals("joystick") ? 92f : 52f;
+                                item.width = clampRange((float) itemJson.optDouble(
+                                        "width", defaultWidth), 40f, 240f);
+                                item.height = clampRange((float) itemJson.optDouble(
+                                        "height", defaultHeight), 32f, 160f);
                                 preset.items.add(item);
                             }
                         }
@@ -3003,6 +3042,10 @@ public class GameHostActivity extends MainActivity {
         return Math.max(0f, Math.min(1f, value));
     }
 
+    private static float clampRange(float value, float min, float max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
     private boolean saveControlPresets(boolean announce) {
         if (activeControlPreset == null) {
             loadControlPresets();
@@ -3025,6 +3068,13 @@ public class GameHostActivity extends MainActivity {
                     itemJson.put("keyCode", item.keyCode);
                     itemJson.put("x", item.x);
                     itemJson.put("y", item.y);
+                    itemJson.put("backgroundColor", item.backgroundColor);
+                    itemJson.put("textColor", item.textColor);
+                    itemJson.put("borderColor", item.borderColor);
+                    itemJson.put("cornerRadius", item.cornerRadius);
+                    itemJson.put("borderSides", item.borderSides);
+                    itemJson.put("width", item.width);
+                    itemJson.put("height", item.height);
                     controls.put(itemJson);
                 }
                 presetJson.put("controls", controls);
@@ -3206,6 +3256,13 @@ public class GameHostActivity extends MainActivity {
             cloned.keyCode = item.keyCode;
             cloned.x = item.x;
             cloned.y = item.y;
+            cloned.backgroundColor = item.backgroundColor;
+            cloned.textColor = item.textColor;
+            cloned.borderColor = item.borderColor;
+            cloned.cornerRadius = item.cornerRadius;
+            cloned.borderSides = item.borderSides;
+            cloned.width = item.width;
+            cloned.height = item.height;
             copy.items.add(cloned);
         }
         return copy;
@@ -3336,6 +3393,10 @@ public class GameHostActivity extends MainActivity {
         item.label = type.equals("joystick") ? "Joystick" : "Button";
         item.keyName = "Unassigned";
         item.keyCode = 0;
+        if (type.equals("joystick")) {
+            item.width = 92f;
+            item.height = 92f;
+        }
         int count = activeControlPreset.items.size();
         item.x = Math.min(0.82f, 0.32f + (count % 4) * 0.09f);
         item.y = Math.min(0.78f, 0.32f + (count % 4) * 0.09f);
