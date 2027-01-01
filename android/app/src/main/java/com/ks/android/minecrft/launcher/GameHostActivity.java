@@ -204,7 +204,7 @@ public class GameHostActivity extends MainActivity {
     private final ArrayList<TextView> configKeyChips = new ArrayList<>();
     private final ArrayList<Integer> configKeyChipCodes = new ArrayList<>();
     private final ArrayList<TextView> configBorderChips = new ArrayList<>();
-    private final ArrayList<TextView> configModeChips = new ArrayList<>();
+    private final ArrayList<Switch> configModeToggles = new ArrayList<>();
     private ConfigSliderRow configXSlider;
     private ConfigSliderRow configYSlider;
     private boolean updatingConfigControls;
@@ -548,35 +548,10 @@ public class GameHostActivity extends MainActivity {
 
     private Drawable configInputBackground() {
         final int lineHeight = Math.max(1, dp(1));
-        final int idleColor = 0x66FFFFFF;
-        final int focusedColor = overlayAccent | 0xFF000000;
+        final int lineColor = overlayAccent | 0xFF000000;
         return new Drawable() {
             private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            private int currentColor = idleColor;
-
-            @Override
-            protected boolean onStateChange(int[] state) {
-                boolean focused = false;
-                if (state != null) {
-                    for (int s : state) {
-                        if (s == android.R.attr.state_focused) {
-                            focused = true;
-                            break;
-                        }
-                    }
-                }
-                int nextColor = focused ? focusedColor : idleColor;
-                if (nextColor != currentColor) {
-                    currentColor = nextColor;
-                    invalidateSelf();
-                }
-                return true;
-            }
-
-            @Override
-            public boolean isStateful() {
-                return true;
-            }
+            private int currentColor = lineColor;
 
             @Override
             public void draw(Canvas canvas) {
@@ -4284,7 +4259,7 @@ public class GameHostActivity extends MainActivity {
         configKeyChips.clear();
         configKeyChipCodes.clear();
         configBorderChips.clear();
-        configModeChips.clear();
+        configModeToggles.clear();
         updatingConfigControls = false;
     }
 
@@ -4397,50 +4372,71 @@ public class GameHostActivity extends MainActivity {
         content.addView(keyboardLayout, keyboardParams);
 
         content.addView(configSectionLabel("Action"), configSectionLabelParams(dp(16)));
-        HorizontalScrollView actionScroll = new HorizontalScrollView(this);
-        actionScroll.setHorizontalScrollBarEnabled(false);
-        actionScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        LinearLayout actionRow = new LinearLayout(this);
-        actionRow.setOrientation(LinearLayout.HORIZONTAL);
-        actionRow.setGravity(Gravity.CENTER_VERTICAL);
         String[] modeLabels = {"Single", "Hold", "Clicking", "Double click"};
         int[] modeBits = {
                 CONTROL_ACTION_SINGLE, CONTROL_ACTION_HOLD,
                 CONTROL_ACTION_CLICK, CONTROL_ACTION_DOUBLE
         };
+        final int actionAccent = overlayAccent | 0xFF000000;
         for (int i = 0; i < modeLabels.length; i++) {
             final int bit = modeBits[i];
-            TextView chip = createConfigChip(modeLabels[i]);
-            chip.setOnClickListener(v -> {
+            LinearLayout actionRow = new LinearLayout(this);
+            actionRow.setOrientation(LinearLayout.HORIZONTAL);
+            actionRow.setGravity(Gravity.CENTER_VERTICAL);
+            actionRow.setPadding(dp(12), 0, dp(8), 0);
+            actionRow.setClickable(true);
+            actionRow.setFocusable(true);
+            actionRow.setBackground(pressableBackground(
+                    0xFF242A32, dp(10), 0, 0));
+
+            TextView modeLabel = new TextView(this);
+            modeLabel.setText(modeLabels[i]);
+            modeLabel.setTextColor(0xFFF2F4F7);
+            modeLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            modeLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            modeLabel.setSingleLine(true);
+            modeLabel.setGravity(Gravity.CENTER_VERTICAL);
+            actionRow.addView(modeLabel, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            Switch toggle = new Switch(this);
+            toggle.setShowText(false);
+            toggle.setChecked(false);
+            toggle.setClickable(false);
+            toggle.setFocusable(false);
+            toggle.setThumbTintList(new ColorStateList(
+                    new int[][] {
+                            new int[] {android.R.attr.state_checked},
+                            new int[] {}
+                    },
+                    new int[] {0xFFFFFFFF, 0xFFB0B7C3}));
+            toggle.setTrackTintList(new ColorStateList(
+                    new int[][] {
+                            new int[] {android.R.attr.state_checked},
+                            new int[] {}
+                    },
+                    new int[] {actionAccent, 0xFF3A424E}));
+            actionRow.addView(toggle, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            actionRow.setOnClickListener(v -> {
                 configControlItem = item;
                 int current = normalizeControlActionModes(item.actionModes);
                 if (bit == CONTROL_ACTION_SINGLE) {
                     item.actionModes = CONTROL_ACTION_SINGLE;
                 } else if ((current & bit) != 0) {
-                    int next = current & ~bit;
-                    item.actionModes = next == 0
-                            ? CONTROL_ACTION_SINGLE : next;
+                    item.actionModes = normalizeControlActionModes(current & ~bit);
                 } else {
                     item.actionModes = (current & ~CONTROL_ACTION_SINGLE) | bit;
                 }
-                updateConfigModeChips();
+                updateConfigModeToggles();
             });
-            configModeChips.add(chip);
-            LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
-            if (i > 0) {
-                chipParams.leftMargin = dp(6);
-            }
-            actionRow.addView(chip, chipParams);
+            configModeToggles.add(toggle);
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+            rowParams.topMargin = i == 0 ? dp(6) : dp(4);
+            content.addView(actionRow, rowParams);
         }
-        actionScroll.addView(actionRow, new HorizontalScrollView.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        LinearLayout.LayoutParams actionScrollParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        actionScrollParams.topMargin = dp(6);
-        content.addView(actionScroll, actionScrollParams);
         TextView actionHint = new TextView(this);
         actionHint.setText("Single: one press per click. Hold: tap to hold/unhold. "
                 + "Clicking: repeats while held. Clicking + Hold: tap to toggle repeat.");
@@ -4639,7 +4635,7 @@ public class GameHostActivity extends MainActivity {
         content.addView(positionHint, positionHintParams);
 
         updateConfigKeyChips();
-        updateConfigModeChips();
+        updateConfigModeToggles();
         updateConfigBorderChips();
         controlConfigPage = page;
         modeMenuOverlay.addView(page, new FrameLayout.LayoutParams(
@@ -4778,7 +4774,7 @@ public class GameHostActivity extends MainActivity {
         }
     }
 
-    private void updateConfigModeChips() {
+    private void updateConfigModeToggles() {
         if (configControlItem == null) {
             return;
         }
@@ -4787,9 +4783,8 @@ public class GameHostActivity extends MainActivity {
                 CONTROL_ACTION_CLICK, CONTROL_ACTION_DOUBLE
         };
         int modes = normalizeControlActionModes(configControlItem.actionModes);
-        for (int i = 0; i < configModeChips.size() && i < modeBits.length; i++) {
-            styleConfigChip(configModeChips.get(i),
-                    (modes & modeBits[i]) != 0);
+        for (int i = 0; i < configModeToggles.size() && i < modeBits.length; i++) {
+            configModeToggles.get(i).setChecked((modes & modeBits[i]) != 0);
         }
     }
 
