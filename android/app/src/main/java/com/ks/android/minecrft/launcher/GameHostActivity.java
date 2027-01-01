@@ -404,6 +404,9 @@ public class GameHostActivity extends MainActivity {
         float blur = 0f;
         float opacity = 100f;
         float cornerRadius = 10f;
+        float ballWidth = 40f;
+        float ballHeight = 40f;
+        float ballRadius = 20f;
         int borderSides = 15;
         float width = 78f;
         float height = 52f;
@@ -3733,6 +3736,26 @@ public class GameHostActivity extends MainActivity {
                                         "width", defaultWidth), 40f, 240f);
                                 item.height = clampRange((float) itemJson.optDouble(
                                         "height", defaultHeight), 32f, 160f);
+                                float defaultBallSize = clampRange(
+                                        Math.round(Math.min(item.width, item.height) * 0.43f),
+                                        12f, 120f);
+                                boolean legacyJoystick = item.type.equals("joystick")
+                                        && !itemJson.has("ballWidth")
+                                        && !itemJson.has("ballHeight");
+                                item.ballWidth = clampRange((float) itemJson.optDouble(
+                                        "ballWidth", defaultBallSize), 12f, 120f);
+                                item.ballHeight = clampRange((float) itemJson.optDouble(
+                                        "ballHeight", defaultBallSize), 12f, 120f);
+                                item.ballRadius = clampRange((float) itemJson.optDouble(
+                                        "ballRadius",
+                                        Math.min(item.ballWidth, item.ballHeight) * 0.5f),
+                                        0f, 60f);
+                                if (legacyJoystick) {
+                                    item.cornerRadius = clampRange(
+                                            Math.max(item.cornerRadius,
+                                                    Math.min(item.width, item.height) * 0.5f),
+                                            0f, 60f);
+                                }
                                 if (itemJson.has("actionModes")) {
                                     item.actionModes = normalizeControlActionModes(
                                             itemJson.optInt(
@@ -3852,6 +3875,9 @@ public class GameHostActivity extends MainActivity {
                     itemJson.put("blur", item.blur);
                     itemJson.put("opacity", item.opacity);
                     itemJson.put("cornerRadius", item.cornerRadius);
+                    itemJson.put("ballWidth", item.ballWidth);
+                    itemJson.put("ballHeight", item.ballHeight);
+                    itemJson.put("ballRadius", item.ballRadius);
                     itemJson.put("borderSides", item.borderSides);
                     itemJson.put("width", item.width);
                     itemJson.put("height", item.height);
@@ -5491,6 +5517,9 @@ public class GameHostActivity extends MainActivity {
             cloned.blur = item.blur;
             cloned.opacity = item.opacity;
             cloned.cornerRadius = item.cornerRadius;
+            cloned.ballWidth = item.ballWidth;
+            cloned.ballHeight = item.ballHeight;
+            cloned.ballRadius = item.ballRadius;
             cloned.borderSides = item.borderSides;
             cloned.width = item.width;
             cloned.height = item.height;
@@ -5866,6 +5895,10 @@ public class GameHostActivity extends MainActivity {
         if (type.equals("joystick")) {
             item.width = 92f;
             item.height = 92f;
+            item.cornerRadius = 60f;
+            item.ballWidth = 40f;
+            item.ballHeight = 40f;
+            item.ballRadius = 20f;
         }
         int count = activeControlPreset.items.size();
         item.x = Math.min(0.82f, 0.32f + (count % 4) * 0.09f);
@@ -5953,10 +5986,13 @@ public class GameHostActivity extends MainActivity {
                 dp(Math.round(clampRange(item.cornerRadius, 0f, 60f))),
                 dp(2),
                 item.borderSides,
-                joystick,
+                false,
                 dp(Math.round(blur)));
         if (joystick) {
-            shape.enableJoystickBall(textColor);
+            shape.enableJoystickBall(textColor,
+                    dp(Math.round(clampRange(item.ballWidth, 12f, 120f))),
+                    dp(Math.round(clampRange(item.ballHeight, 12f, 120f))),
+                    dp(Math.round(clampRange(item.ballRadius, 0f, 60f))));
         }
         view.setBackground(shape);
         applyControlBlurLayer(view, blur);
@@ -6015,16 +6051,36 @@ public class GameHostActivity extends MainActivity {
                     TextView.BufferType.SPANNABLE);
         }
         configNamePreview.setTextColor(textColor);
+        float previewScale = joystick ? 0.65f : 1f;
+        float previewRadius = joystick
+                ? clampRange(item.cornerRadius, 0f, 60f) * previewScale
+                : clampRange(item.cornerRadius, 0f, 60f);
         ControlShapeDrawable shape = new ControlShapeDrawable(
                 scaleColorAlpha(item.backgroundColor, opacity),
                 scaleColorAlpha(item.borderColor, opacity),
-                dp(Math.round(clampRange(item.cornerRadius, 0f, 60f))),
+                dp(Math.round(previewRadius)),
                 dp(2),
                 item.borderSides,
-                joystick,
+                false,
                 dp(Math.round(blur)));
         if (joystick) {
-            shape.enableJoystickBall(textColor);
+            shape.enableJoystickBall(textColor,
+                    dp(Math.round(clampRange(item.ballWidth, 12f, 120f) * previewScale)),
+                    dp(Math.round(clampRange(item.ballHeight, 12f, 120f) * previewScale)),
+                    dp(Math.round(clampRange(item.ballRadius, 0f, 60f) * previewScale)));
+            ViewGroup.LayoutParams previewLp = configNamePreview.getLayoutParams();
+            if (previewLp != null) {
+                int previewWidth = dp(Math.round(
+                        clampRange(item.width, 40f, 240f) * previewScale));
+                int previewHeight = dp(Math.round(
+                        clampRange(item.height, 32f, 160f) * previewScale));
+                if (previewLp.width != previewWidth
+                        || previewLp.height != previewHeight) {
+                    previewLp.width = previewWidth;
+                    previewLp.height = previewHeight;
+                    configNamePreview.setLayoutParams(previewLp);
+                }
+            }
         }
         configNamePreview.setBackground(shape);
         applyControlBlurLayer(configNamePreview, blur);
@@ -6179,6 +6235,9 @@ public class GameHostActivity extends MainActivity {
         private final float blurPx;
         private final BlurMaskFilter blurFilter;
         private boolean joystickBall;
+        private float ballWidthPx;
+        private float ballHeightPx;
+        private float ballRadiusPx;
         private float ballOffsetX;
         private float ballOffsetY;
 
@@ -6209,9 +6268,13 @@ public class GameHostActivity extends MainActivity {
             }
         }
 
-        void enableJoystickBall(int color) {
+        void enableJoystickBall(int color, float widthPx, float heightPx,
+                float radiusPx) {
             joystickBall = true;
             ballPaint.setColor(color);
+            ballWidthPx = Math.max(1f, widthPx);
+            ballHeightPx = Math.max(1f, heightPx);
+            ballRadiusPx = Math.max(0f, radiusPx);
         }
 
         void setJoystickBallOffset(float nx, float ny) {
@@ -6226,17 +6289,28 @@ public class GameHostActivity extends MainActivity {
             }
             float centerX = bounds.exactCenterX();
             float centerY = bounds.exactCenterY();
-            float halfMin = Math.min(bounds.width(), bounds.height()) * 0.5f;
-            float ballRadius = Math.max(1f, halfMin * 0.24f);
-            float travel = Math.max(0f,
-                    halfMin - borderWidthPx - ballRadius);
-            float ballX = centerX + ballOffsetX * travel;
-            float ballY = centerY + ballOffsetY * travel;
-            canvas.drawCircle(ballX, ballY, ballRadius, ballPaint);
+            float ballWidth = Math.min(ballWidthPx, bounds.width());
+            float ballHeight = Math.min(ballHeightPx, bounds.height());
+            float halfWidth = Math.max(1f, ballWidth * 0.5f);
+            float halfHeight = Math.max(1f, ballHeight * 0.5f);
+            float maxOffsetX = Math.max(0f,
+                    bounds.width() * 0.5f - halfWidth - borderWidthPx);
+            float maxOffsetY = Math.max(0f,
+                    bounds.height() * 0.5f - halfHeight - borderWidthPx);
+            float ballX = centerX + ballOffsetX * maxOffsetX;
+            float ballY = centerY + ballOffsetY * maxOffsetY;
+            RectF ballRect = new RectF(ballX - halfWidth, ballY - halfHeight,
+                    ballX + halfWidth, ballY + halfHeight);
+            float radius = Math.min(ballRadiusPx,
+                    Math.min(ballWidth, ballHeight) * 0.5f);
+            canvas.drawRoundRect(ballRect, radius, radius, ballPaint);
             if (borderSides != 0 && borderWidthPx > 0f
                     && Color.alpha(borderPaint.getColor()) != 0) {
-                canvas.drawCircle(ballX, ballY,
-                        Math.max(0f, ballRadius - borderWidthPx / 2f),
+                RectF borderRect = new RectF(ballRect);
+                borderRect.inset(borderWidthPx / 2f, borderWidthPx / 2f);
+                float borderRadius = Math.max(0f,
+                        radius - borderWidthPx / 2f);
+                canvas.drawRoundRect(borderRect, borderRadius, borderRadius,
                         borderPaint);
             }
         }
@@ -8719,13 +8793,30 @@ public class GameHostActivity extends MainActivity {
         }
         content.addView(colorRow, configButtonParams(dp(8)));
 
-        ConfigSliderRow radiusRow = buildConfigSliderRow(
-                "Border radius", 0, 60, Math.round(item.cornerRadius), " dp",
-                value -> {
-                    item.cornerRadius = value;
-                    refreshControlItemViews(item);
-                });
-        content.addView(radiusRow.view, configSliderParams());
+        if (joystickItem) {
+            ConfigSliderRow radiusRow = buildConfigSliderRow(
+                    "Joystick radius", 0, 60, Math.round(item.cornerRadius), " dp",
+                    value -> {
+                        item.cornerRadius = value;
+                        refreshControlItemViews(item);
+                    });
+            ConfigSliderRow ballRadiusRow = buildConfigSliderRow(
+                    "Ball radius", 0, 60, Math.round(item.ballRadius), " dp",
+                    value -> {
+                        item.ballRadius = value;
+                        refreshControlItemViews(item);
+                    });
+            content.addView(configSliderPair(radiusRow, ballRadiusRow),
+                    configSliderParams());
+        } else {
+            ConfigSliderRow radiusRow = buildConfigSliderRow(
+                    "Border radius", 0, 60, Math.round(item.cornerRadius), " dp",
+                    value -> {
+                        item.cornerRadius = value;
+                        refreshControlItemViews(item);
+                    });
+            content.addView(radiusRow.view, configSliderParams());
+        }
 
         content.addView(configSectionLabel("Effects"), configSectionLabelParams(dp(16)));
         ConfigSliderRow blurRow = buildConfigSliderRow(
@@ -8790,18 +8881,38 @@ public class GameHostActivity extends MainActivity {
 
         content.addView(configSectionLabel("Size"), configSectionLabelParams(dp(16)));
         ConfigSliderRow widthRow = buildConfigSliderRow(
-                "Width", 40, 240, Math.round(item.width), " dp",
+                joystickItem ? "Joystick W" : "Width", 40, 240,
+                Math.round(item.width), " dp",
                 value -> {
                     item.width = value;
                     refreshControlItemViews(item);
                 });
         ConfigSliderRow heightRow = buildConfigSliderRow(
-                "Height", 32, 160, Math.round(item.height), " dp",
+                joystickItem ? "Joystick H" : "Height", 32, 160,
+                Math.round(item.height), " dp",
                 value -> {
                     item.height = value;
                     refreshControlItemViews(item);
                 });
         content.addView(configSliderPair(widthRow, heightRow), configSliderParams());
+        if (joystickItem) {
+            ConfigSliderRow ballWidthRow = buildConfigSliderRow(
+                    "Ball W", 12, 120,
+                    Math.round(clampRange(item.ballWidth, 12f, 120f)), " dp",
+                    value -> {
+                        item.ballWidth = value;
+                        refreshControlItemViews(item);
+                    });
+            ConfigSliderRow ballHeightRow = buildConfigSliderRow(
+                    "Ball H", 12, 120,
+                    Math.round(clampRange(item.ballHeight, 12f, 120f)), " dp",
+                    value -> {
+                        item.ballHeight = value;
+                        refreshControlItemViews(item);
+                    });
+            content.addView(configSliderPair(ballWidthRow, ballHeightRow),
+                    configSliderParams());
+        }
 
         content.addView(configSectionLabel("Position"), configSectionLabelParams(dp(16)));
         configXSlider = buildConfigSliderRow(
