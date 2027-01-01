@@ -6658,6 +6658,12 @@ public class GameHostActivity extends MainActivity {
         loadControlPresets();
         controlOverlayLayer = new FrameLayout(this);
         controlOverlayLayer.setClipChildren(false);
+        // Empty touches inside the control layer must still start the look
+        // gesture. Without this, holding the joystick first makes Android route
+        // a second finger to the already-active controlOverlayLayer branch
+        // (because it owns the joystick touch target), so the sibling
+        // gameTouchCatcher never sees the look finger.
+        controlOverlayLayer.setOnTouchListener((v, event) -> handleGameMouseTouch(event));
         controlOverlayLayer.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->
                 positionAllControlViews());
         root.addView(controlOverlayLayer, new FrameLayout.LayoutParams(
