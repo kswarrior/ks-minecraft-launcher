@@ -6182,7 +6182,14 @@ public class GameHostActivity extends MainActivity {
         if (!runtimeStarted || failed) {
             return true;
         }
-        if (controlEditorActive || hudEditorActive || modeMenuOpen) {
+        if (modeMenuOpen) {
+            if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                setModeMenuOpen(false);
+            }
+            releaseSyntheticTouchMouse();
+            return true;
+        }
+        if (controlEditorActive || hudEditorActive) {
             releaseSyntheticTouchMouse();
             return true;
         }
