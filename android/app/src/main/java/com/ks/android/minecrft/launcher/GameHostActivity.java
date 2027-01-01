@@ -3243,15 +3243,74 @@ public class GameHostActivity extends MainActivity {
         return null;
     }
 
+    private static ControlItem defaultControlItem(String id, String type, String label,
+            String keyName, int keyCode, float x, float y, float width, float height) {
+        ControlItem item = new ControlItem();
+        item.id = id;
+        item.type = type;
+        item.label = label;
+        item.keyName = keyName;
+        item.keyCode = keyCode;
+        item.x = x;
+        item.y = y;
+        item.width = width;
+        item.height = height;
+        item.actionModes = CONTROL_ACTION_SINGLE;
+        item.clickDurationMs = 100;
+        return item;
+    }
+
+    private static void populateDefaultControls(ControlPreset preset) {
+        if (preset == null) {
+            return;
+        }
+        preset.items.clear();
+        preset.items.add(defaultControlItem(
+                "default-joystick", "joystick", "Joystick", "WASD", 0,
+                0.04f, 0.66f, 112f, 112f));
+        preset.items.add(defaultControlItem(
+                "default-jump", "button", "Jump", "Space", KeyEvent.KEYCODE_SPACE,
+                0.93f, 0.72f, 72f, 48f));
+        preset.items.add(defaultControlItem(
+                "default-sneak", "button", "Sneak", "L Shift", KeyEvent.KEYCODE_SHIFT_LEFT,
+                0.80f, 0.83f, 78f, 46f));
+        preset.items.add(defaultControlItem(
+                "default-sprint", "button", "Sprint", "L Ctrl", KeyEvent.KEYCODE_CTRL_LEFT,
+                0.94f, 0.55f, 72f, 46f));
+        preset.items.add(defaultControlItem(
+                "default-attack", "button", "Attack", "Mouse Left", CONTROL_MOUSE_LEFT,
+                0.84f, 0.67f, 72f, 46f));
+        preset.items.add(defaultControlItem(
+                "default-use", "button", "Use / Place", "Mouse Right", CONTROL_MOUSE_RIGHT,
+                0.73f, 0.76f, 78f, 46f));
+        preset.items.add(defaultControlItem(
+                "default-pick", "button", "Pick Block", "Mouse Middle", CONTROL_MOUSE_MIDDLE,
+                0.89f, 0.42f, 82f, 44f));
+        preset.items.add(defaultControlItem(
+                "default-inventory", "button", "Inventory", "E", KeyEvent.KEYCODE_E,
+                0.73f, 0.03f, 80f, 42f));
+        preset.items.add(defaultControlItem(
+                "default-chat", "button", "Chat", "T", KeyEvent.KEYCODE_T,
+                0.84f, 0.03f, 66f, 42f));
+        preset.items.add(defaultControlItem(
+                "default-emote", "button", "Emote", "B", KeyEvent.KEYCODE_B,
+                0.64f, 0.03f, 66f, 42f));
+        preset.items.add(defaultControlItem(
+                "default-pause", "button", "Pause", "Esc", KeyEvent.KEYCODE_ESCAPE,
+                0.94f, 0.03f, 68f, 42f));
+    }
+
     private void loadControlPresets() {
         controlPresets.clear();
         String selectedName = "Default";
+        int storedVersion = 0;
         File file = controlStoreFile();
         if (file.isFile()) {
             try {
                 String raw = new String(Files.readAllBytes(file.toPath()),
                         StandardCharsets.UTF_8);
                 JSONObject root = new JSONObject(raw);
+                storedVersion = root.optInt("version", 1);
                 selectedName = root.optString("selected", "Default");
                 JSONArray presets = root.optJSONArray("presets");
                 if (presets != null) {
@@ -3338,9 +3397,17 @@ public class GameHostActivity extends MainActivity {
             defaultPreset.name = "Default";
             controlPresets.add(0, defaultPreset);
         }
+        boolean seededDefaults = false;
+        if (defaultPreset.items.isEmpty() && (storedVersion < 2 || !file.isFile())) {
+            populateDefaultControls(defaultPreset);
+            seededDefaults = true;
+        }
         ControlPreset selected = findControlPreset(selectedName);
         activeControlPreset = selected != null ? selected : defaultPreset;
         updateControlDropdownLabel();
+        if (seededDefaults) {
+            saveControlPresets(false);
+        }
     }
 
     private static float clamp01(float value) {
@@ -3383,6 +3450,7 @@ public class GameHostActivity extends MainActivity {
         }
         try {
             JSONObject root = new JSONObject();
+            root.put("version", 2);
             root.put("selected", activeControlPreset != null
                     ? activeControlPreset.name : "Default");
             JSONArray presets = new JSONArray();
