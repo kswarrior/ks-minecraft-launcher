@@ -44,6 +44,7 @@ import android.text.Editable;
 import android.text.InputType;
 import android.text.Spannable;
 import android.text.SpannableStringBuilder;
+import android.text.TextPaint;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.text.style.ReplacementSpan;
@@ -522,7 +523,211 @@ public class GameHostActivity extends MainActivity {
         float opacity = 100f;
         float cornerRadius = 6f;
         int borderSides = 15;
-        TextView view;
+        float slotSize = 30f;
+        View view;
+    }
+
+    private static final class HudInventorySlot {
+        String name = "";
+        int count;
+    }
+
+    private static final class HudInventoryData {
+        boolean available;
+        int selected = -1;
+        final HudInventorySlot[] slots = new HudInventorySlot[36];
+    }
+
+    private final class InventoryHudView extends View {
+        private final Paint cellPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint cellBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint selectedBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final TextPaint itemTextPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint countTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint countBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint messagePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private final RectF countRect = new RectF();
+        private HudInventoryData data = new HudInventoryData();
+        private int textColor = 0xFFFFFFFF;
+        private int borderColor = 0x66FFFFFF;
+        private float opacity = 100f;
+        private float slotSizeDp = 30f;
+
+        InventoryHudView(Context context) {
+            super(context);
+            cellPaint.setStyle(Paint.Style.FILL);
+            cellBorderPaint.setStyle(Paint.Style.STROKE);
+            cellBorderPaint.setStrokeWidth(Math.max(1f, dp(1)));
+            selectedBorderPaint.setStyle(Paint.Style.STROKE);
+            selectedBorderPaint.setStrokeWidth(Math.max(2f, dp(2)));
+            itemTextPaint.setTypeface(Typeface.DEFAULT_BOLD);
+            itemTextPaint.setTextAlign(Paint.Align.CENTER);
+            countTextPaint.setTypeface(Typeface.DEFAULT_BOLD);
+            countTextPaint.setTextAlign(Paint.Align.RIGHT);
+            countBgPaint.setStyle(Paint.Style.FILL);
+            messagePaint.setTextAlign(Paint.Align.CENTER);
+            setWillNotDraw(false);
+        }
+
+        void setHudColors(int text, int border, float opacityValue,
+                float slotSize) {
+            textColor = text;
+            borderColor = border;
+            opacity = clampRange(opacityValue, 0f, 100f);
+            boolean sizeChanged = Math.abs(slotSizeDp - slotSize) > 0.01f;
+            slotSizeDp = clampRange(slotSize, 20f, 48f);
+            if (sizeChanged) {
+                requestLayout();
+            }
+            invalidate();
+        }
+
+        void setInventoryData(String raw) {
+            HudInventoryData next = new HudInventoryData();
+            if (raw != null && raw.startsWith("V1\n")) {
+                next.available = true;
+                String[] lines = raw.split("\n");
+                for (int i = 1; i < lines.length; i++) {
+                    String line = lines[i];
+                    if (line.isEmpty()) {
+                        continue;
+                    }
+                    if (line.startsWith("S|")) {
+                        try {
+                            next.selected = Integer.parseInt(line.substring(2));
+                        } catch (NumberFormatException ignored) {
+                            next.selected = -1;
+                        }
+                        continue;
+                    }
+                    String[] parts = line.split("\\|", 3);
+                    if (parts.length < 3) {
+                        continue;
+                    }
+                    try {
+                        int slot = Integer.parseInt(parts[0]);
+                        int count = Integer.parseInt(parts[1]);
+                        if (slot < 0 || slot >= next.slots.length
+                                || parts[2].isEmpty()) {
+                            continue;
+                        }
+                        HudInventorySlot entry = new HudInventorySlot();
+                        entry.name = parts[2];
+                        entry.count = Math.max(1, count);
+                        next.slots[slot] = entry;
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+            data = next;
+            invalidate();
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int cell = dp(Math.round(slotSizeDp));
+            int gap = dp(3);
+            int padding = dp(5);
+            int width = padding * 2 + cell * 9 + gap * 8;
+            int height = padding * 2 + cell * 4 + gap * 3;
+            setMeasuredDimension(
+                    resolveSize(width, widthMeasureSpec),
+                    resolveSize(height, heightMeasureSpec));
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            final int cell = dp(Math.round(slotSizeDp));
+            final int gap = dp(3);
+            final int padding = dp(5);
+            final int radius = dp(4);
+            final int fillEmpty = scaleColorAlpha(0x40000000, opacity);
+            final int fillOccupied = scaleColorAlpha(0x66000000, opacity);
+            final int border = scaleColorAlpha(borderColor, opacity);
+            final int text = scaleColorAlpha(textColor, opacity);
+            cellPaint.setColor(fillOccupied);
+            cellBorderPaint.setColor((border & 0x00FFFFFF)
+                    | (Math.round(Color.alpha(border) * 0.6f) << 24));
+            selectedBorderPaint.setColor(text);
+            countBgPaint.setColor(scaleColorAlpha(0xCC000000, opacity));
+            countTextPaint.setColor(text);
+
+            for (int row = 0; row < 4; row++) {
+                for (int col = 0; col < 9; col++) {
+                    final int slotIndex = row < 3
+                            ? 9 + row * 9 + col : col;
+                    final int left = padding + col * (cell + gap);
+                    final int top = padding + row * (cell + gap);
+                    rect.set(left, top, left + cell, top + cell);
+                    HudInventorySlot slot = data.slots[slotIndex];
+                    cellPaint.setColor(slot == null ? fillEmpty : fillOccupied);
+                    canvas.drawRoundRect(rect, radius, radius, cellPaint);
+                    canvas.drawRoundRect(rect, radius, radius, cellBorderPaint);
+                    if (slotIndex == data.selected) {
+                        canvas.drawRoundRect(rect, radius, radius,
+                                selectedBorderPaint);
+                    }
+                    if (slot == null) {
+                        continue;
+                    }
+
+                    float textSize = Math.max(dp(6), cell * 0.23f);
+                    itemTextPaint.setTextSize(textSize);
+                    itemTextPaint.setColor(text);
+                    CharSequence label = TextUtils.ellipsize(
+                            prettyInventoryName(slot.name), itemTextPaint,
+                            Math.max(1f, cell - dp(4)),
+                            TextUtils.TruncateAt.END);
+                    float labelBaseline = top + cell * 0.64f;
+                    canvas.drawText(label.toString(), left + cell / 2f,
+                            labelBaseline, itemTextPaint);
+
+                    if (slot.count > 1) {
+                        String countText = String.valueOf(slot.count);
+                        float countSize = Math.max(dp(6), cell * 0.27f);
+                        countTextPaint.setTextSize(countSize);
+                        float textWidth = countTextPaint.measureText(countText);
+                        float badgeWidth = textWidth + dp(4);
+                        float badgeHeight = countSize + dp(2);
+                        countRect.set(left + cell - badgeWidth - dp(1), top + dp(1),
+                                left + cell - dp(1), top + dp(1) + badgeHeight);
+                        canvas.drawRoundRect(countRect, dp(2), dp(2), countBgPaint);
+                        canvas.drawText(countText,
+                                left + cell - dp(3),
+                                countRect.top + countSize * 0.88f,
+                                countTextPaint);
+                    }
+                }
+            }
+
+            if (!data.available) {
+                messagePaint.setColor(scaleColorAlpha(textColor,
+                        opacity * 0.78f));
+                messagePaint.setTextSize(dp(9));
+                messagePaint.setTypeface(Typeface.DEFAULT_BOLD);
+                canvas.drawText("Inventory unavailable",
+                        getWidth() / 2f, getHeight() / 2f - dp(2),
+                        messagePaint);
+                messagePaint.setTextSize(dp(7));
+                messagePaint.setTypeface(Typeface.DEFAULT);
+                canvas.drawText("Open a world to view items",
+                        getWidth() / 2f, getHeight() / 2f + dp(10),
+                        messagePaint);
+            }
+        }
+    }
+
+    private static String prettyInventoryName(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String name = raw;
+        if (name.startsWith("minecraft:")) {
+            name = name.substring(10);
+        }
+        return name.replace('_', ' ');
     }
 
     private interface ControlNameCallback {
@@ -779,6 +984,13 @@ public class GameHostActivity extends MainActivity {
                 }
             } catch (Throwable error) {
                 Log.w(TAG, "Unable to install FPS frame hook", error);
+            }
+            try {
+                int inventoryHook = nativeInstallInventoryHook();
+                Log.i(TAG, "Inventory hook "
+                        + (inventoryHook > 0 ? "installed" : "not available"));
+            } catch (Throwable error) {
+                Log.w(TAG, "Unable to install inventory hook", error);
             }
 
             writeStatus("launching", "Starting Minecraft...", 78);
@@ -4526,6 +4738,7 @@ public class GameHostActivity extends MainActivity {
         addHudItem("cpu", "CPU", 0.02f, 0.10f);
         addHudItem("gpu", "GPU", 0.02f, 0.16f);
         addHudItem("ram", "RAM", 0.02f, 0.22f);
+        addHudItem("inventory", "Inventory HUD", 0.18f, 0.34f);
         loadHudConfig();
     }
 
@@ -4567,6 +4780,8 @@ public class GameHostActivity extends MainActivity {
                     item.cornerRadius), 0f, 60f);
             item.borderSides = prefs.getInt("sides_" + item.id,
                     item.borderSides) & CONTROL_BORDER_ALL;
+            item.slotSize = clampRange(prefs.getFloat("slot_size_" + item.id,
+                    item.slotSize), 20f, 48f);
         }
     }
 
@@ -4588,6 +4803,8 @@ public class GameHostActivity extends MainActivity {
                     clampRange(item.cornerRadius, 0f, 60f));
             editor.putInt("sides_" + item.id,
                     item.borderSides & CONTROL_BORDER_ALL);
+            editor.putFloat("slot_size_" + item.id,
+                    clampRange(item.slotSize, 20f, 48f));
         }
         editor.apply();
         if (announce) {
@@ -4649,13 +4866,21 @@ public class GameHostActivity extends MainActivity {
                 item.view = null;
                 continue;
             }
-            TextView view = new TextView(this);
-            view.setTextColor(0xFFFFFFFF);
-            view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-            view.setGravity(Gravity.CENTER);
-            view.setSingleLine(true);
-            view.setPadding(dp(8), dp(4), dp(8), dp(4));
+            View view;
+            if ("inventory".equals(item.id)) {
+                view = new InventoryHudView(this);
+                ((InventoryHudView) view).setHudColors(item.textColor,
+                        item.borderColor, item.opacity, item.slotSize);
+            } else {
+                TextView textView = new TextView(this);
+                textView.setTextColor(0xFFFFFFFF);
+                textView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                textView.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+                textView.setGravity(Gravity.CENTER);
+                textView.setSingleLine(true);
+                textView.setPadding(dp(8), dp(4), dp(8), dp(4));
+                view = textView;
+            }
             view.setTag(item);
             item.view = view;
             updateHudViewAppearance(item, view);
@@ -4689,13 +4914,19 @@ public class GameHostActivity extends MainActivity {
         }
     }
 
-    private void updateHudViewAppearance(HudItem item, TextView view) {
+    private void updateHudViewAppearance(HudItem item, View view) {
         if (item == null || view == null) {
             return;
         }
         float opacity = clampRange(item.opacity, 0f, 100f);
         float blur = clampRange(item.blur, 0f, 40f);
-        view.setTextColor(scaleColorAlpha(item.textColor, opacity));
+        if (view instanceof TextView) {
+            ((TextView) view).setTextColor(
+                    scaleColorAlpha(item.textColor, opacity));
+        } else if (view instanceof InventoryHudView) {
+            ((InventoryHudView) view).setHudColors(item.textColor,
+                    item.borderColor, opacity, item.slotSize);
+        }
         view.setBackground(new ControlShapeDrawable(
                 scaleColorAlpha(item.backgroundColor, opacity),
                 scaleColorAlpha(item.borderColor, opacity),
@@ -4715,6 +4946,7 @@ public class GameHostActivity extends MainActivity {
         updateHudViewAppearance(item, item.view);
         updateHudItemText(item);
         positionHudView(item.view, item);
+        item.view.post(() -> positionHudView(item.view, item));
     }
 
     private void positionHudView(View view, HudItem item) {
@@ -4801,7 +5033,7 @@ public class GameHostActivity extends MainActivity {
                     }
                     case MotionEvent.ACTION_UP:
                         v.setPressed(false);
-                        updateHudViewAppearance(item, (TextView) v);
+                        updateHudViewAppearance(item, v);
                         if (moved) {
                             saveHudConfig(false);
                         } else if (hudEditorActive) {
@@ -4810,7 +5042,7 @@ public class GameHostActivity extends MainActivity {
                         return true;
                     case MotionEvent.ACTION_CANCEL:
                         v.setPressed(false);
-                        updateHudViewAppearance(item, (TextView) v);
+                        updateHudViewAppearance(item, v);
                         return true;
                     default:
                         return true;
@@ -5314,6 +5546,18 @@ public class GameHostActivity extends MainActivity {
         borderScrollParams.topMargin = dp(6);
         content.addView(borderScroll, borderScrollParams);
 
+        if ("inventory".equals(item.id)) {
+            content.addView(configSectionLabel("Inventory"),
+                    configSectionLabelParams(dp(16)));
+            ConfigSliderRow slotSizeRow = buildConfigSliderRow(
+                    "Slot size", 20, 48, Math.round(item.slotSize), " dp",
+                    value -> {
+                        item.slotSize = value;
+                        refreshHudItemView(item);
+                    });
+            content.addView(slotSizeRow.view, configSliderParams());
+        }
+
         content.addView(configSectionLabel("Position"),
                 configSectionLabelParams(dp(16)));
         ConfigSliderRow xRow = buildConfigSliderRow(
@@ -5361,25 +5605,46 @@ public class GameHostActivity extends MainActivity {
         showToast(label + " removed");
     }
 
+    private String readHudInventoryData() {
+        try {
+            String data = nativeReadInventory();
+            return data == null ? "" : data;
+        } catch (Throwable error) {
+            Log.w(TAG, "Unable to read inventory HUD data", error);
+            return "";
+        }
+    }
+
     private void updateHudItemText(HudItem item) {
         if (item == null || item.view == null) {
             return;
         }
-        String text;
-        if ("fps".equals(item.id)) {
-            text = "FPS: " + (hudLastFps >= 0 ? String.valueOf(hudLastFps) : "--");
-        } else if ("cpu".equals(item.id)) {
-            text = "CPU: " + (hudLastCpuPercent >= 0
-                    ? hudLastCpuPercent + "%" : "--");
-        } else if ("gpu".equals(item.id)) {
-            text = "GPU: " + (hudLastGpuPercent >= 0
-                    ? hudLastGpuPercent + "%" : "N/A");
-        } else if ("ram".equals(item.id)) {
-            text = "RAM: " + (hudLastRamText == null ? "--" : hudLastRamText);
-        } else {
-            text = item.label;
+        if ("inventory".equals(item.id)) {
+            if (item.view instanceof InventoryHudView) {
+                ((InventoryHudView) item.view)
+                        .setInventoryData(readHudInventoryData());
+            }
+            return;
         }
-        item.view.setText(text);
+        StringBuilder text = new StringBuilder();
+        if ("fps".equals(item.id)) {
+            text.append("FPS: ").append(
+                    hudLastFps >= 0 ? String.valueOf(hudLastFps) : "--");
+        } else if ("cpu".equals(item.id)) {
+            text.append("CPU: ").append(
+                    hudLastCpuPercent >= 0 ? hudLastCpuPercent + "%" : "--");
+        } else if ("gpu".equals(item.id)) {
+            text.append("GPU: ").append(
+                    hudLastGpuPercent >= 0 ? hudLastGpuPercent + "%" : "N/A");
+        } else if ("ram".equals(item.id)) {
+            text.append("RAM: ").append(
+                    hudLastRamText == null ? "--" : hudLastRamText);
+        } else {
+            text.append(item.label);
+        }
+        if (item.view instanceof TextView) {
+            ((TextView) item.view).setText(text.toString());
+        }
     }
 
     private void updateHudStats() {
@@ -11215,6 +11480,8 @@ public class GameHostActivity extends MainActivity {
     private native int nativeSetFullbright(boolean enabled);
     private native int nativeInstallFpsHook();
     private native long nativeGetFrameCount();
+    private native int nativeInstallInventoryHook();
+    private native String nativeReadInventory();
 
     private void updateFullbrightButton() {
         if (fullbrightButton == null) {
