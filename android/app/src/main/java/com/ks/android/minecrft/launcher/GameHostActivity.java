@@ -199,6 +199,7 @@ public class GameHostActivity extends MainActivity {
     private TextView configTextColorButton;
     private TextView configBorderColorButton;
     private final ArrayList<TextView> configKeyChips = new ArrayList<>();
+    private final ArrayList<Integer> configKeyChipCodes = new ArrayList<>();
     private final ArrayList<TextView> configBorderChips = new ArrayList<>();
     private final ArrayList<TextView> configModeChips = new ArrayList<>();
     private FrameLayout configPreviewStage;
@@ -238,7 +239,7 @@ public class GameHostActivity extends MainActivity {
         int borderSides = 15;
         float width = 78f;
         float height = 52f;
-        String actionMode = "hold";
+        int actionModes = 1;
         int clickDurationMs = 100;
     }
 
@@ -247,9 +248,10 @@ public class GameHostActivity extends MainActivity {
     private static final int CONTROL_BORDER_BOTTOM = 4;
     private static final int CONTROL_BORDER_LEFT = 8;
     private static final int CONTROL_BORDER_ALL = 15;
-    private static final String CONTROL_MODE_HOLD = "hold";
-    private static final String CONTROL_MODE_CLICK = "click";
-    private static final String CONTROL_MODE_DOUBLE = "double";
+    private static final int CONTROL_ACTION_HOLD = 1;
+    private static final int CONTROL_ACTION_CLICK = 2;
+    private static final int CONTROL_ACTION_DOUBLE = 4;
+    private static final int CONTROL_ACTION_ALL = 7;
 
     private interface ControlProgressCallback {
         void onValue(int value);
@@ -282,24 +284,115 @@ public class GameHostActivity extends MainActivity {
         void onName(String name);
     }
 
-    private static final String[] CONTROL_KEY_LABELS = {
-            "W", "A", "S", "D", "Space", "Left Shift", "Left Ctrl",
-            "E", "Q", "R", "F", "G", "T", "Tab", "Esc", "Enter", "Backspace",
-            "Up", "Down", "Left", "Right",
-            "1", "2", "3", "4", "5", "6", "7", "8", "9"
-    };
+    private static final class ControlKeyDef {
+        final String label;
+        final int keyCode;
 
-    private static final int[] CONTROL_KEY_CODES = {
-            KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_D,
-            KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_CTRL_LEFT,
-            KeyEvent.KEYCODE_E, KeyEvent.KEYCODE_Q, KeyEvent.KEYCODE_R, KeyEvent.KEYCODE_F,
-            KeyEvent.KEYCODE_G, KeyEvent.KEYCODE_T, KeyEvent.KEYCODE_TAB,
-            KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DEL,
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
-            KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_3,
-            KeyEvent.KEYCODE_4, KeyEvent.KEYCODE_5, KeyEvent.KEYCODE_6,
-            KeyEvent.KEYCODE_7, KeyEvent.KEYCODE_8, KeyEvent.KEYCODE_9
+        ControlKeyDef(String label, int keyCode) {
+            this.label = label;
+            this.keyCode = keyCode;
+        }
+    }
+
+    private static ControlKeyDef[] controlKeyRow(Object... entries) {
+        ControlKeyDef[] row = new ControlKeyDef[entries.length / 2];
+        for (int i = 0; i + 1 < entries.length; i += 2) {
+            row[i / 2] = new ControlKeyDef(
+                    (String) entries[i], ((Integer) entries[i + 1]).intValue());
+        }
+        return row;
+    }
+
+    private static final ControlKeyDef[][] CONTROL_KEY_ROWS = {
+            controlKeyRow(
+                    "Esc", KeyEvent.KEYCODE_ESCAPE,
+                    "F1", KeyEvent.KEYCODE_F1, "F2", KeyEvent.KEYCODE_F2,
+                    "F3", KeyEvent.KEYCODE_F3, "F4", KeyEvent.KEYCODE_F4,
+                    "F5", KeyEvent.KEYCODE_F5, "F6", KeyEvent.KEYCODE_F6,
+                    "F7", KeyEvent.KEYCODE_F7, "F8", KeyEvent.KEYCODE_F8,
+                    "F9", KeyEvent.KEYCODE_F9, "F10", KeyEvent.KEYCODE_F10,
+                    "F11", KeyEvent.KEYCODE_F11, "F12", KeyEvent.KEYCODE_F12,
+                    "PrtSc", KeyEvent.KEYCODE_SYSRQ, "Break", KeyEvent.KEYCODE_BREAK),
+            controlKeyRow(
+                    "`", KeyEvent.KEYCODE_GRAVE,
+                    "1", KeyEvent.KEYCODE_1, "2", KeyEvent.KEYCODE_2,
+                    "3", KeyEvent.KEYCODE_3, "4", KeyEvent.KEYCODE_4,
+                    "5", KeyEvent.KEYCODE_5, "6", KeyEvent.KEYCODE_6,
+                    "7", KeyEvent.KEYCODE_7, "8", KeyEvent.KEYCODE_8,
+                    "9", KeyEvent.KEYCODE_9, "0", KeyEvent.KEYCODE_0,
+                    "-", KeyEvent.KEYCODE_MINUS, "=", KeyEvent.KEYCODE_EQUALS,
+                    "Backspace", KeyEvent.KEYCODE_DEL),
+            controlKeyRow(
+                    "Tab", KeyEvent.KEYCODE_TAB,
+                    "Q", KeyEvent.KEYCODE_Q, "W", KeyEvent.KEYCODE_W,
+                    "E", KeyEvent.KEYCODE_E, "R", KeyEvent.KEYCODE_R,
+                    "T", KeyEvent.KEYCODE_T, "Y", KeyEvent.KEYCODE_Y,
+                    "U", KeyEvent.KEYCODE_U, "I", KeyEvent.KEYCODE_I,
+                    "O", KeyEvent.KEYCODE_O, "P", KeyEvent.KEYCODE_P,
+                    "[", KeyEvent.KEYCODE_LEFT_BRACKET,
+                    "]", KeyEvent.KEYCODE_RIGHT_BRACKET,
+                    "\\", KeyEvent.KEYCODE_BACKSLASH),
+            controlKeyRow(
+                    "Caps", KeyEvent.KEYCODE_CAPS_LOCK,
+                    "A", KeyEvent.KEYCODE_A, "S", KeyEvent.KEYCODE_S,
+                    "D", KeyEvent.KEYCODE_D, "F", KeyEvent.KEYCODE_F,
+                    "G", KeyEvent.KEYCODE_G, "H", KeyEvent.KEYCODE_H,
+                    "J", KeyEvent.KEYCODE_J, "K", KeyEvent.KEYCODE_K,
+                    "L", KeyEvent.KEYCODE_L, ";", KeyEvent.KEYCODE_SEMICOLON,
+                    "'", KeyEvent.KEYCODE_APOSTROPHE,
+                    "Enter", KeyEvent.KEYCODE_ENTER),
+            controlKeyRow(
+                    "L Shift", KeyEvent.KEYCODE_SHIFT_LEFT,
+                    "Z", KeyEvent.KEYCODE_Z, "X", KeyEvent.KEYCODE_X,
+                    "C", KeyEvent.KEYCODE_C, "V", KeyEvent.KEYCODE_V,
+                    "B", KeyEvent.KEYCODE_B, "N", KeyEvent.KEYCODE_N,
+                    "M", KeyEvent.KEYCODE_M, ",", KeyEvent.KEYCODE_COMMA,
+                    ".", KeyEvent.KEYCODE_PERIOD, "/", KeyEvent.KEYCODE_SLASH,
+                    "R Shift", KeyEvent.KEYCODE_SHIFT_RIGHT),
+            controlKeyRow(
+                    "L Ctrl", KeyEvent.KEYCODE_CTRL_LEFT,
+                    "L Alt", KeyEvent.KEYCODE_ALT_LEFT,
+                    "Space", KeyEvent.KEYCODE_SPACE,
+                    "R Alt", KeyEvent.KEYCODE_ALT_RIGHT,
+                    "R Ctrl", KeyEvent.KEYCODE_CTRL_RIGHT,
+                    "L Meta", KeyEvent.KEYCODE_META_LEFT,
+                    "R Meta", KeyEvent.KEYCODE_META_RIGHT,
+                    "Fn", KeyEvent.KEYCODE_FUNCTION),
+            controlKeyRow(
+                    "Insert", KeyEvent.KEYCODE_INSERT,
+                    "Delete", KeyEvent.KEYCODE_FORWARD_DEL,
+                    "Home", KeyEvent.KEYCODE_MOVE_HOME,
+                    "End", KeyEvent.KEYCODE_MOVE_END,
+                    "PgUp", KeyEvent.KEYCODE_PAGE_UP,
+                    "PgDn", KeyEvent.KEYCODE_PAGE_DOWN,
+                    "Up", KeyEvent.KEYCODE_DPAD_UP,
+                    "Down", KeyEvent.KEYCODE_DPAD_DOWN,
+                    "Left", KeyEvent.KEYCODE_DPAD_LEFT,
+                    "Right", KeyEvent.KEYCODE_DPAD_RIGHT,
+                    "Center", KeyEvent.KEYCODE_DPAD_CENTER),
+            controlKeyRow(
+                    "NumLock", KeyEvent.KEYCODE_NUM_LOCK,
+                    "Num 0", KeyEvent.KEYCODE_NUMPAD_0,
+                    "Num 1", KeyEvent.KEYCODE_NUMPAD_1,
+                    "Num 2", KeyEvent.KEYCODE_NUMPAD_2,
+                    "Num 3", KeyEvent.KEYCODE_NUMPAD_3,
+                    "Num 4", KeyEvent.KEYCODE_NUMPAD_4,
+                    "Num 5", KeyEvent.KEYCODE_NUMPAD_5,
+                    "Num 6", KeyEvent.KEYCODE_NUMPAD_6,
+                    "Num 7", KeyEvent.KEYCODE_NUMPAD_7,
+                    "Num 8", KeyEvent.KEYCODE_NUMPAD_8,
+                    "Num 9", KeyEvent.KEYCODE_NUMPAD_9),
+            controlKeyRow(
+                    "Num /", KeyEvent.KEYCODE_NUMPAD_DIVIDE,
+                    "Num *", KeyEvent.KEYCODE_NUMPAD_MULTIPLY,
+                    "Num -", KeyEvent.KEYCODE_NUMPAD_SUBTRACT,
+                    "Num +", KeyEvent.KEYCODE_NUMPAD_ADD,
+                    "Num .", KeyEvent.KEYCODE_NUMPAD_DOT,
+                    "Num ,", KeyEvent.KEYCODE_NUMPAD_COMMA,
+                    "Num Enter", KeyEvent.KEYCODE_NUMPAD_ENTER,
+                    "Num =", KeyEvent.KEYCODE_NUMPAD_EQUALS,
+                    "Num (", KeyEvent.KEYCODE_NUMPAD_LEFT_PAREN,
+                    "Num )", KeyEvent.KEYCODE_NUMPAD_RIGHT_PAREN)
     };
 
     private static final class PluginFeatureDef {
@@ -3027,8 +3120,14 @@ public class GameHostActivity extends MainActivity {
                                         "width", defaultWidth), 40f, 240f);
                                 item.height = clampRange((float) itemJson.optDouble(
                                         "height", defaultHeight), 32f, 160f);
-                                item.actionMode = normalizeControlActionMode(
-                                        itemJson.optString("actionMode", CONTROL_MODE_HOLD));
+                                if (itemJson.has("actionModes")) {
+                                    item.actionModes = itemJson.optInt(
+                                            "actionModes", CONTROL_ACTION_HOLD)
+                                            & CONTROL_ACTION_ALL;
+                                } else {
+                                    item.actionModes = legacyActionModeMask(
+                                            itemJson.optString("actionMode", "hold"));
+                                }
                                 item.clickDurationMs = Math.max(10, Math.min(5000,
                                         itemJson.optInt("clickDurationMs", 100)));
                                 preset.items.add(item);
@@ -3060,19 +3159,19 @@ public class GameHostActivity extends MainActivity {
         return Math.max(min, Math.min(max, value));
     }
 
-    private static String normalizeControlActionMode(String raw) {
+    private static int legacyActionModeMask(String raw) {
         if (raw == null) {
-            return CONTROL_MODE_HOLD;
+            return CONTROL_ACTION_HOLD;
         }
         String value = raw.trim().toLowerCase(Locale.ROOT);
-        if (CONTROL_MODE_CLICK.equals(value) || "clicking".equals(value)) {
-            return CONTROL_MODE_CLICK;
+        if ("click".equals(value) || "clicking".equals(value)) {
+            return CONTROL_ACTION_CLICK;
         }
-        if (CONTROL_MODE_DOUBLE.equals(value) || "doubleclick".equals(value)
+        if ("double".equals(value) || "doubleclick".equals(value)
                 || "double_click".equals(value) || "double click".equals(value)) {
-            return CONTROL_MODE_DOUBLE;
+            return CONTROL_ACTION_DOUBLE;
         }
-        return CONTROL_MODE_HOLD;
+        return CONTROL_ACTION_HOLD;
     }
 
     private boolean saveControlPresets(boolean announce) {
@@ -3104,7 +3203,8 @@ public class GameHostActivity extends MainActivity {
                     itemJson.put("borderSides", item.borderSides);
                     itemJson.put("width", item.width);
                     itemJson.put("height", item.height);
-                    itemJson.put("actionMode", normalizeControlActionMode(item.actionMode));
+                    itemJson.put("actionModes",
+                            item.actionModes & CONTROL_ACTION_ALL);
                     itemJson.put("clickDurationMs", Math.max(10,
                             Math.min(5000, item.clickDurationMs)));
                     controls.put(itemJson);
@@ -3295,7 +3395,7 @@ public class GameHostActivity extends MainActivity {
             cloned.borderSides = item.borderSides;
             cloned.width = item.width;
             cloned.height = item.height;
-            cloned.actionMode = item.actionMode;
+            cloned.actionModes = item.actionModes;
             cloned.clickDurationMs = item.clickDurationMs;
             copy.items.add(cloned);
         }
@@ -3428,7 +3528,7 @@ public class GameHostActivity extends MainActivity {
         item.label = type.equals("joystick") ? "Joystick" : "Button";
         item.keyName = "Unassigned";
         item.keyCode = 0;
-        item.actionMode = CONTROL_MODE_HOLD;
+        item.actionModes = CONTROL_ACTION_HOLD;
         item.clickDurationMs = 100;
         if (type.equals("joystick")) {
             item.width = 92f;
@@ -3691,16 +3791,25 @@ public class GameHostActivity extends MainActivity {
             private float startX;
             private float startY;
             private boolean moved;
-            private int pulseToken;
+            private int sequenceToken;
+            private boolean fingerDown;
             private boolean pulseKeyDown;
+            private boolean holdKeyDown;
             private final Set<Integer> activeJoystickKeys = new HashSet<>();
 
-            private void cancelPulse() {
-                pulseToken++;
-                if (pulseKeyDown) {
-                    pulseKeyDown = false;
+            private void releaseHold() {
+                if (holdKeyDown) {
+                    holdKeyDown = false;
                     setControlKeyHeld(item.keyCode, false);
                 }
+            }
+
+            private void startHold() {
+                if (item.keyCode <= 0 || holdKeyDown) {
+                    return;
+                }
+                holdKeyDown = true;
+                setControlKeyHeld(item.keyCode, true);
             }
 
             private void pulseDown() {
@@ -3719,53 +3828,61 @@ public class GameHostActivity extends MainActivity {
                 setControlKeyHeld(item.keyCode, false);
             }
 
-            private void startClickPulse() {
-                cancelPulse();
-                if (item.keyCode <= 0) {
-                    return;
+            private void cancelSequences() {
+                sequenceToken++;
+                if (pulseKeyDown) {
+                    pulseKeyDown = false;
+                    setControlKeyHeld(item.keyCode, false);
                 }
-                final int token = pulseToken;
-                final int generation = controlPulseGeneration;
-                final int duration = Math.max(10,
-                        Math.min(5000, item.clickDurationMs));
-                pulseDown();
-                controlClickHandler.postDelayed(() -> {
-                    if (token != pulseToken || generation != controlPulseGeneration) {
-                        return;
-                    }
-                    pulseUp();
-                }, duration);
+                releaseHold();
             }
 
-            private void startDoubleClickPulse() {
-                cancelPulse();
+            private void startPulseSequence(boolean doubleClick, boolean holdAfter) {
+                cancelSequences();
                 if (item.keyCode <= 0) {
                     return;
                 }
-                final int token = pulseToken;
+                final int token = sequenceToken;
                 final int generation = controlPulseGeneration;
                 final int duration = Math.max(10,
                         Math.min(5000, item.clickDurationMs));
                 final int gap = Math.max(40,
                         Math.min(150, Math.max(50, duration / 2)));
                 pulseDown();
+                if (!doubleClick) {
+                    controlClickHandler.postDelayed(() -> {
+                        if (token != sequenceToken
+                                || generation != controlPulseGeneration) {
+                            return;
+                        }
+                        pulseUp();
+                        if (holdAfter && fingerDown) {
+                            startHold();
+                        }
+                    }, duration);
+                    return;
+                }
                 controlClickHandler.postDelayed(() -> {
-                    if (token != pulseToken || generation != controlPulseGeneration) {
+                    if (token != sequenceToken
+                            || generation != controlPulseGeneration) {
                         return;
                     }
                     pulseUp();
                     controlClickHandler.postDelayed(() -> {
-                        if (token != pulseToken
+                        if (token != sequenceToken
                                 || generation != controlPulseGeneration) {
                             return;
                         }
                         pulseDown();
                         controlClickHandler.postDelayed(() -> {
-                            if (token != pulseToken
+                            if (token != sequenceToken
                                     || generation != controlPulseGeneration) {
                                 return;
                             }
                             pulseUp();
+                            if (holdAfter && fingerDown) {
+                                startHold();
+                            }
                         }, duration);
                     }, gap);
                 }, duration);
@@ -3778,36 +3895,38 @@ public class GameHostActivity extends MainActivity {
                         return handleJoystickTouch(
                                 v, event, item, activeJoystickKeys);
                     }
-                    String mode = normalizeControlActionMode(item.actionMode);
                     int action = event.getActionMasked();
                     if (action == MotionEvent.ACTION_DOWN) {
+                        fingerDown = true;
                         v.setPressed(true);
                         v.setAlpha(0.72f);
-                        if (CONTROL_MODE_HOLD.equals(mode)) {
-                            setControlKeyHeld(item.keyCode, true);
-                        } else if (CONTROL_MODE_DOUBLE.equals(mode)) {
-                            startDoubleClickPulse();
+                        int modes = item.actionModes & CONTROL_ACTION_ALL;
+                        boolean hold = (modes & CONTROL_ACTION_HOLD) != 0;
+                        boolean click = (modes & CONTROL_ACTION_CLICK) != 0;
+                        boolean doubleClick =
+                                (modes & CONTROL_ACTION_DOUBLE) != 0;
+                        if (click || doubleClick) {
+                            startPulseSequence(doubleClick, hold);
                         } else {
-                            startClickPulse();
+                            cancelSequences();
+                            if (hold) {
+                                startHold();
+                            }
                         }
                         return true;
                     }
                     if (action == MotionEvent.ACTION_UP) {
+                        fingerDown = false;
                         v.setPressed(false);
                         updateControlView((TextView) v, item);
-                        if (CONTROL_MODE_HOLD.equals(mode)) {
-                            setControlKeyHeld(item.keyCode, false);
-                        }
+                        releaseHold();
                         return true;
                     }
                     if (action == MotionEvent.ACTION_CANCEL) {
+                        fingerDown = false;
                         v.setPressed(false);
                         updateControlView((TextView) v, item);
-                        if (CONTROL_MODE_HOLD.equals(mode)) {
-                            setControlKeyHeld(item.keyCode, false);
-                        } else {
-                            cancelPulse();
-                        }
+                        cancelSequences();
                         return true;
                     }
                     return true;
@@ -4026,6 +4145,7 @@ public class GameHostActivity extends MainActivity {
         configTextColorButton = null;
         configBorderColorButton = null;
         configKeyChips.clear();
+        configKeyChipCodes.clear();
         configBorderChips.clear();
         configModeChips.clear();
         updatingConfigControls = false;
@@ -4086,42 +4206,58 @@ public class GameHostActivity extends MainActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         content.addView(configSectionLabel("Select Key"), configSectionLabelParams(0));
-        HorizontalScrollView keyScroll = new HorizontalScrollView(this);
-        keyScroll.setHorizontalScrollBarEnabled(false);
-        keyScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        LinearLayout keyRow = new LinearLayout(this);
-        keyRow.setOrientation(LinearLayout.HORIZONTAL);
-        keyRow.setGravity(Gravity.CENTER_VERTICAL);
-        int selectedKeyIndex = -1;
-        for (int i = 0; i < CONTROL_KEY_LABELS.length; i++) {
-            final int index = i;
-            TextView chip = createConfigChip(CONTROL_KEY_LABELS[i]);
-            if (CONTROL_KEY_CODES[i] == item.keyCode) {
-                selectedKeyIndex = i;
+        LinearLayout keyboardLayout = new LinearLayout(this);
+        keyboardLayout.setOrientation(LinearLayout.VERTICAL);
+        HorizontalScrollView selectedKeyRowScroll = null;
+        TextView selectedKeyChip = null;
+        for (int r = 0; r < CONTROL_KEY_ROWS.length; r++) {
+            ControlKeyDef[] keyDefs = CONTROL_KEY_ROWS[r];
+            HorizontalScrollView keyRowScroll = new HorizontalScrollView(this);
+            keyRowScroll.setHorizontalScrollBarEnabled(false);
+            keyRowScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            LinearLayout keyRow = new LinearLayout(this);
+            keyRow.setOrientation(LinearLayout.HORIZONTAL);
+            keyRow.setGravity(Gravity.CENTER_VERTICAL);
+            for (int i = 0; i < keyDefs.length; i++) {
+                final ControlKeyDef keyDef = keyDefs[i];
+                TextView chip = createConfigChip(keyDef.label);
+                chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                chip.setOnClickListener(v -> {
+                    configControlItem = item;
+                    item.keyName = keyDef.label;
+                    item.keyCode = keyDef.keyCode;
+                    updateConfigKeyChips();
+                    refreshControlItemViews(item);
+                });
+                configKeyChips.add(chip);
+                configKeyChipCodes.add(keyDef.keyCode);
+                if (keyDef.keyCode == item.keyCode) {
+                    selectedKeyChip = chip;
+                    selectedKeyRowScroll = keyRowScroll;
+                }
+                LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
+                if (i > 0) {
+                    chipParams.leftMargin = dp(5);
+                }
+                keyRow.addView(chip, chipParams);
             }
-            chip.setOnClickListener(v -> {
-                configControlItem = item;
-                item.keyName = CONTROL_KEY_LABELS[index];
-                item.keyCode = CONTROL_KEY_CODES[index];
-                updateConfigKeyChips();
-                refreshControlItemViews(item);
-            });
-            configKeyChips.add(chip);
-            LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
-            if (i > 0) {
-                chipParams.leftMargin = dp(6);
+            keyRowScroll.addView(keyRow, new HorizontalScrollView.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout.LayoutParams keyRowParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (r > 0) {
+                keyRowParams.topMargin = dp(4);
             }
-            keyRow.addView(chip, chipParams);
+            keyboardLayout.addView(keyRowScroll, keyRowParams);
         }
-        keyScroll.addView(keyRow, new HorizontalScrollView.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        LinearLayout.LayoutParams keyScrollParams = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams keyboardParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        keyScrollParams.topMargin = dp(6);
-        content.addView(keyScroll, keyScrollParams);
+        keyboardParams.topMargin = dp(6);
+        content.addView(keyboardLayout, keyboardParams);
 
         content.addView(configSectionLabel("Action"), configSectionLabelParams(dp(16)));
         HorizontalScrollView actionScroll = new HorizontalScrollView(this);
@@ -4131,13 +4267,15 @@ public class GameHostActivity extends MainActivity {
         actionRow.setOrientation(LinearLayout.HORIZONTAL);
         actionRow.setGravity(Gravity.CENTER_VERTICAL);
         String[] modeLabels = {"Hold", "Clicking", "Double click"};
-        String[] modeValues = {CONTROL_MODE_HOLD, CONTROL_MODE_CLICK, CONTROL_MODE_DOUBLE};
+        int[] modeBits = {
+                CONTROL_ACTION_HOLD, CONTROL_ACTION_CLICK, CONTROL_ACTION_DOUBLE
+        };
         for (int i = 0; i < modeLabels.length; i++) {
-            final int index = i;
+            final int bit = modeBits[i];
             TextView chip = createConfigChip(modeLabels[i]);
             chip.setOnClickListener(v -> {
                 configControlItem = item;
-                item.actionMode = modeValues[index];
+                item.actionModes = (item.actionModes & CONTROL_ACTION_ALL) ^ bit;
                 updateConfigModeChips();
             });
             configModeChips.add(chip);
@@ -4371,10 +4509,11 @@ public class GameHostActivity extends MainActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         page.bringToFront();
-        if (selectedKeyIndex >= 0 && selectedKeyIndex < configKeyChips.size()) {
-            final TextView selectedChip = configKeyChips.get(selectedKeyIndex);
-            keyScroll.post(() -> keyScroll.smoothScrollTo(
-                    Math.max(0, selectedChip.getLeft() - dp(8)), 0));
+        if (selectedKeyRowScroll != null && selectedKeyChip != null) {
+            final HorizontalScrollView scrollTo = selectedKeyRowScroll;
+            final TextView chipTo = selectedKeyChip;
+            scrollTo.post(() -> scrollTo.smoothScrollTo(
+                    Math.max(0, chipTo.getLeft() - dp(8)), 0));
         }
     }
 
@@ -4496,9 +4635,9 @@ public class GameHostActivity extends MainActivity {
             return;
         }
         for (int i = 0; i < configKeyChips.size()
-                && i < CONTROL_KEY_CODES.length; i++) {
+                && i < configKeyChipCodes.size(); i++) {
             styleConfigChip(configKeyChips.get(i),
-                    CONTROL_KEY_CODES[i] == configControlItem.keyCode);
+                    configKeyChipCodes.get(i) == configControlItem.keyCode);
         }
     }
 
@@ -4506,10 +4645,13 @@ public class GameHostActivity extends MainActivity {
         if (configControlItem == null) {
             return;
         }
-        String[] modeValues = {CONTROL_MODE_HOLD, CONTROL_MODE_CLICK, CONTROL_MODE_DOUBLE};
-        String current = normalizeControlActionMode(configControlItem.actionMode);
-        for (int i = 0; i < configModeChips.size() && i < modeValues.length; i++) {
-            styleConfigChip(configModeChips.get(i), modeValues[i].equals(current));
+        int[] modeBits = {
+                CONTROL_ACTION_HOLD, CONTROL_ACTION_CLICK, CONTROL_ACTION_DOUBLE
+        };
+        int modes = configControlItem.actionModes & CONTROL_ACTION_ALL;
+        for (int i = 0; i < configModeChips.size() && i < modeBits.length; i++) {
+            styleConfigChip(configModeChips.get(i),
+                    (modes & modeBits[i]) != 0);
         }
     }
 
