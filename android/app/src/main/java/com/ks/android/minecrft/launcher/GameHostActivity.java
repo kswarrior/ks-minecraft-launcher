@@ -177,9 +177,12 @@ public class GameHostActivity extends MainActivity {
     private ImageView modeMenuButton;
     private LinearLayout fullbrightButton;
     private Switch fullbrightSwitch;
+    private LinearLayout noDisconnectButton;
+    private Switch noDisconnectSwitch;
     private boolean modeMenuOpen;
     private int menuCaptureToken;
     private boolean fullbrightEnabled;
+    private boolean noDisconnectEnabled;
     private final ArrayList<PluginDef> pluginDefs = new ArrayList<>();
     private final ArrayList<PluginFeatureDef> pluginFeatures = new ArrayList<>();
     private final Map<String, PluginFeatureDef> pluginFeatureById = new HashMap<>();
@@ -5287,7 +5290,7 @@ public class GameHostActivity extends MainActivity {
         }
     }
 
-    private LinearLayout menuFullbrightToggle() {
+    private LinearLayout menuToggleRow(String labelText) {
         int accent = overlayAccent | 0xFF000000;
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -5297,10 +5300,10 @@ public class GameHostActivity extends MainActivity {
                 0xFF242A32, dp(10), 0, 0));
         row.setClickable(true);
         row.setFocusable(true);
-        row.setContentDescription("Fullbright");
+        row.setContentDescription(labelText);
 
         TextView label = new TextView(this);
-        label.setText("Fullbright");
+        label.setText(labelText);
         label.setTextColor(0xFFF2F4F7);
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -5323,7 +5326,7 @@ public class GameHostActivity extends MainActivity {
         row.addView(toggle, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
-        fullbrightSwitch = toggle;
+        row.setTag(toggle);
         return row;
     }
 
@@ -5391,7 +5394,7 @@ public class GameHostActivity extends MainActivity {
 
         ArrayList<String> leftBuiltins = new ArrayList<>();
         ArrayList<String> rightBuiltins = new ArrayList<>(Arrays.asList(
-                "Fullbright"));
+                "Fullbright", "No disconnect"));
 
         LinearLayout leftList = new LinearLayout(this);
         modeMenuLeftList = leftList;
@@ -5441,9 +5444,15 @@ public class GameHostActivity extends MainActivity {
         for (int i = 0; i < rightBuiltins.size(); i++) {
             View featureView;
             if (i == 0) {
-                fullbrightButton = menuFullbrightToggle();
+                fullbrightButton = menuToggleRow("Fullbright");
+                fullbrightSwitch = (Switch) fullbrightButton.getTag();
                 fullbrightButton.setOnClickListener(v -> toggleFullbright());
                 featureView = fullbrightButton;
+            } else if (i == 1) {
+                noDisconnectButton = menuToggleRow("No disconnect");
+                noDisconnectSwitch = (Switch) noDisconnectButton.getTag();
+                noDisconnectButton.setOnClickListener(v -> toggleNoDisconnect());
+                featureView = noDisconnectButton;
             } else {
                 featureView = menuFeatureButton(rightBuiltins.get(i));
             }
@@ -5454,6 +5463,9 @@ public class GameHostActivity extends MainActivity {
             }
             rightList.addView(featureView, featureParams);
         }
+        boolean savedNoDisconnect = getSharedPreferences(
+                "ksmcl_menu", MODE_PRIVATE).getBoolean("no_disconnect", false);
+        setNoDisconnectState(savedNoDisconnect, false);
         int autoPluginIndex = 0;
         for (PluginFeatureDef feature : pluginFeatures) {
             boolean useLeft;
@@ -5626,6 +5638,47 @@ public class GameHostActivity extends MainActivity {
 
     private void toggleFullbright() {
         setFullbrightState(!fullbrightEnabled, true);
+    }
+
+    private void updateNoDisconnectButton() {
+        if (noDisconnectButton == null) {
+            return;
+        }
+        if (noDisconnectSwitch != null) {
+            noDisconnectSwitch.setChecked(noDisconnectEnabled);
+        }
+        if (noDisconnectEnabled) {
+            noDisconnectButton.setBackground(pressableBackground(
+                    overlayAccent | 0xFF000000, dp(10), 0, 0));
+        } else {
+            noDisconnectButton.setBackground(pressableBackground(
+                    0xFF242A32, dp(10), 0, 0));
+        }
+    }
+
+    private void toggleNoDisconnect() {
+        setNoDisconnectState(!noDisconnectEnabled, true);
+    }
+
+    private void setNoDisconnectState(boolean next, boolean announce) {
+        try {
+            setLeviKeepRunningInBackground(next);
+        } catch (Throwable error) {
+            Log.w(TAG, "No disconnect toggle failed", error);
+            showToast("No disconnect is not supported");
+            return;
+        }
+        noDisconnectEnabled = next;
+        getSharedPreferences("ksmcl_menu", MODE_PRIVATE)
+                .edit()
+                .putBoolean("no_disconnect", next)
+                .apply();
+        updateNoDisconnectButton();
+        if (announce) {
+            showToast(noDisconnectEnabled
+                    ? "No disconnect enabled"
+                    : "No disconnect disabled");
+        }
     }
 
     private boolean setFullbrightState(boolean next, boolean announce) {
@@ -6140,6 +6193,10 @@ public class GameHostActivity extends MainActivity {
 
     @Override
     protected void onDestroy() {
+        try {
+            setLeviKeepRunningInBackground(false);
+        } catch (Throwable ignored) {
+        }
         try {
             if (superCreated) {
                 try {
