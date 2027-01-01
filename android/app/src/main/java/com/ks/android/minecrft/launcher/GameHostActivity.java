@@ -200,7 +200,9 @@ public class GameHostActivity extends MainActivity {
     private View controlEditorTopBar;
     private boolean controlEditorActive;
     private View controlConfigPage;
+    private FrameLayout configKeyPage;
     private ControlItem configControlItem;
+    private TextView configKeyButton;
     private TextView configBgColorButton;
     private TextView configTextColorButton;
     private TextView configBorderColorButton;
@@ -4396,8 +4398,10 @@ public class GameHostActivity extends MainActivity {
             }
         }
         controlConfigPage = null;
+        configKeyPage = null;
         configControlItem = null;
         hideSoftKeyboard();
+        configKeyButton = null;
         configXSlider = null;
         configYSlider = null;
         configBgColorButton = null;
@@ -4408,6 +4412,159 @@ public class GameHostActivity extends MainActivity {
         configBorderChips.clear();
         configModeToggles.clear();
         updatingConfigControls = false;
+    }
+
+    private String configKeyButtonLabel(ControlItem item) {
+        String key = item.keyName == null || item.keyName.trim().isEmpty()
+                || item.keyName.equals("Unassigned")
+                ? "Unassigned" : item.keyName;
+        return "Select Key: " + key;
+    }
+
+    private void updateConfigKeyButton() {
+        if (configKeyButton != null && configControlItem != null) {
+            configKeyButton.setText(configKeyButtonLabel(configControlItem));
+        }
+    }
+
+    private void closeConfigKeyPage() {
+        if (configKeyPage != null) {
+            ViewGroup parent = (ViewGroup) configKeyPage.getParent();
+            if (parent != null) {
+                parent.removeView(configKeyPage);
+            }
+        }
+        configKeyPage = null;
+        configKeyChips.clear();
+        configKeyChipCodes.clear();
+    }
+
+    private void openConfigKeyPage(ControlItem item, FrameLayout page) {
+        if (item == null || page == null) {
+            return;
+        }
+        closeConfigKeyPage();
+        FrameLayout keyPage = new FrameLayout(this);
+        keyPage.setBackgroundColor(0xF2101216);
+        keyPage.setClickable(true);
+        keyPage.setFocusable(true);
+
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setPadding(dp(16), dp(14), dp(16), dp(12));
+        keyPage.addView(column, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = new TextView(this);
+        title.setText("Select Key");
+        title.setTextColor(0xFFF2F4F7);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        title.setSingleLine(true);
+        header.addView(title, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView backButton = menuActionButton("Back", v -> closeConfigKeyPage());
+        LinearLayout.LayoutParams backParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+        backParams.leftMargin = dp(8);
+        header.addView(backButton, backParams);
+        column.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        ScrollView keyScroll = new ScrollView(this);
+        keyScroll.setFillViewport(true);
+        keyScroll.setVerticalScrollBarEnabled(false);
+        keyScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout keyContent = new LinearLayout(this);
+        keyContent.setOrientation(LinearLayout.VERTICAL);
+        keyContent.setPadding(0, 0, 0, dp(18));
+        keyScroll.addView(keyContent, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        column.addView(keyScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        keyContent.addView(configSectionLabel("Keyboard"), configSectionLabelParams(0));
+        HorizontalScrollView selectedKeyRowScroll = null;
+        TextView selectedKeyChip = null;
+        boolean mouseSectionAdded = false;
+        int rowTopMarginPx = dp(6);
+        for (int r = 0; r < CONTROL_KEY_ROWS.length; r++) {
+            ControlKeyDef[] keyDefs = CONTROL_KEY_ROWS[r];
+            if (keyDefs.length > 0 && keyDefs[0].keyCode < 0 && !mouseSectionAdded) {
+                mouseSectionAdded = true;
+                keyContent.addView(configSectionLabel("Mouse"),
+                        configSectionLabelParams(dp(16)));
+                rowTopMarginPx = dp(6);
+            }
+            HorizontalScrollView keyRowScroll = new HorizontalScrollView(this);
+            keyRowScroll.setHorizontalScrollBarEnabled(false);
+            keyRowScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            LinearLayout keyRow = new LinearLayout(this);
+            keyRow.setOrientation(LinearLayout.HORIZONTAL);
+            keyRow.setGravity(Gravity.CENTER_VERTICAL);
+            for (int i = 0; i < keyDefs.length; i++) {
+                final ControlKeyDef keyDef = keyDefs[i];
+                TextView chip = createConfigChip(keyDef.label);
+                chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                chip.setOnClickListener(v -> {
+                    configControlItem = item;
+                    item.keyName = keyDef.label;
+                    item.keyCode = keyDef.keyCode;
+                    refreshControlItemViews(item);
+                    updateConfigKeyButton();
+                    closeConfigKeyPage();
+                });
+                configKeyChips.add(chip);
+                configKeyChipCodes.add(keyDef.keyCode);
+                if (keyDef.keyCode == item.keyCode) {
+                    selectedKeyChip = chip;
+                    selectedKeyRowScroll = keyRowScroll;
+                }
+                LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
+                if (i > 0) {
+                    chipParams.leftMargin = dp(5);
+                }
+                keyRow.addView(chip, chipParams);
+            }
+            keyRowScroll.addView(keyRow, new HorizontalScrollView.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout.LayoutParams keyRowParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            keyRowParams.topMargin = rowTopMarginPx;
+            rowTopMarginPx = dp(4);
+            keyContent.addView(keyRowScroll, keyRowParams);
+        }
+
+        updateConfigKeyChips();
+        configKeyPage = keyPage;
+        page.addView(keyPage, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        keyPage.bringToFront();
+        if (selectedKeyChip != null) {
+            final ScrollView scrollTo = keyScroll;
+            final HorizontalScrollView rowScrollTo = selectedKeyRowScroll;
+            final TextView chipTo = selectedKeyChip;
+            keyPage.post(() -> {
+                if (rowScrollTo != null) {
+                    rowScrollTo.smoothScrollTo(
+                            Math.max(0, chipTo.getLeft() - dp(8)), 0);
+                }
+                Rect rect = new Rect();
+                chipTo.getDrawingRect(rect);
+                scrollTo.offsetDescendantRectToMyCoords(chipTo, rect);
+                scrollTo.smoothScrollTo(0, Math.max(0, rect.top - dp(8)));
+            });
+        }
     }
 
     private void openControlConfigPage(ControlItem item) {
@@ -4464,59 +4621,9 @@ public class GameHostActivity extends MainActivity {
         column.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        content.addView(configSectionLabel("Select Key"), configSectionLabelParams(0));
-        LinearLayout keyboardLayout = new LinearLayout(this);
-        keyboardLayout.setOrientation(LinearLayout.VERTICAL);
-        HorizontalScrollView selectedKeyRowScroll = null;
-        TextView selectedKeyChip = null;
-        for (int r = 0; r < CONTROL_KEY_ROWS.length; r++) {
-            ControlKeyDef[] keyDefs = CONTROL_KEY_ROWS[r];
-            HorizontalScrollView keyRowScroll = new HorizontalScrollView(this);
-            keyRowScroll.setHorizontalScrollBarEnabled(false);
-            keyRowScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-            LinearLayout keyRow = new LinearLayout(this);
-            keyRow.setOrientation(LinearLayout.HORIZONTAL);
-            keyRow.setGravity(Gravity.CENTER_VERTICAL);
-            for (int i = 0; i < keyDefs.length; i++) {
-                final ControlKeyDef keyDef = keyDefs[i];
-                TextView chip = createConfigChip(keyDef.label);
-                chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-                chip.setOnClickListener(v -> {
-                    configControlItem = item;
-                    item.keyName = keyDef.label;
-                    item.keyCode = keyDef.keyCode;
-                    updateConfigKeyChips();
-                    refreshControlItemViews(item);
-                });
-                configKeyChips.add(chip);
-                configKeyChipCodes.add(keyDef.keyCode);
-                if (keyDef.keyCode == item.keyCode) {
-                    selectedKeyChip = chip;
-                    selectedKeyRowScroll = keyRowScroll;
-                }
-                LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
-                if (i > 0) {
-                    chipParams.leftMargin = dp(5);
-                }
-                keyRow.addView(chip, chipParams);
-            }
-            keyRowScroll.addView(keyRow, new HorizontalScrollView.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT));
-            LinearLayout.LayoutParams keyRowParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (r > 0) {
-                keyRowParams.topMargin = dp(4);
-            }
-            keyboardLayout.addView(keyRowScroll, keyRowParams);
-        }
-        LinearLayout.LayoutParams keyboardParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        keyboardParams.topMargin = dp(6);
-        content.addView(keyboardLayout, keyboardParams);
+        configKeyButton = menuActionButton(configKeyButtonLabel(item),
+                v -> openConfigKeyPage(item, page));
+        content.addView(configKeyButton, configButtonParams(0));
 
         content.addView(configSectionLabel("Action"), configSectionLabelParams(dp(16)));
         String[] modeLabels = {"Single", "Hold", "Clicking", "Double click"};
@@ -4657,6 +4764,9 @@ public class GameHostActivity extends MainActivity {
         content.addView(durationRow, durationRowParams);
 
         content.addView(configSectionLabel("Colours"), configSectionLabelParams(dp(16)));
+        LinearLayout colorRow = new LinearLayout(this);
+        colorRow.setOrientation(LinearLayout.HORIZONTAL);
+        colorRow.setGravity(Gravity.CENTER_VERTICAL);
         configBgColorButton = menuActionButton(
                 colorButtonLabel("Background", item.backgroundColor),
                 v -> showControlColorDialog("Background Colour", item.backgroundColor,
@@ -4666,7 +4776,6 @@ public class GameHostActivity extends MainActivity {
                                     colorButtonLabel("Background", color));
                             refreshControlItemViews(item);
                         }));
-        content.addView(configBgColorButton, configButtonParams(dp(8)));
         configTextColorButton = menuActionButton(
                 colorButtonLabel("Text", item.textColor),
                 v -> showControlColorDialog("Text Colour", item.textColor,
@@ -4676,7 +4785,6 @@ public class GameHostActivity extends MainActivity {
                                     colorButtonLabel("Text", color));
                             refreshControlItemViews(item);
                         }));
-        content.addView(configTextColorButton, configButtonParams(dp(8)));
         configBorderColorButton = menuActionButton(
                 colorButtonLabel("Border", item.borderColor),
                 v -> showControlColorDialog("Border Colour", item.borderColor,
@@ -4686,7 +4794,21 @@ public class GameHostActivity extends MainActivity {
                                     colorButtonLabel("Border", color));
                             refreshControlItemViews(item);
                         }));
-        content.addView(configBorderColorButton, configButtonParams(dp(8)));
+        TextView[] colorButtons = {
+                configBgColorButton, configTextColorButton, configBorderColorButton
+        };
+        for (int i = 0; i < colorButtons.length; i++) {
+            TextView colorButton = colorButtons[i];
+            colorButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            colorButton.setPadding(dp(4), 0, dp(4), 0);
+            LinearLayout.LayoutParams colorParams = new LinearLayout.LayoutParams(
+                    0, dp(42), 1f);
+            if (i > 0) {
+                colorParams.leftMargin = dp(6);
+            }
+            colorRow.addView(colorButton, colorParams);
+        }
+        content.addView(colorRow, configButtonParams(dp(8)));
 
         ConfigSliderRow radiusRow = buildConfigSliderRow(
                 "Border radius", 0, 60, Math.round(item.cornerRadius), " dp",
@@ -4747,14 +4869,13 @@ public class GameHostActivity extends MainActivity {
                     item.width = value;
                     refreshControlItemViews(item);
                 });
-        content.addView(widthRow.view, configSliderParams());
         ConfigSliderRow heightRow = buildConfigSliderRow(
                 "Height", 32, 160, Math.round(item.height), " dp",
                 value -> {
                     item.height = value;
                     refreshControlItemViews(item);
                 });
-        content.addView(heightRow.view, configSliderParams());
+        content.addView(configSliderPair(widthRow, heightRow), configSliderParams());
 
         content.addView(configSectionLabel("Position"), configSectionLabelParams(dp(16)));
         configXSlider = buildConfigSliderRow(
@@ -4763,14 +4884,14 @@ public class GameHostActivity extends MainActivity {
                     item.x = value / 100f;
                     updateControlPosition(item);
                 });
-        content.addView(configXSlider.view, configSliderParams());
         configYSlider = buildConfigSliderRow(
                 "Y", 0, 100, Math.round(clamp01(item.y) * 100f), "%",
                 value -> {
                     item.y = value / 100f;
                     updateControlPosition(item);
                 });
-        content.addView(configYSlider.view, configSliderParams());
+        content.addView(configSliderPair(configXSlider, configYSlider),
+                configSliderParams());
         TextView positionHint = new TextView(this);
         positionHint.setText("You can also drag the control directly while in the editor");
         positionHint.setTextColor(0xFF8B93A1);
@@ -4789,12 +4910,6 @@ public class GameHostActivity extends MainActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         page.bringToFront();
-        if (selectedKeyRowScroll != null && selectedKeyChip != null) {
-            final HorizontalScrollView scrollTo = selectedKeyRowScroll;
-            final TextView chipTo = selectedKeyChip;
-            scrollTo.post(() -> scrollTo.smoothScrollTo(
-                    Math.max(0, chipTo.getLeft() - dp(8)), 0));
-        }
     }
 
     private LinearLayout.LayoutParams configSectionLabelParams(int topMarginPx) {
@@ -4827,6 +4942,22 @@ public class GameHostActivity extends MainActivity {
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         params.topMargin = dp(12);
         return params;
+    }
+
+    private LinearLayout configSliderPair(ConfigSliderRow left,
+            ConfigSliderRow right) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.TOP);
+        LinearLayout.LayoutParams leftParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        leftParams.rightMargin = dp(8);
+        row.addView(left.view, leftParams);
+        LinearLayout.LayoutParams rightParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        rightParams.leftMargin = dp(8);
+        row.addView(right.view, rightParams);
+        return row;
     }
 
     private String colorButtonLabel(String label, int color) {
