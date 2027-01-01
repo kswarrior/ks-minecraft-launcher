@@ -9875,7 +9875,7 @@ public class GameHostActivity extends MainActivity {
         if (!modeMenuOpen || modeMenuOverlay == null) {
             return;
         }
-        if (overlayMenuBlur > 0f) {
+        if (overlayMenuBlur > 0f || overlayCardBlur > 0f) {
             captureMenuBackdrop(() -> {
             });
         } else {
@@ -10343,7 +10343,7 @@ public class GameHostActivity extends MainActivity {
                     animateMenuOpen(scrim, left, right);
                 }
             };
-            if (overlayMenuBlur > 0f) {
+            if (overlayMenuBlur > 0f || overlayCardBlur > 0f) {
                 captureMenuBackdrop(start);
             } else {
                 clearMenuBackdrop();
@@ -10447,9 +10447,19 @@ public class GameHostActivity extends MainActivity {
                 .start();
     }
 
+    private static void recycleBackdropBitmap(Bitmap bitmap, Bitmap keepA,
+            Bitmap keepB) {
+        if (bitmap != null && bitmap != keepA && bitmap != keepB
+                && !bitmap.isRecycled()) {
+            bitmap.recycle();
+        }
+    }
+
     private void clearMenuBackdrop() {
         Bitmap old = currentBackdropBitmap;
+        Bitmap oldCard = currentCardBackdropBitmap;
         currentBackdropBitmap = null;
+        currentCardBackdropBitmap = null;
         if (menuBlurLayer != null) {
             menuBlurLayer.animate().cancel();
             menuBlurLayer.setImageDrawable(null);
@@ -10463,9 +10473,8 @@ public class GameHostActivity extends MainActivity {
             modeMenuRightBackground.setBackdrop(null, 0f, 0f, 1f, 1f);
         }
         refreshBackdropBindings();
-        if (old != null && !old.isRecycled()) {
-            old.recycle();
-        }
+        recycleBackdropBitmap(old, null, null);
+        recycleBackdropBitmap(oldCard, old, null);
     }
 
     private void captureMenuBackdrop(Runnable onReady) {
@@ -10559,7 +10568,10 @@ public class GameHostActivity extends MainActivity {
             return;
         }
         final float density = getResources().getDisplayMetrics().density;
-        final float radius = overlayMenuBlur * density / 4f;
+        final float menuRadius = overlayMenuBlur * density / 4f;
+        final float cardRadius = overlayCardBlur * density / 4f;
+        final boolean needMenu = overlayMenuBlur > 0f;
+        final boolean needCard = overlayCardBlur > 0f;
         new Thread(() -> {
             Bitmap source = capture;
             try {
@@ -10579,27 +10591,52 @@ public class GameHostActivity extends MainActivity {
                 handler.post(safeReady);
                 return;
             }
-            final Bitmap blurred = blurBitmap(source, radius);
+            Bitmap menuBitmap = null;
+            Bitmap cardBitmap = null;
+            try {
+                if (needMenu) {
+                    Bitmap copy = source.copy(Bitmap.Config.ARGB_8888, true);
+                    if (copy != null) {
+                        menuBitmap = blurBitmap(copy, menuRadius);
+                    }
+                }
+                if (needCard) {
+                    Bitmap copy = source.copy(Bitmap.Config.ARGB_8888, true);
+                    if (copy != null) {
+                        cardBitmap = blurBitmap(copy, cardRadius);
+                    }
+                }
+            } catch (Throwable error) {
+                Log.w(TAG, "Mode menu backdrop blur failed", error);
+            }
+            if (!source.isRecycled()) {
+                source.recycle();
+            }
+            final Bitmap menuResult = menuBitmap;
+            final Bitmap cardResult = cardBitmap;
             handler.post(() -> {
                 if (modeMenuOpen && !isFinishing() && !isDestroyed()) {
-                    applyMenuBackdrop(blurred);
-                } else if (blurred != null && !blurred.isRecycled()) {
-                    blurred.recycle();
+                    applyMenuBackdrop(menuResult, cardResult);
+                } else {
+                    recycleBackdropBitmap(menuResult, null, null);
+                    recycleBackdropBitmap(cardResult, menuResult, null);
                 }
                 safeReady.run();
             });
         }, "KsMenuBlur").start();
     }
 
-    private void applyMenuBackdrop(Bitmap blurred) {
-        if (blurred == null || modeMenuOverlay == null) {
-            if (blurred != null && !blurred.isRecycled()) {
-                blurred.recycle();
-            }
+    private void applyMenuBackdrop(Bitmap menuBlurred, Bitmap cardBlurred) {
+        if ((menuBlurred == null && cardBlurred == null)
+                || modeMenuOverlay == null) {
+            recycleBackdropBitmap(menuBlurred, null, null);
+            recycleBackdropBitmap(cardBlurred, menuBlurred, null);
             return;
         }
         Bitmap old = currentBackdropBitmap;
-        currentBackdropBitmap = blurred;
+        Bitmap oldCard = currentCardBackdropBitmap;
+        currentBackdropBitmap = menuBlurred;
+        currentCardBackdropBitmap = cardBlurred;
         int rootWidth = modeMenuOverlay.getWidth();
         int rootHeight = modeMenuOverlay.getHeight();
         if (rootWidth <= 0 || rootHeight <= 0) {
@@ -10607,15 +10644,21 @@ public class GameHostActivity extends MainActivity {
             rootHeight = getResources().getDisplayMetrics().heightPixels;
         }
         if (menuBlurLayer != null) {
-            float leftX = dp(8);
-            float rightX = Math.max(leftX,
-                    rootWidth - dp(8) - modeMenuSidebarWidth);
-            menuBlurLayer.setImageDrawable(new SidebarBlurDrawable(
-                    blurred, dp(10), modeMenuSidebarWidth,
-                    Math.max(1f, rootHeight - dp(20)), dp(18),
-                    leftX, rightX));
-            menuBlurLayer.setAlpha(1f);
-            menuBlurLayer.setVisibility(View.VISIBLE);
+            if (menuBlurred != null) {
+                float leftX = dp(8);
+                float rightX = Math.max(leftX,
+                        rootWidth - dp(8) - modeMenuSidebarWidth);
+                menuBlurLayer.setImageDrawable(new SidebarBlurDrawable(
+                        menuBlurred, dp(10), modeMenuSidebarWidth,
+                        Math.max(1f, rootHeight - dp(20)), dp(18),
+                        leftX, rightX));
+                menuBlurLayer.setAlpha(1f);
+                menuBlurLayer.setVisibility(View.VISIBLE);
+            } else {
+                menuBlurLayer.setImageDrawable(null);
+                menuBlurLayer.setAlpha(1f);
+                menuBlurLayer.setVisibility(View.GONE);
+            }
         }
         if (modeMenuLeftBackground != null) {
             modeMenuLeftBackground.setBackdrop(null, 0f, 0f, 1f, 1f);
@@ -10624,9 +10667,8 @@ public class GameHostActivity extends MainActivity {
             modeMenuRightBackground.setBackdrop(null, 0f, 0f, 1f, 1f);
         }
         refreshBackdropBindings();
-        if (old != null && old != blurred && !old.isRecycled()) {
-            old.recycle();
-        }
+        recycleBackdropBitmap(old, menuBlurred, cardBlurred);
+        recycleBackdropBitmap(oldCard, menuBlurred, cardBlurred);
     }
 
     private static Bitmap blurBitmap(Bitmap source, float radiusFloat) {
