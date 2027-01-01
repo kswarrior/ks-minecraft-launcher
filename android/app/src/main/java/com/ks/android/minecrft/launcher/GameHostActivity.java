@@ -200,6 +200,7 @@ public class GameHostActivity extends MainActivity {
     private TextView configBorderColorButton;
     private final ArrayList<TextView> configKeyChips = new ArrayList<>();
     private final ArrayList<TextView> configBorderChips = new ArrayList<>();
+    private final ArrayList<TextView> configModeChips = new ArrayList<>();
     private FrameLayout configPreviewStage;
     private TextView configPreviewView;
     private ConfigSliderRow configXSlider;
@@ -210,6 +211,8 @@ public class GameHostActivity extends MainActivity {
     private final Map<Integer, Integer> controlHeldKeyCounts = new HashMap<>();
     private ControlPreset activeControlPreset;
     private int controlIdCounter;
+    private final Handler controlClickHandler = new Handler(Looper.getMainLooper());
+    private int controlPulseGeneration;
     private final Handler pluginHandler = new Handler(Looper.getMainLooper());
     private final Object statusLock = new Object();
 
@@ -235,6 +238,8 @@ public class GameHostActivity extends MainActivity {
         int borderSides = 15;
         float width = 78f;
         float height = 52f;
+        String actionMode = "hold";
+        int clickDurationMs = 100;
     }
 
     private static final int CONTROL_BORDER_TOP = 1;
@@ -242,6 +247,9 @@ public class GameHostActivity extends MainActivity {
     private static final int CONTROL_BORDER_BOTTOM = 4;
     private static final int CONTROL_BORDER_LEFT = 8;
     private static final int CONTROL_BORDER_ALL = 15;
+    private static final String CONTROL_MODE_HOLD = "hold";
+    private static final String CONTROL_MODE_CLICK = "click";
+    private static final String CONTROL_MODE_DOUBLE = "double";
 
     private interface ControlProgressCallback {
         void onValue(int value);
@@ -3019,6 +3027,10 @@ public class GameHostActivity extends MainActivity {
                                         "width", defaultWidth), 40f, 240f);
                                 item.height = clampRange((float) itemJson.optDouble(
                                         "height", defaultHeight), 32f, 160f);
+                                item.actionMode = normalizeControlActionMode(
+                                        itemJson.optString("actionMode", CONTROL_MODE_HOLD));
+                                item.clickDurationMs = Math.max(10, Math.min(5000,
+                                        itemJson.optInt("clickDurationMs", 100)));
                                 preset.items.add(item);
                             }
                         }
@@ -3046,6 +3058,21 @@ public class GameHostActivity extends MainActivity {
 
     private static float clampRange(float value, float min, float max) {
         return Math.max(min, Math.min(max, value));
+    }
+
+    private static String normalizeControlActionMode(String raw) {
+        if (raw == null) {
+            return CONTROL_MODE_HOLD;
+        }
+        String value = raw.trim().toLowerCase(Locale.ROOT);
+        if (CONTROL_MODE_CLICK.equals(value) || "clicking".equals(value)) {
+            return CONTROL_MODE_CLICK;
+        }
+        if (CONTROL_MODE_DOUBLE.equals(value) || "doubleclick".equals(value)
+                || "double_click".equals(value) || "double click".equals(value)) {
+            return CONTROL_MODE_DOUBLE;
+        }
+        return CONTROL_MODE_HOLD;
     }
 
     private boolean saveControlPresets(boolean announce) {
@@ -3077,6 +3104,9 @@ public class GameHostActivity extends MainActivity {
                     itemJson.put("borderSides", item.borderSides);
                     itemJson.put("width", item.width);
                     itemJson.put("height", item.height);
+                    itemJson.put("actionMode", normalizeControlActionMode(item.actionMode));
+                    itemJson.put("clickDurationMs", Math.max(10,
+                            Math.min(5000, item.clickDurationMs)));
                     controls.put(itemJson);
                 }
                 presetJson.put("controls", controls);
@@ -3265,6 +3295,8 @@ public class GameHostActivity extends MainActivity {
             cloned.borderSides = item.borderSides;
             cloned.width = item.width;
             cloned.height = item.height;
+            cloned.actionMode = item.actionMode;
+            cloned.clickDurationMs = item.clickDurationMs;
             copy.items.add(cloned);
         }
         return copy;
@@ -3396,6 +3428,8 @@ public class GameHostActivity extends MainActivity {
         item.label = type.equals("joystick") ? "Joystick" : "Button";
         item.keyName = "Unassigned";
         item.keyCode = 0;
+        item.actionMode = CONTROL_MODE_HOLD;
+        item.clickDurationMs = 100;
         if (type.equals("joystick")) {
             item.width = 92f;
             item.height = 92f;
@@ -3657,7 +3691,85 @@ public class GameHostActivity extends MainActivity {
             private float startX;
             private float startY;
             private boolean moved;
+            private int pulseToken;
+            private boolean pulseKeyDown;
             private final Set<Integer> activeJoystickKeys = new HashSet<>();
+
+            private void cancelPulse() {
+                pulseToken++;
+                if (pulseKeyDown) {
+                    pulseKeyDown = false;
+                    setControlKeyHeld(item.keyCode, false);
+                }
+            }
+
+            private void pulseDown() {
+                if (item.keyCode <= 0 || pulseKeyDown) {
+                    return;
+                }
+                pulseKeyDown = true;
+                setControlKeyHeld(item.keyCode, true);
+            }
+
+            private void pulseUp() {
+                if (!pulseKeyDown) {
+                    return;
+                }
+                pulseKeyDown = false;
+                setControlKeyHeld(item.keyCode, false);
+            }
+
+            private void startClickPulse() {
+                cancelPulse();
+                if (item.keyCode <= 0) {
+                    return;
+                }
+                final int token = pulseToken;
+                final int generation = controlPulseGeneration;
+                final int duration = Math.max(10,
+                        Math.min(5000, item.clickDurationMs));
+                pulseDown();
+                controlClickHandler.postDelayed(() -> {
+                    if (token != pulseToken || generation != controlPulseGeneration) {
+                        return;
+                    }
+                    pulseUp();
+                }, duration);
+            }
+
+            private void startDoubleClickPulse() {
+                cancelPulse();
+                if (item.keyCode <= 0) {
+                    return;
+                }
+                final int token = pulseToken;
+                final int generation = controlPulseGeneration;
+                final int duration = Math.max(10,
+                        Math.min(5000, item.clickDurationMs));
+                final int gap = Math.max(40,
+                        Math.min(150, Math.max(50, duration / 2)));
+                pulseDown();
+                controlClickHandler.postDelayed(() -> {
+                    if (token != pulseToken || generation != controlPulseGeneration) {
+                        return;
+                    }
+                    pulseUp();
+                    controlClickHandler.postDelayed(() -> {
+                        if (token != pulseToken
+                                || generation != controlPulseGeneration) {
+                            return;
+                        }
+                        pulseDown();
+                        controlClickHandler.postDelayed(() -> {
+                            if (token != pulseToken
+                                    || generation != controlPulseGeneration) {
+                                return;
+                            }
+                            pulseUp();
+                        }, duration);
+                    }, gap);
+                }, duration);
+            }
 
             @Override
             public boolean onTouch(View v, MotionEvent event) {
@@ -3666,18 +3778,36 @@ public class GameHostActivity extends MainActivity {
                         return handleJoystickTouch(
                                 v, event, item, activeJoystickKeys);
                     }
+                    String mode = normalizeControlActionMode(item.actionMode);
                     int action = event.getActionMasked();
                     if (action == MotionEvent.ACTION_DOWN) {
                         v.setPressed(true);
                         v.setAlpha(0.72f);
-                        setControlKeyHeld(item.keyCode, true);
+                        if (CONTROL_MODE_HOLD.equals(mode)) {
+                            setControlKeyHeld(item.keyCode, true);
+                        } else if (CONTROL_MODE_DOUBLE.equals(mode)) {
+                            startDoubleClickPulse();
+                        } else {
+                            startClickPulse();
+                        }
                         return true;
                     }
-                    if (action == MotionEvent.ACTION_UP
-                            || action == MotionEvent.ACTION_CANCEL) {
+                    if (action == MotionEvent.ACTION_UP) {
                         v.setPressed(false);
                         updateControlView((TextView) v, item);
-                        setControlKeyHeld(item.keyCode, false);
+                        if (CONTROL_MODE_HOLD.equals(mode)) {
+                            setControlKeyHeld(item.keyCode, false);
+                        }
+                        return true;
+                    }
+                    if (action == MotionEvent.ACTION_CANCEL) {
+                        v.setPressed(false);
+                        updateControlView((TextView) v, item);
+                        if (CONTROL_MODE_HOLD.equals(mode)) {
+                            setControlKeyHeld(item.keyCode, false);
+                        } else {
+                            cancelPulse();
+                        }
                         return true;
                     }
                     return true;
@@ -3839,6 +3969,8 @@ public class GameHostActivity extends MainActivity {
     }
 
     private void releaseAllControlKeys() {
+        controlPulseGeneration++;
+        controlClickHandler.removeCallbacksAndMessages(null);
         if (controlHeldKeyCounts.isEmpty()) {
             return;
         }
@@ -3895,6 +4027,7 @@ public class GameHostActivity extends MainActivity {
         configBorderColorButton = null;
         configKeyChips.clear();
         configBorderChips.clear();
+        configModeChips.clear();
         updatingConfigControls = false;
     }
 
@@ -3989,6 +4122,103 @@ public class GameHostActivity extends MainActivity {
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         keyScrollParams.topMargin = dp(6);
         content.addView(keyScroll, keyScrollParams);
+
+        content.addView(configSectionLabel("Action"), configSectionLabelParams(dp(16)));
+        HorizontalScrollView actionScroll = new HorizontalScrollView(this);
+        actionScroll.setHorizontalScrollBarEnabled(false);
+        actionScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout actionRow = new LinearLayout(this);
+        actionRow.setOrientation(LinearLayout.HORIZONTAL);
+        actionRow.setGravity(Gravity.CENTER_VERTICAL);
+        String[] modeLabels = {"Hold", "Clicking", "Double click"};
+        String[] modeValues = {CONTROL_MODE_HOLD, CONTROL_MODE_CLICK, CONTROL_MODE_DOUBLE};
+        for (int i = 0; i < modeLabels.length; i++) {
+            final int index = i;
+            TextView chip = createConfigChip(modeLabels[i]);
+            chip.setOnClickListener(v -> {
+                configControlItem = item;
+                item.actionMode = modeValues[index];
+                updateConfigModeChips();
+            });
+            configModeChips.add(chip);
+            LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
+            if (i > 0) {
+                chipParams.leftMargin = dp(6);
+            }
+            actionRow.addView(chip, chipParams);
+        }
+        actionScroll.addView(actionRow, new HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams actionScrollParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        actionScrollParams.topMargin = dp(6);
+        content.addView(actionScroll, actionScrollParams);
+
+        LinearLayout durationRow = new LinearLayout(this);
+        durationRow.setOrientation(LinearLayout.HORIZONTAL);
+        durationRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView durationLabel = new TextView(this);
+        durationLabel.setText("Click duration (ms)");
+        durationLabel.setTextColor(0xFFF2F4F7);
+        durationLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        durationLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        durationRow.addView(durationLabel, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        EditText durationInput = new EditText(this);
+        durationInput.setSingleLine(true);
+        durationInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        durationInput.setTextColor(0xFFF2F4F7);
+        durationInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        durationInput.setGravity(Gravity.CENTER);
+        durationInput.setSelectAllOnFocus(true);
+        durationInput.setBackground(roundedBackground(
+                0xFF242A32, dp(10), 0x40FFFFFF, dp(1)));
+        durationInput.setPadding(dp(10), 0, dp(10), 0);
+        int initialDuration = Math.max(10, Math.min(5000, item.clickDurationMs));
+        durationInput.setText(String.valueOf(initialDuration));
+        durationInput.setSelection(durationInput.getText().length());
+        durationInput.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                Integer parsed = parsePositiveInt(s == null ? "" : s.toString());
+                if (parsed != null && parsed >= 10 && parsed <= 5000) {
+                    item.clickDurationMs = parsed;
+                }
+            }
+        });
+        durationInput.setOnFocusChangeListener((v, hasFocus) -> {
+            if (hasFocus) {
+                return;
+            }
+            Integer parsed = parsePositiveInt(
+                    durationInput.getText() == null ? ""
+                            : durationInput.getText().toString());
+            if (parsed != null) {
+                item.clickDurationMs = Math.max(10, Math.min(5000, parsed));
+            }
+            durationInput.setText(String.valueOf(item.clickDurationMs));
+            durationInput.setSelection(durationInput.getText().length());
+        });
+        LinearLayout.LayoutParams durationInputParams = new LinearLayout.LayoutParams(
+                dp(120), dp(42));
+        durationInputParams.leftMargin = dp(10);
+        durationRow.addView(durationInput, durationInputParams);
+        LinearLayout.LayoutParams durationRowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        durationRowParams.topMargin = dp(10);
+        content.addView(durationRow, durationRowParams);
 
         content.addView(configSectionLabel("Colours"), configSectionLabelParams(dp(16)));
         configBgColorButton = menuActionButton(
@@ -4134,6 +4364,7 @@ public class GameHostActivity extends MainActivity {
         preview.setOnTouchListener(createConfigPreviewTouchListener(item));
 
         updateConfigKeyChips();
+        updateConfigModeChips();
         updateConfigBorderChips();
         controlConfigPage = page;
         modeMenuOverlay.addView(page, new FrameLayout.LayoutParams(
@@ -4185,6 +4416,21 @@ public class GameHostActivity extends MainActivity {
 
     private static String formatControlColor(int color) {
         return String.format(Locale.US, "#%08X", color);
+    }
+
+    private static Integer parsePositiveInt(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String text = raw.trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            return Integer.parseInt(text);
+        } catch (NumberFormatException error) {
+            return null;
+        }
     }
 
     private static Integer parseControlColor(String raw) {
@@ -4253,6 +4499,17 @@ public class GameHostActivity extends MainActivity {
                 && i < CONTROL_KEY_CODES.length; i++) {
             styleConfigChip(configKeyChips.get(i),
                     CONTROL_KEY_CODES[i] == configControlItem.keyCode);
+        }
+    }
+
+    private void updateConfigModeChips() {
+        if (configControlItem == null) {
+            return;
+        }
+        String[] modeValues = {CONTROL_MODE_HOLD, CONTROL_MODE_CLICK, CONTROL_MODE_DOUBLE};
+        String current = normalizeControlActionMode(configControlItem.actionMode);
+        for (int i = 0; i < configModeChips.size() && i < modeValues.length; i++) {
+            styleConfigChip(configModeChips.get(i), modeValues[i].equals(current));
         }
     }
 
