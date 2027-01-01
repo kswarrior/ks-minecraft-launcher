@@ -148,6 +148,7 @@ public class GameHostActivity extends MainActivity {
     static final String EXTRA_MENU_DROPDOWN_STYLE = "ks.menu_dropdown_style";
     static final String EXTRA_MENU_TOGGLE_STYLE = "ks.menu_toggle_style";
     static final String EXTRA_MENU_SLIDER_STYLE = "ks.menu_slider_style";
+    static final String EXTRA_MENU_CARD_STYLE = "ks.menu_card_style";
     static final String EXTRA_PLUGIN_FEATURES = "ks.plugin_features";
     static final String EXTRA_PLUGINS = "ks.plugins";
     private static final int DEFAULT_THEME_COLOR = 0xFF006400;
@@ -186,6 +187,7 @@ public class GameHostActivity extends MainActivity {
     private int overlayDropdownStyle = OVERLAY_STYLE_TRANSPARENT;
     private int overlayToggleStyle = OVERLAY_STYLE_TRANSPARENT;
     private int overlaySliderStyle = OVERLAY_STYLE_TRANSPARENT;
+    private int overlayCardStyle = OVERLAY_STYLE_TRANSPARENT;
     private int modeMenuSidebarWidth;
     private SidebarBackdropDrawable modeMenuLeftBackground;
     private SidebarBackdropDrawable modeMenuRightBackground;
@@ -616,6 +618,9 @@ public class GameHostActivity extends MainActivity {
             overlaySliderStyle = clampOverlayStyle(
                     launchIntent.getIntExtra(EXTRA_MENU_SLIDER_STYLE,
                             OVERLAY_STYLE_TRANSPARENT));
+            overlayCardStyle = clampOverlayStyle(
+                    launchIntent.getIntExtra(EXTRA_MENU_CARD_STYLE,
+                            OVERLAY_STYLE_TRANSPARENT));
             parsePluginsFromIntent(launchIntent);
         }
         if (savedInstanceState != null) {
@@ -742,6 +747,11 @@ public class GameHostActivity extends MainActivity {
             int darkFill, int strokeColor, int strokeWidthPx) {
         return new SidebarBackdropDrawable(radiusPx,
                 overlayElementFill(style, darkFill), strokeColor, strokeWidthPx);
+    }
+
+    private SidebarBackdropDrawable modeCardDrawable(int radiusPx) {
+        return elementSurfaceDrawable(overlayCardStyle, radiusPx, 0xFF15181D,
+                overlayElementBorder(overlayCardStyle), dp(1));
     }
 
     private void bindModeBackdrop(View view, SidebarBackdropDrawable drawable,

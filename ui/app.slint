@@ -484,6 +484,7 @@ export component AppWindow inherits Window {
     in-out property <int> menu-dropdown-style: 1;
     in-out property <int> menu-toggle-style: 1;
     in-out property <int> menu-slider-style: 1;
+    in-out property <int> menu-card-style: 1;
     in-out property <float> card-radius: 12;
     in-out property <float> button-radius: 5;
     in-out property <bool> custom-background-available: false;
@@ -564,6 +565,7 @@ export component AppWindow inherits Window {
     changed menu-dropdown-style => { root.save-theme-settings(); }
     changed menu-toggle-style => { root.save-theme-settings(); }
     changed menu-slider-style => { root.save-theme-settings(); }
+    changed menu-card-style => { root.save-theme-settings(); }
     changed player-skin => { root.save-theme-settings(); }
     changed selected-emote => { root.save-theme-settings(); }
 
@@ -1948,6 +1950,13 @@ export component AppWindow inherits Window {
                                     mode <=> root.menu-slider-style;
                                     theme-shade: root.menu-theme-color;
                                     dark-color: #242A32;
+                                    selected-color: root.menu-theme-color;
+                                }
+                                StyleRow {
+                                    label: "Cards";
+                                    mode <=> root.menu-card-style;
+                                    theme-shade: root.menu-theme-color;
+                                    dark-color: #15181D;
                                     selected-color: root.menu-theme-color;
                                 }
                                 Rectangle {

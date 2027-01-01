@@ -936,6 +936,12 @@ fn load_theme_settings(ui: &AppWindow, files_root: &Path) {
     {
         ui.set_menu_slider_style(style.clamp(0, 2));
     }
+    if let Some(style) = props
+        .get("menu_card_style")
+        .and_then(|v| v.parse::<i32>().ok())
+    {
+        ui.set_menu_card_style(style.clamp(0, 2));
+    }
     if let Some(radius) = props.get("card_radius").and_then(|v| v.parse::<f32>().ok()) {
         ui.set_card_radius(radius.clamp(0.0, 30.0));
     }
@@ -970,7 +976,7 @@ fn save_theme_settings(ui: &AppWindow, files_root: &Path) {
         .replace('\n', "")
         .replace('\r', "");
     let content = format!(
-        "theme_color=#{:02x}{:02x}{:02x}\ntheme_index={}\ncustom_hex={}\nmenu_theme_color=#{:02x}{:02x}{:02x}\nmenu_theme_index={}\nmenu_custom_hex={}\ncard_blur={}\nbackground_blur={}\nbutton_bar_blur={}\nmenu_blur={}\nmenu_opacity={}\nmenu_surface_style={}\nmenu_button_style={}\nmenu_dropdown_style={}\nmenu_toggle_style={}\nmenu_slider_style={}\ncard_radius={}\nbutton_radius={}\nplayer_skin={}\nselected_emote={}\n",
+        "theme_color=#{:02x}{:02x}{:02x}\ntheme_index={}\ncustom_hex={}\nmenu_theme_color=#{:02x}{:02x}{:02x}\nmenu_theme_index={}\nmenu_custom_hex={}\ncard_blur={}\nbackground_blur={}\nbutton_bar_blur={}\nmenu_blur={}\nmenu_opacity={}\nmenu_surface_style={}\nmenu_button_style={}\nmenu_dropdown_style={}\nmenu_toggle_style={}\nmenu_slider_style={}\nmenu_card_style={}\ncard_radius={}\nbutton_radius={}\nplayer_skin={}\nselected_emote={}\n",
         color.red(),
         color.green(),
         color.blue(),
@@ -991,6 +997,7 @@ fn save_theme_settings(ui: &AppWindow, files_root: &Path) {
         ui.get_menu_dropdown_style(),
         ui.get_menu_toggle_style(),
         ui.get_menu_slider_style(),
+        ui.get_menu_card_style(),
         ui.get_card_radius(),
         ui.get_button_radius(),
         ui.get_player_skin(),

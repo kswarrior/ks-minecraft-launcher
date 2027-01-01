@@ -618,6 +618,8 @@ public final class KsHost {
                     readThemeInt(filesRoot, "menu_toggle_style", 1));
             intent.putExtra(GameHostActivity.EXTRA_MENU_SLIDER_STYLE,
                     readThemeInt(filesRoot, "menu_slider_style", 1));
+            intent.putExtra(GameHostActivity.EXTRA_MENU_CARD_STYLE,
+                    readThemeInt(filesRoot, "menu_card_style", 1));
             intent.putExtra(GameHostActivity.EXTRA_PLUGINS,
                     readEnabledPluginsJson(filesRoot));
             context.startActivity(intent);
