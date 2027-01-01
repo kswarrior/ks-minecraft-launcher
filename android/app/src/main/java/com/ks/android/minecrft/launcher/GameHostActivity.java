@@ -8020,20 +8020,28 @@ public class GameHostActivity extends MainActivity {
             rootHeight = getResources().getDisplayMetrics().heightPixels;
         }
         if (modeMenuLeftBackground != null && modeMenuRightBackground != null) {
-            float top = dp(10);
-            float bottom = Math.max(top + 1f, rootHeight - dp(10));
-            float leftX = dp(8);
-            float rightX = Math.max(leftX, rootWidth - dp(8) - modeMenuSidebarWidth);
-            float width = modeMenuSidebarWidth;
-            float topFrac = top / rootHeight;
-            float heightFrac = (bottom - top) / rootHeight;
-            float leftFrac = leftX / rootWidth;
-            float leftWidthFrac = width / rootWidth;
-            float rightFrac = rightX / rootWidth;
-            modeMenuLeftBackground.setBackdrop(
-                    blurred, leftFrac, topFrac, leftWidthFrac, heightFrac);
-            modeMenuRightBackground.setBackdrop(
-                    blurred, rightFrac, topFrac, leftWidthFrac, heightFrac);
+            if (overlayMenuSurfaceStyle == OVERLAY_STYLE_TRANSPARENT) {
+                // Keep the transparent menu truly see-through so the on-screen
+                // controls and HUD remain visible behind the sidebars instead
+                // of being hidden by the blurred backdrop snapshot.
+                modeMenuLeftBackground.setBackdrop(null, 0f, 0f, 1f, 1f);
+                modeMenuRightBackground.setBackdrop(null, 0f, 0f, 1f, 1f);
+            } else {
+                float top = dp(10);
+                float bottom = Math.max(top + 1f, rootHeight - dp(10));
+                float leftX = dp(8);
+                float rightX = Math.max(leftX, rootWidth - dp(8) - modeMenuSidebarWidth);
+                float width = modeMenuSidebarWidth;
+                float topFrac = top / rootHeight;
+                float heightFrac = (bottom - top) / rootHeight;
+                float leftFrac = leftX / rootWidth;
+                float leftWidthFrac = width / rootWidth;
+                float rightFrac = rightX / rootWidth;
+                modeMenuLeftBackground.setBackdrop(
+                        blurred, leftFrac, topFrac, leftWidthFrac, heightFrac);
+                modeMenuRightBackground.setBackdrop(
+                        blurred, rightFrac, topFrac, leftWidthFrac, heightFrac);
+            }
         }
         refreshBackdropBindings();
     }
