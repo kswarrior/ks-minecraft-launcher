@@ -65,6 +65,31 @@ Build/verification done after edit:
 - New release SHA-256: `8a520403d6734a26aeac215ed8ef8f02229884a07e400988edc4ccc1e094351c`.
 - Still requires on-device testing with real Minecraft APK; no device/runtime available here.
 
+## Follow-up multi-touch fix (joystick-first look finger)
+
+Reported after touch fix: if joystick is touched first and then a second finger tries to look, look fails; if look finger starts first and then joystick is used, both work.
+
+Root cause (confirmed from AOSP `ViewGroup.dispatchTouchEvent`):
+
+- `gameTouchCatcher` was a sibling behind `controlOverlayLayer` inside the overlay root.
+- `controlOverlayLayer` is full-screen and contains the custom joystick/buttons.
+- When finger 1 touched the joystick, the root touch target for the whole `controlOverlayLayer` branch became active.
+- When finger 2 touched empty screen, Android saw the root already had a touch target for child `controlOverlayLayer` (`getTouchTarget(child) != null`) and assigned the new pointer to that same child branch without trying the sibling `gameTouchCatcher`.
+- Inside `controlOverlayLayer`, pointer 2 had no child hit (joystick elsewhere), so Android assigned it to the least-recently-added existing target — the joystick — and `gameTouchCatcher` never received it.
+- When look touched first, `gameTouchCatcher` got pointer 1; then joystick was a separate child target and both worked.
+
+Fix applied:
+
+- Removed `gameTouchCatcher` as a root sibling.
+- Added `createGameTouchCatcher()` helper.
+- `renderControlOverlay()` now clears `controlOverlayLayer`, re-adds a full-screen `gameTouchCatcher` as the FIRST child of `controlOverlayLayer`, then adds custom controls on top.
+- Now Android splits pointers between joystick/buttons and `gameTouchCatcher` inside the same `ViewGroup`, in either touch order.
+- `controlOverlayLayer` also has `OnTouchListener -> handleGameMouseTouch` as a fallback.
+- Verified compile: `:app:compileReleaseJavaWithJavac -x cargoBuild` passed.
+- Rebuilt `release/KS-MCL-1.0.0-release.apk`; current SHA-256:
+  `e12b1e505ebbace30654414c8d4ef042aa8ce596db178066c8016d93fd35ce98`
+- Need on-device test specifically both orders: (1) joystick first then second-finger look, (2) look first then joystick.
+
 ## Environment / repo facts
 
 - Repo root: `/home/runner/work/ks-minecraft-launcher/ks-minecraft-launcher`

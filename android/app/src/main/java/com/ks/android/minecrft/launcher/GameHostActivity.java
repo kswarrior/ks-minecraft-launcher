@@ -4351,6 +4351,15 @@ public class GameHostActivity extends MainActivity {
         showToast("Added " + item.label);
     }
 
+    private View createGameTouchCatcher() {
+        View gameTouchCatcher = new View(this);
+        gameTouchCatcher.setClickable(true);
+        gameTouchCatcher.setFocusable(false);
+        gameTouchCatcher.setSoundEffectsEnabled(false);
+        gameTouchCatcher.setOnTouchListener((v, event) -> handleGameMouseTouch(event));
+        return gameTouchCatcher;
+    }
+
     private void renderControlOverlay() {
         if (controlOverlayLayer == null) {
             return;
@@ -4358,6 +4367,16 @@ public class GameHostActivity extends MainActivity {
         closeControlConfigPage();
         releaseAllControlKeys();
         controlOverlayLayer.removeAllViews();
+        // Keep the empty-area touch target inside the same ViewGroup as the
+        // custom controls. Android assigns a second finger inside a ViewGroup
+        // branch to that branch's existing touch target; as a sibling behind
+        // the control layer, the catcher never saw a second finger while the
+        // joystick was already held. As the first child here, controls stay on
+        // top while empty-area touches get their own pointer target.
+        controlOverlayLayer.addView(createGameTouchCatcher(),
+                new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT));
         if (activeControlPreset == null) {
             return;
         }
@@ -6632,20 +6651,6 @@ public class GameHostActivity extends MainActivity {
         root.setClickable(true);
         root.setSoundEffectsEnabled(false);
         root.setOnTouchListener((v, event) -> handleGameMouseTouch(event));
-
-        // Dedicated full-screen touch target for empty game area. Keeping this
-        // as its own child (below the menu scrim and custom controls) lets
-        // Android split multi-touch between the joystick/custom controls and
-        // this view, so a second finger can look around while the first is
-        // held on the joystick.
-        View gameTouchCatcher = new View(this);
-        gameTouchCatcher.setClickable(true);
-        gameTouchCatcher.setFocusable(false);
-        gameTouchCatcher.setSoundEffectsEnabled(false);
-        gameTouchCatcher.setOnTouchListener((v, event) -> handleGameMouseTouch(event));
-        root.addView(gameTouchCatcher, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
 
         View scrim = new View(this);
         scrim.setBackgroundColor(0x99000000);
