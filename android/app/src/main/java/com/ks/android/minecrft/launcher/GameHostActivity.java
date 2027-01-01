@@ -4392,9 +4392,7 @@ public class GameHostActivity extends MainActivity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setClickable(true);
         card.setPadding(dp(6), dp(6), dp(6), dp(6));
-        SidebarBackdropDrawable cardBackground = elementSurfaceDrawable(
-                overlayDropdownStyle, dp(12), 0xFF171C23,
-                overlayElementBorder(overlayDropdownStyle), dp(1));
+        SidebarBackdropDrawable cardBackground = modeCardDrawable(dp(12));
         card.setBackground(cardBackground);
         bindModeBackdrop(card, cardBackground, false);
 
@@ -4544,8 +4542,7 @@ public class GameHostActivity extends MainActivity {
         closeHudConfigPage();
 
         FrameLayout page = new FrameLayout(this);
-        SidebarBackdropDrawable pageBackground =
-                modeSurfaceDrawable(dp(18), 0x40FFFFFF, dp(1));
+        SidebarBackdropDrawable pageBackground = modeCardDrawable(dp(18));
         page.setBackground(pageBackground);
         bindModeBackdrop(page, pageBackground, false);
         page.setClickable(true);
@@ -5130,8 +5127,7 @@ public class GameHostActivity extends MainActivity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setClickable(true);
         card.setPadding(dp(18), dp(14), dp(18), dp(12));
-        SidebarBackdropDrawable cardBackground =
-                modeSurfaceDrawable(dp(18), 0x40FFFFFF, dp(1));
+        SidebarBackdropDrawable cardBackground = modeCardDrawable(dp(18));
         card.setBackground(cardBackground);
         bindModeBackdrop(card, cardBackground, false);
 
@@ -5567,9 +5563,7 @@ public class GameHostActivity extends MainActivity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setClickable(true);
         card.setPadding(dp(4), dp(4), dp(4), dp(4));
-        SidebarBackdropDrawable cardBackground = elementSurfaceDrawable(
-                overlayDropdownStyle, dp(10), 0xFF171C23,
-                overlayElementBorder(overlayDropdownStyle), dp(1));
+        SidebarBackdropDrawable cardBackground = modeCardDrawable(dp(10));
         card.setBackground(cardBackground);
         bindModeBackdrop(card, cardBackground, false);
 
@@ -7107,8 +7101,7 @@ public class GameHostActivity extends MainActivity {
         }
         closeConfigKeyPage();
         FrameLayout keyPage = new FrameLayout(this);
-        SidebarBackdropDrawable keyBackground =
-                modeSurfaceDrawable(dp(18), 0x40FFFFFF, dp(1));
+        SidebarBackdropDrawable keyBackground = modeCardDrawable(dp(18));
         keyPage.setBackground(keyBackground);
         bindModeBackdrop(keyPage, keyBackground, false);
         keyPage.setClickable(true);
@@ -7244,8 +7237,7 @@ public class GameHostActivity extends MainActivity {
         configControlItem = item;
 
         FrameLayout page = new FrameLayout(this);
-        SidebarBackdropDrawable pageBackground =
-                modeSurfaceDrawable(dp(18), 0x40FFFFFF, dp(1));
+        SidebarBackdropDrawable pageBackground = modeCardDrawable(dp(18));
         page.setBackground(pageBackground);
         bindModeBackdrop(page, pageBackground, false);
         page.setClickable(true);
