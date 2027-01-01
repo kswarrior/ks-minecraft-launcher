@@ -522,3 +522,15 @@ fn blend_pixel(buffer: &mut [u8], total_width: usize, x: usize, y: usize, src: [
     }
     buffer[idx + 3] = (out_a * 255.0).clamp(0.0, 255.0) as u8;
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn generate_default_sheet() {
+        super::render_sheet(
+            std::path::Path::new("ui/player_default_skin.png"),
+            std::path::Path::new("ui/player_default_sheet.png"),
+        )
+        .unwrap();
+    }
+}
