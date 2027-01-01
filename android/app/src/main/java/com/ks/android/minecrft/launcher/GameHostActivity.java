@@ -255,6 +255,14 @@ public class GameHostActivity extends MainActivity {
     private static final int CONTROL_ACTION_SINGLE = 8;
     private static final int CONTROL_ACTION_ALL = 15;
 
+    private static final int CONTROL_MOUSE_LEFT = -1;
+    private static final int CONTROL_MOUSE_RIGHT = -2;
+    private static final int CONTROL_MOUSE_MIDDLE = -3;
+    private static final int CONTROL_MOUSE_BACK = -4;
+    private static final int CONTROL_MOUSE_FORWARD = -5;
+    private static final int CONTROL_MOUSE_SCROLL_UP = -6;
+    private static final int CONTROL_MOUSE_SCROLL_DOWN = -7;
+
     private interface ControlProgressCallback {
         void onValue(int value);
     }
@@ -394,7 +402,15 @@ public class GameHostActivity extends MainActivity {
                     "Num Enter", KeyEvent.KEYCODE_NUMPAD_ENTER,
                     "Num =", KeyEvent.KEYCODE_NUMPAD_EQUALS,
                     "Num (", KeyEvent.KEYCODE_NUMPAD_LEFT_PAREN,
-                    "Num )", KeyEvent.KEYCODE_NUMPAD_RIGHT_PAREN)
+                    "Num )", KeyEvent.KEYCODE_NUMPAD_RIGHT_PAREN),
+            controlKeyRow(
+                    "Mouse Left", CONTROL_MOUSE_LEFT,
+                    "Mouse Right", CONTROL_MOUSE_RIGHT,
+                    "Mouse Middle", CONTROL_MOUSE_MIDDLE,
+                    "Scroll Up", CONTROL_MOUSE_SCROLL_UP,
+                    "Scroll Down", CONTROL_MOUSE_SCROLL_DOWN,
+                    "Mouse Back", CONTROL_MOUSE_BACK,
+                    "Mouse Forward", CONTROL_MOUSE_FORWARD)
     };
 
     private static final class PluginFeatureDef {
@@ -3867,14 +3883,14 @@ public class GameHostActivity extends MainActivity {
             private void toggleHold() {
                 if (holdKeyDown) {
                     releaseHold();
-                } else if (item.keyCode > 0) {
+                } else if (item.keyCode != 0) {
                     holdKeyDown = true;
                     setControlKeyHeld(item.keyCode, true);
                 }
             }
 
             private void pulseDown() {
-                if (item.keyCode <= 0 || pulseKeyDown) {
+                if (item.keyCode == 0 || pulseKeyDown) {
                     return;
                 }
                 pulseKeyDown = true;
@@ -3965,7 +3981,7 @@ public class GameHostActivity extends MainActivity {
             private void startPulse(boolean doubleClick, boolean repeat,
                     boolean latched) {
                 stopPulseSequence();
-                if (item.keyCode <= 0) {
+                if (item.keyCode == 0) {
                     clickLoopActive = false;
                     return;
                 }
@@ -4178,7 +4194,7 @@ public class GameHostActivity extends MainActivity {
     }
 
     private void setControlKeyHeld(int keyCode, boolean held) {
-        if (keyCode <= 0) {
+        if (keyCode == 0) {
             return;
         }
         Integer count = controlHeldKeyCounts.get(keyCode);
@@ -4214,7 +4230,11 @@ public class GameHostActivity extends MainActivity {
     }
 
     private void sendControlKey(int keyCode, int action) {
-        if (keyCode <= 0) {
+        if (keyCode == 0) {
+            return;
+        }
+        if (keyCode < 0) {
+            sendControlMouseInput(keyCode, action);
             return;
         }
         long now = SystemClock.uptimeMillis();
@@ -4231,6 +4251,99 @@ public class GameHostActivity extends MainActivity {
         } catch (Throwable error) {
             Log.w(TAG, "Failed to dispatch control key " + keyCode, error);
         }
+    }
+
+    private static int controlMouseButtonFlag(int keyCode) {
+        switch (keyCode) {
+            case CONTROL_MOUSE_LEFT:
+                return MotionEvent.BUTTON_PRIMARY;
+            case CONTROL_MOUSE_RIGHT:
+                return MotionEvent.BUTTON_SECONDARY;
+            case CONTROL_MOUSE_MIDDLE:
+                return MotionEvent.BUTTON_TERTIARY;
+            case CONTROL_MOUSE_BACK:
+                return MotionEvent.BUTTON_BACK;
+            case CONTROL_MOUSE_FORWARD:
+                return MotionEvent.BUTTON_FORWARD;
+            default:
+                return 0;
+        }
+    }
+
+    private void sendControlMouseInput(int keyCode, int action) {
+        boolean down = action == KeyEvent.ACTION_DOWN;
+        if (keyCode == CONTROL_MOUSE_SCROLL_UP
+                || keyCode == CONTROL_MOUSE_SCROLL_DOWN) {
+            if (down) {
+                sendControlMouseScroll(
+                        keyCode == CONTROL_MOUSE_SCROLL_UP ? 1f : -1f);
+            }
+            return;
+        }
+        int button = controlMouseButtonFlag(keyCode);
+        if (button == 0) {
+            return;
+        }
+        int motionAction = down
+                ? MotionEvent.ACTION_BUTTON_PRESS
+                : MotionEvent.ACTION_BUTTON_RELEASE;
+        MotionEvent event = obtainControlMouseEvent(
+                motionAction, down ? button : 0, 0f);
+        if (event == null) {
+            return;
+        }
+        try {
+            event.setActionButton(button);
+            processMotionEvent(event);
+        } catch (Throwable error) {
+            Log.w(TAG, "Failed to dispatch control mouse button", error);
+        } finally {
+            event.recycle();
+        }
+    }
+
+    private void sendControlMouseScroll(float vertical) {
+        MotionEvent event = obtainControlMouseEvent(
+                MotionEvent.ACTION_SCROLL, 0, vertical);
+        if (event == null) {
+            return;
+        }
+        try {
+            processMotionEvent(event);
+        } catch (Throwable error) {
+            Log.w(TAG, "Failed to dispatch control mouse scroll", error);
+        } finally {
+            event.recycle();
+        }
+    }
+
+    private MotionEvent obtainControlMouseEvent(int motionAction,
+            int buttonState, float verticalScroll) {
+        long now = SystemClock.uptimeMillis();
+        MotionEvent.PointerProperties[] properties =
+                new MotionEvent.PointerProperties[1];
+        properties[0] = new MotionEvent.PointerProperties();
+        properties[0].id = 0;
+        properties[0].toolType = MotionEvent.TOOL_TYPE_MOUSE;
+        MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[1];
+        coords[0] = new MotionEvent.PointerCoords();
+        int width = getResources().getDisplayMetrics().widthPixels;
+        int height = getResources().getDisplayMetrics().heightPixels;
+        View decor = getWindow() != null ? getWindow().getDecorView() : null;
+        if (decor != null && decor.getWidth() > 0 && decor.getHeight() > 0) {
+            width = decor.getWidth();
+            height = decor.getHeight();
+        }
+        coords[0].x = width / 2f;
+        coords[0].y = height / 2f;
+        coords[0].pressure = motionAction == MotionEvent.ACTION_BUTTON_PRESS
+                ? 1f : 0f;
+        coords[0].size = 1f;
+        if (verticalScroll != 0f) {
+            coords[0].setAxisValue(MotionEvent.AXIS_VSCROLL, verticalScroll);
+        }
+        return MotionEvent.obtain(now, now, motionAction, 1, properties, coords,
+                0, buttonState, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0);
     }
 
     private void showControlConfigDialog(ControlItem item, TextView view) {
