@@ -187,6 +187,10 @@ public class GameHostActivity extends MainActivity {
     private int modeMenuSidebarWidth;
     private SidebarBackdropDrawable modeMenuLeftBackground;
     private SidebarBackdropDrawable modeMenuRightBackground;
+    private Bitmap currentBackdropBitmap;
+    private final ArrayList<BackdropBinding> backdropBindings = new ArrayList<>();
+    private View activeModeDialog;
+    private View activeAddControlMenu;
     private FrameLayout modeMenuOverlay;
     private View modeMenuScrim;
     private View modeMenuLeft;
@@ -318,6 +322,10 @@ public class GameHostActivity extends MainActivity {
 
     private interface ControlNameCallback {
         void onName(String name);
+    }
+
+    private interface ModeDialogPositive {
+        void onClick(Runnable dismiss);
     }
 
     private static final class ControlKeyDef {
@@ -601,6 +609,97 @@ public class GameHostActivity extends MainActivity {
             int strokeColor, int strokeWidthPx) {
         Drawable content = roundedBackground(fillColor, radiusPx, strokeColor, strokeWidthPx);
         return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), content, null);
+    }
+
+    private static final class BackdropBinding {
+        final View view;
+        final SidebarBackdropDrawable drawable;
+        final boolean fullScreen;
+
+        BackdropBinding(View view, SidebarBackdropDrawable drawable, boolean fullScreen) {
+            this.view = view;
+            this.drawable = drawable;
+            this.fullScreen = fullScreen;
+        }
+    }
+
+    private SidebarBackdropDrawable modeSurfaceDrawable(int radiusPx, int strokeColor,
+            int strokeWidthPx) {
+        return new SidebarBackdropDrawable(radiusPx, menuOverlayColor(),
+                strokeColor, strokeWidthPx);
+    }
+
+    private SidebarBackdropDrawable elementSurfaceDrawable(int style, int radiusPx,
+            int darkFill, int strokeColor, int strokeWidthPx) {
+        return new SidebarBackdropDrawable(radiusPx,
+                overlayElementFill(style, darkFill), strokeColor, strokeWidthPx);
+    }
+
+    private void bindModeBackdrop(View view, SidebarBackdropDrawable drawable,
+            boolean fullScreen) {
+        if (view == null || drawable == null) {
+            return;
+        }
+        BackdropBinding binding = new BackdropBinding(view, drawable, fullScreen);
+        backdropBindings.add(binding);
+        view.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->
+                updateBackdropBinding(binding));
+        view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View v) {
+                updateBackdropBinding(binding);
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {
+                backdropBindings.remove(binding);
+            }
+        });
+        updateBackdropBinding(binding);
+    }
+
+    private void updateBackdropBinding(BackdropBinding binding) {
+        if (binding == null || binding.drawable == null) {
+            return;
+        }
+        Bitmap bitmap = currentBackdropBitmap;
+        if (bitmap == null) {
+            binding.drawable.setBackdrop(null, 0f, 0f, 1f, 1f);
+            return;
+        }
+        if (binding.fullScreen || modeMenuOverlay == null) {
+            binding.drawable.setBackdrop(bitmap, 0f, 0f, 1f, 1f);
+            return;
+        }
+        View view = binding.view;
+        if (view.getWidth() <= 0 || view.getHeight() <= 0) {
+            binding.drawable.setBackdrop(null, 0f, 0f, 1f, 1f);
+            return;
+        }
+        int rootWidth = modeMenuOverlay.getWidth();
+        int rootHeight = modeMenuOverlay.getHeight();
+        if (rootWidth <= 0) {
+            rootWidth = getResources().getDisplayMetrics().widthPixels;
+        }
+        if (rootHeight <= 0) {
+            rootHeight = getResources().getDisplayMetrics().heightPixels;
+        }
+        int[] viewLocation = new int[2];
+        int[] rootLocation = new int[2];
+        view.getLocationInWindow(viewLocation);
+        modeMenuOverlay.getLocationInWindow(rootLocation);
+        float left = (viewLocation[0] - rootLocation[0]) / (float) rootWidth;
+        float top = (viewLocation[1] - rootLocation[1]) / (float) rootHeight;
+        float width = view.getWidth() / (float) rootWidth;
+        float height = view.getHeight() / (float) rootHeight;
+        binding.drawable.setBackdrop(bitmap, left, top, width, height);
+    }
+
+    private void refreshBackdropBindings() {
+        ArrayList<BackdropBinding> snapshot = new ArrayList<>(backdropBindings);
+        for (BackdropBinding binding : snapshot) {
+            updateBackdropBinding(binding);
+        }
     }
 
     private Drawable configInputBackground() {
@@ -3741,6 +3840,143 @@ public class GameHostActivity extends MainActivity {
         }
     }
 
+    private void closeActiveModeDialog() {
+        View dialog = activeModeDialog;
+        activeModeDialog = null;
+        if (dialog != null && dialog.getParent() instanceof ViewGroup) {
+            ((ViewGroup) dialog.getParent()).removeView(dialog);
+        }
+        hideSoftKeyboard();
+    }
+
+    private void dismissModeDialog(View modal) {
+        if (modal == null) {
+            return;
+        }
+        if (activeModeDialog == modal) {
+            activeModeDialog = null;
+        }
+        hideSoftKeyboard();
+        if (!(modal.getParent() instanceof ViewGroup)) {
+            return;
+        }
+        modal.animate().cancel();
+        Object tag = modal.getTag();
+        if (tag instanceof View) {
+            ((View) tag).animate().cancel();
+            ((View) tag).animate()
+                    .alpha(0f)
+                    .translationY(dp(6))
+                    .setDuration(140)
+                    .setInterpolator(new AccelerateInterpolator())
+                    .start();
+        }
+        modal.animate()
+                .alpha(0f)
+                .setDuration(140)
+                .setInterpolator(new AccelerateInterpolator())
+                .withEndAction(() -> {
+                    if (modal.getParent() instanceof ViewGroup) {
+                        ((ViewGroup) modal.getParent()).removeView(modal);
+                    }
+                })
+                .start();
+    }
+
+    private View showModeDialog(String title, View content, String positiveLabel,
+            ModeDialogPositive positiveAction) {
+        if (modeMenuOverlay == null) {
+            return null;
+        }
+        closeActiveModeDialog();
+        FrameLayout modal = new FrameLayout(this);
+        modal.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        modal.setClickable(true);
+        modal.setFocusable(true);
+
+        View scrim = new View(this);
+        scrim.setBackgroundColor(0x66000000);
+        scrim.setOnClickListener(v -> dismissModeDialog(modal));
+        modal.addView(scrim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setClickable(true);
+        card.setPadding(dp(18), dp(14), dp(18), dp(12));
+        SidebarBackdropDrawable cardBackground =
+                modeSurfaceDrawable(dp(18), 0x40FFFFFF, dp(1));
+        card.setBackground(cardBackground);
+        bindModeBackdrop(card, cardBackground, false);
+
+        int screenWidth = getResources().getDisplayMetrics().widthPixels;
+        int cardWidth = Math.max(dp(240), Math.min(dp(460), screenWidth - dp(32)));
+        FrameLayout.LayoutParams cardParams = new FrameLayout.LayoutParams(
+                cardWidth, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        modal.addView(card, cardParams);
+
+        TextView titleView = new TextView(this);
+        titleView.setText(title);
+        titleView.setTextColor(0xFFF2F4F7);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        titleView.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        titleView.setSingleLine(true);
+        card.addView(titleView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout.LayoutParams contentParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        contentParams.topMargin = dp(10);
+        card.addView(content, contentParams);
+
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setGravity(Gravity.CENTER_VERTICAL);
+        TextView cancel = menuActionButton("Cancel", v -> dismissModeDialog(modal));
+        buttons.addView(cancel, new LinearLayout.LayoutParams(0, dp(42), 1f));
+        TextView positive = menuActionButton(positiveLabel, v -> {
+            if (positiveAction != null) {
+                positiveAction.onClick(() -> dismissModeDialog(modal));
+            }
+        });
+        LinearLayout.LayoutParams positiveParams = new LinearLayout.LayoutParams(
+                0, dp(42), 1f);
+        positiveParams.leftMargin = dp(10);
+        buttons.addView(positive, positiveParams);
+        LinearLayout.LayoutParams buttonsParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        buttonsParams.topMargin = dp(12);
+        card.addView(buttons, buttonsParams);
+
+        modal.setTag(card);
+        activeModeDialog = modal;
+        modal.setAlpha(0f);
+        card.setAlpha(0f);
+        card.setTranslationY(dp(10));
+        modeMenuOverlay.addView(modal, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        modal.bringToFront();
+        modal.animate()
+                .alpha(1f)
+                .setDuration(160)
+                .setInterpolator(new DecelerateInterpolator())
+                .start();
+        card.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(200)
+                .setInterpolator(new DecelerateInterpolator())
+                .start();
+        return modal;
+    }
+
     private void promptControlName(String title, String initial, String positive,
             ControlNameCallback callback) {
         EditText input = new EditText(this);
@@ -3751,25 +3987,21 @@ public class GameHostActivity extends MainActivity {
             input.setText(initial);
             input.setSelection(input.getText().length());
         }
-        FrameLayout container = new FrameLayout(this);
-        int pad = dp(20);
-        container.setPadding(pad, dp(8), pad, 0);
-        container.addView(input, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        new AlertDialog.Builder(this)
-                .setTitle(title)
-                .setView(container)
-                .setPositiveButton(positive, (dialog, which) -> {
-                    String name = input.getText() == null
-                            ? "" : input.getText().toString().trim();
-                    if (name.isEmpty()) {
-                        showToast("Enter a control name");
-                        return;
-                    }
-                    callback.onName(name);
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.addView(input, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+        showModeDialog(title, container, positive, dismiss -> {
+            String name = input.getText() == null
+                    ? "" : input.getText().toString().trim();
+            if (name.isEmpty()) {
+                showToast("Enter a control name");
+                return;
+            }
+            dismiss.run();
+            callback.onName(name);
+        });
+        input.requestFocus();
     }
 
     private void promptNewControlPreset() {
@@ -3929,18 +4161,142 @@ public class GameHostActivity extends MainActivity {
                 });
     }
 
-    private void showAddControlMenu() {
-        if (!controlEditorActive) {
+    private void closeAddControlMenu() {
+        View menu = activeAddControlMenu;
+        activeAddControlMenu = null;
+        if (menu != null && menu.getParent() instanceof ViewGroup) {
+            menu.animate().cancel();
+            Object tag = menu.getTag();
+            if (tag instanceof View) {
+                ((View) tag).animate().cancel();
+            }
+            ((ViewGroup) menu.getParent()).removeView(menu);
+        }
+    }
+
+    private void dismissAddControlMenu(View menu) {
+        if (menu == null) {
             return;
         }
-        String[] options = {"Button", "Joystick"};
-        new AlertDialog.Builder(this)
-                .setTitle("Add Control")
-                .setItems(options, (dialog, which) -> {
-                    addControlItem(which == 0 ? "button" : "joystick");
+        if (activeAddControlMenu == menu) {
+            activeAddControlMenu = null;
+        }
+        if (!(menu.getParent() instanceof ViewGroup)) {
+            return;
+        }
+        menu.animate().cancel();
+        Object tag = menu.getTag();
+        if (tag instanceof View) {
+            ((View) tag).animate().cancel();
+            ((View) tag).animate()
+                    .alpha(0f)
+                    .setDuration(130)
+                    .setInterpolator(new AccelerateInterpolator())
+                    .start();
+        }
+        menu.animate()
+                .alpha(0f)
+                .setDuration(130)
+                .setInterpolator(new AccelerateInterpolator())
+                .withEndAction(() -> {
+                    if (menu.getParent() instanceof ViewGroup) {
+                        ((ViewGroup) menu.getParent()).removeView(menu);
+                    }
                 })
-                .setNegativeButton("Cancel", null)
-                .show();
+                .start();
+    }
+
+    private void showAddControlMenu() {
+        if (!controlEditorActive || modeMenuOverlay == null) {
+            return;
+        }
+        if (activeAddControlMenu != null) {
+            dismissAddControlMenu(activeAddControlMenu);
+            return;
+        }
+        FrameLayout modal = new FrameLayout(this);
+        modal.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        modal.setClickable(true);
+        modal.setFocusable(true);
+
+        View scrim = new View(this);
+        scrim.setBackgroundColor(0x1A000000);
+        scrim.setOnClickListener(v -> dismissAddControlMenu(modal));
+        modal.addView(scrim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setClickable(true);
+        card.setPadding(dp(4), dp(4), dp(4), dp(4));
+        SidebarBackdropDrawable cardBackground = elementSurfaceDrawable(
+                overlayDropdownStyle, dp(10), 0xFF171C23,
+                overlayElementBorder(overlayDropdownStyle), dp(1));
+        card.setBackground(cardBackground);
+        bindModeBackdrop(card, cardBackground, false);
+
+        String[] labels = {"Button", "Joystick"};
+        String[] types = {"button", "joystick"};
+        for (int i = 0; i < labels.length; i++) {
+            final String type = types[i];
+            TextView item = new TextView(this);
+            item.setText(labels[i]);
+            item.setTextColor(0xFFD0D5DD);
+            item.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            item.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setSingleLine(true);
+            item.setPadding(dp(12), 0, dp(12), 0);
+            item.setBackground(pressableBackground(0x00000000, dp(8), 0, 0));
+            item.setClickable(true);
+            item.setFocusable(true);
+            item.setOnClickListener(v -> {
+                dismissAddControlMenu(modal);
+                addControlItem(type);
+            });
+            card.addView(item, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        }
+
+        FrameLayout.LayoutParams cardParams = new FrameLayout.LayoutParams(
+                dp(210), 0, Gravity.TOP | Gravity.START);
+        cardParams.leftMargin = dp(12);
+        cardParams.topMargin = dp(66);
+        card.setAlpha(0f);
+        card.setTag(card);
+        modal.addView(card, cardParams);
+        modal.setTag(card);
+        activeAddControlMenu = modal;
+        modeMenuOverlay.addView(modal, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        modal.bringToFront();
+        modal.animate()
+                .alpha(1f)
+                .setDuration(160)
+                .setInterpolator(new DecelerateInterpolator())
+                .start();
+        int targetHeight = labels.length * dp(42) + dp(8);
+        card.animate()
+                .alpha(1f)
+                .setDuration(180)
+                .setInterpolator(new DecelerateInterpolator())
+                .start();
+        ValueAnimator animator = ValueAnimator.ofInt(0, targetHeight);
+        animator.setDuration(200);
+        animator.setInterpolator(new DecelerateInterpolator());
+        animator.addUpdateListener(animation -> {
+            int height = (Integer) animation.getAnimatedValue();
+            ViewGroup.LayoutParams params = card.getLayoutParams();
+            if (params.height != height) {
+                params.height = height;
+                card.setLayoutParams(params);
+            }
+        });
+        animator.start();
     }
 
     private void addControlItem(String type) {
@@ -5520,7 +5876,6 @@ public class GameHostActivity extends MainActivity {
             ControlColorCallback callback) {
         LinearLayout container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
-        container.setPadding(dp(20), dp(8), dp(20), 0);
 
         EditText input = new EditText(this);
         input.setSingleLine(true);
@@ -5529,14 +5884,13 @@ public class GameHostActivity extends MainActivity {
         input.setText(formatControlColor(currentColor));
         input.setSelection(input.getText().length());
         container.addView(input, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
 
         View preview = new View(this);
         preview.setBackground(roundedBackground(
-                currentColor, dp(10), 0x66FFFFFF, dp(1)));
+                currentColor, dp(8), 0x66FFFFFF, dp(1)));
         LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(30));
         previewParams.topMargin = dp(8);
         container.addView(preview, previewParams);
 
@@ -5552,7 +5906,7 @@ public class GameHostActivity extends MainActivity {
         LinearLayout.LayoutParams paletteParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        paletteParams.topMargin = dp(12);
+        paletteParams.topMargin = dp(10);
         int columns = 5;
         for (int i = 0; i < palette.length; i += columns) {
             LinearLayout row = new LinearLayout(this);
@@ -5562,18 +5916,15 @@ public class GameHostActivity extends MainActivity {
                 if (index >= palette.length) {
                     View spacer = new View(this);
                     LinearLayout.LayoutParams spacerParams =
-                            new LinearLayout.LayoutParams(0, dp(36), 1f);
-                    spacerParams.leftMargin = dp(3);
-                    spacerParams.rightMargin = dp(3);
-                    spacerParams.topMargin = dp(3);
-                    spacerParams.bottomMargin = dp(3);
+                            new LinearLayout.LayoutParams(0, dp(28), 1f);
+                    addSwatchMargins(spacerParams);
                     row.addView(spacer, spacerParams);
                     continue;
                 }
                 final int color = palette[index];
                 View swatch = new View(this);
                 swatch.setBackground(roundedBackground(
-                        color, dp(6), 0x66FFFFFF, dp(1)));
+                        color, dp(5), 0x66FFFFFF, dp(1)));
                 swatch.setClickable(true);
                 swatch.setFocusable(true);
                 swatch.setOnClickListener(v -> {
@@ -5581,11 +5932,8 @@ public class GameHostActivity extends MainActivity {
                     input.setSelection(input.getText().length());
                 });
                 LinearLayout.LayoutParams swatchParams =
-                        new LinearLayout.LayoutParams(0, dp(36), 1f);
-                swatchParams.leftMargin = dp(3);
-                swatchParams.rightMargin = dp(3);
-                swatchParams.topMargin = dp(3);
-                swatchParams.bottomMargin = dp(3);
+                        new LinearLayout.LayoutParams(0, dp(28), 1f);
+                addSwatchMargins(swatchParams);
                 row.addView(swatch, swatchParams);
             }
             paletteLayout.addView(row, new LinearLayout.LayoutParams(
@@ -5608,27 +5956,29 @@ public class GameHostActivity extends MainActivity {
                 Integer parsed = parseControlColor(s == null ? "" : s.toString());
                 if (parsed != null) {
                     preview.setBackground(roundedBackground(
-                            parsed, dp(10), 0x66FFFFFF, dp(1)));
+                            parsed, dp(8), 0x66FFFFFF, dp(1)));
                 }
             }
         });
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(title)
-                .setView(container)
-                .setPositiveButton("Apply", null)
-                .setNegativeButton("Cancel", null)
-                .show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+        showModeDialog(title, container, "Apply", dismiss -> {
             Integer parsed = parseControlColor(
                     input.getText() == null ? "" : input.getText().toString());
             if (parsed == null) {
                 showToast("Enter a colour like #RRGGBB or #AARRGGBB");
                 return;
             }
+            dismiss.run();
             callback.onColor(parsed);
-            dialog.dismiss();
         });
+        input.requestFocus();
+    }
+
+    private void addSwatchMargins(LinearLayout.LayoutParams params) {
+        params.leftMargin = dp(2);
+        params.rightMargin = dp(2);
+        params.topMargin = dp(2);
+        params.bottomMargin = dp(2);
     }
 
     private static final class BottomBorderDrawable extends Drawable {
@@ -6258,12 +6608,14 @@ public class GameHostActivity extends MainActivity {
     }
 
     private void clearMenuBackdrop() {
+        currentBackdropBitmap = null;
         if (modeMenuLeftBackground != null) {
             modeMenuLeftBackground.setBackdrop(null, 0f, 0f, 1f, 1f);
         }
         if (modeMenuRightBackground != null) {
             modeMenuRightBackground.setBackdrop(null, 0f, 0f, 1f, 1f);
         }
+        refreshBackdropBindings();
     }
 
     private void captureMenuBackdrop(Runnable onReady) {
@@ -6317,30 +6669,33 @@ public class GameHostActivity extends MainActivity {
     }
 
     private void applyMenuBackdrop(Bitmap blurred) {
-        if (blurred == null || modeMenuOverlay == null
-                || modeMenuLeftBackground == null || modeMenuRightBackground == null) {
+        if (blurred == null || modeMenuOverlay == null) {
             return;
         }
+        currentBackdropBitmap = blurred;
         int rootWidth = modeMenuOverlay.getWidth();
         int rootHeight = modeMenuOverlay.getHeight();
         if (rootWidth <= 0 || rootHeight <= 0) {
             rootWidth = getResources().getDisplayMetrics().widthPixels;
             rootHeight = getResources().getDisplayMetrics().heightPixels;
         }
-        float top = dp(10);
-        float bottom = Math.max(top + 1f, rootHeight - dp(10));
-        float leftX = dp(8);
-        float rightX = Math.max(leftX, rootWidth - dp(8) - modeMenuSidebarWidth);
-        float width = modeMenuSidebarWidth;
-        float topFrac = top / rootHeight;
-        float heightFrac = (bottom - top) / rootHeight;
-        float leftFrac = leftX / rootWidth;
-        float leftWidthFrac = width / rootWidth;
-        float rightFrac = rightX / rootWidth;
-        modeMenuLeftBackground.setBackdrop(
-                blurred, leftFrac, topFrac, leftWidthFrac, heightFrac);
-        modeMenuRightBackground.setBackdrop(
-                blurred, rightFrac, topFrac, leftWidthFrac, heightFrac);
+        if (modeMenuLeftBackground != null && modeMenuRightBackground != null) {
+            float top = dp(10);
+            float bottom = Math.max(top + 1f, rootHeight - dp(10));
+            float leftX = dp(8);
+            float rightX = Math.max(leftX, rootWidth - dp(8) - modeMenuSidebarWidth);
+            float width = modeMenuSidebarWidth;
+            float topFrac = top / rootHeight;
+            float heightFrac = (bottom - top) / rootHeight;
+            float leftFrac = leftX / rootWidth;
+            float leftWidthFrac = width / rootWidth;
+            float rightFrac = rightX / rootWidth;
+            modeMenuLeftBackground.setBackdrop(
+                    blurred, leftFrac, topFrac, leftWidthFrac, heightFrac);
+            modeMenuRightBackground.setBackdrop(
+                    blurred, rightFrac, topFrac, leftWidthFrac, heightFrac);
+        }
+        refreshBackdropBindings();
     }
 
     private static Bitmap blurBitmap(Bitmap source, float radiusFloat) {
@@ -6423,13 +6778,15 @@ public class GameHostActivity extends MainActivity {
     }
 
     private static final class SidebarBackdropDrawable extends Drawable {
-        private final boolean leftSide;
-        private final float cornerRadius;
+        private final float[] radii;
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path clipPath = new Path();
-        private final Matrix shaderMatrix = new Matrix();
+        private final Path strokePath = new Path();
         private final RectF drawRect = new RectF();
+        private final RectF strokeRect = new RectF();
+        private final float strokeWidth;
         private Bitmap backdrop;
         private BitmapShader shader;
         private float srcLeft;
@@ -6438,10 +6795,30 @@ public class GameHostActivity extends MainActivity {
         private float srcHeight = 1f;
 
         SidebarBackdropDrawable(boolean leftSide, float cornerRadius, int fillColor) {
-            this.leftSide = leftSide;
-            this.cornerRadius = cornerRadius;
+            this(leftSide
+                            ? new float[] {0, 0, cornerRadius, cornerRadius,
+                                    cornerRadius, cornerRadius, 0, 0}
+                            : new float[] {cornerRadius, cornerRadius, 0, 0,
+                                    0, 0, cornerRadius, cornerRadius},
+                    fillColor, 0, 0f);
+        }
+
+        SidebarBackdropDrawable(float cornerRadius, int fillColor,
+                int strokeColor, int strokeWidthPx) {
+            this(new float[] {cornerRadius, cornerRadius, cornerRadius, cornerRadius,
+                            cornerRadius, cornerRadius, cornerRadius, cornerRadius},
+                    fillColor, strokeColor, strokeWidthPx);
+        }
+
+        private SidebarBackdropDrawable(float[] radii, int fillColor,
+                int strokeColor, int strokeWidthPx) {
+            this.radii = radii;
             fillPaint.setColor(fillColor);
             fillPaint.setStyle(Paint.Style.FILL);
+            strokeWidth = Math.max(0, strokeWidthPx);
+            strokePaint.setStyle(Paint.Style.STROKE);
+            strokePaint.setColor(strokeColor);
+            strokePaint.setStrokeWidth(strokeWidth);
         }
 
         void setBackdrop(Bitmap bitmap, float left, float top, float width, float height) {
@@ -6464,10 +6841,6 @@ public class GameHostActivity extends MainActivity {
         public void draw(Canvas canvas) {
             drawRect.set(getBounds());
             clipPath.reset();
-            float r = cornerRadius;
-            float[] radii = leftSide
-                    ? new float[] {0, 0, r, r, r, r, 0, 0}
-                    : new float[] {r, r, 0, 0, 0, 0, r, r};
             clipPath.addRoundRect(drawRect, radii, Path.Direction.CW);
             int save = canvas.save();
             canvas.clipPath(clipPath);
@@ -6477,8 +6850,8 @@ public class GameHostActivity extends MainActivity {
                 float bh = backdrop.getHeight();
                 float sourceLeft = srcLeft * bw;
                 float sourceTop = srcTop * bh;
-                float sourceW = srcWidth * bw;
-                float sourceH = srcHeight * bh;
+                float sourceW = Math.max(1f, srcWidth * bw);
+                float sourceH = Math.max(1f, srcHeight * bh);
                 float scaleX = drawRect.width() / sourceW;
                 float scaleY = drawRect.height() / sourceH;
                 shaderMatrix.reset();
@@ -6491,6 +6864,14 @@ public class GameHostActivity extends MainActivity {
             }
             canvas.drawRect(drawRect, fillPaint);
             canvas.restoreToCount(save);
+            if (strokeWidth > 0f) {
+                strokeRect.set(drawRect);
+                float inset = strokeWidth / 2f;
+                strokeRect.inset(inset, inset);
+                strokePath.reset();
+                strokePath.addRoundRect(strokeRect, radii, Path.Direction.CW);
+                canvas.drawPath(strokePath, strokePaint);
+            }
         }
 
         @Override
