@@ -501,6 +501,7 @@ export component AppWindow inherits Window {
     in-out property <string> skin-status: "";
     in-out property <bool> add-menu-open: false;
     in-out property <int> settings-tab: 1;
+    in-out property <int> mode-menu-tab: 0;
     in-out property <int> library-tab: 0;
     property <float> doll-scale: root.height < 420px ? 0.55 : (root.height < 560px ? 0.72 : (root.width < 640px ? 0.82 : 0.95));
     property <[string]> library-tabs: [
@@ -532,6 +533,7 @@ export component AppWindow inherits Window {
     callback back-requested();
     callback versions-requested();
     callback settings-requested();
+    callback mode-menu-requested();
     callback library-requested();
     callback plugins-requested();
     callback plugin-import-requested();
@@ -684,6 +686,24 @@ export component AppWindow inherits Window {
                 Rectangle {
                     horizontal-stretch: 1;
                     background: transparent;
+                }
+                Rectangle {
+                    width: 44px;
+                    height: 44px;
+                    border-width: 0;
+                    border-radius: 5px;
+                    background: transparent;
+                    Image {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 23px;
+                        height: 23px;
+                        source: @image-url("mode_menu.svg");
+                        colorize: root.theme-color;
+                    }
+                    mode-menu-ta := TouchArea {
+                        clicked => { root.mode-menu-requested(); }
+                    }
                 }
                 Rectangle {
                     width: 44px;
@@ -1437,35 +1457,6 @@ export component AppWindow inherits Window {
                                 clicked => { root.settings-tab = 0; }
                             }
                         }
-                        Rectangle {
-                            width: 100%;
-                            height: 44px;
-                            border-radius: 0;
-                            background: transparent;
-                            if root.settings-tab == 2 : Rectangle {
-                                x: 0;
-                                y: 0;
-                                width: 3px;
-                                height: 100%;
-                                border-radius: 0;
-                                background: root.theme-color;
-                            }
-                            Text {
-                                x: 14px;
-                                y: 0;
-                                width: parent.width - 28px;
-                                height: parent.height;
-                                text: "Mode Menu";
-                                color: root.settings-tab == 2 ? white : #bbbbbb;
-                                font-size: 16px;
-                                font-weight: 600;
-                                vertical-alignment: center;
-                                horizontal-alignment: left;
-                            }
-                            mode-menu-tab-ta := TouchArea {
-                                clicked => { root.settings-tab = 2; }
-                            }
-                        }
                     }
                 }
                 Rectangle {
@@ -1729,7 +1720,206 @@ export component AppWindow inherits Window {
                                     background: transparent;
                                 }
                             }
-                            if root.settings-tab == 2 : VerticalLayout {
+                            if root.settings-tab == 1 : Rectangle {
+                                width: 100%;
+                                height: 1px;
+                                background: transparent;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.screen == "mode_menu" : Rectangle {
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        VerticalLayout {
+            width: 100%;
+            height: 100%;
+            padding: 12px;
+            spacing: 10px;
+            HorizontalLayout {
+                width: 100%;
+                height: 100%;
+                vertical-stretch: 1;
+                spacing: 12px;
+                Rectangle {
+                    width: 190px;
+                    vertical-stretch: 1;
+                    background: transparent;
+                    VerticalLayout {
+                        padding: 0;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            height: 44px;
+                            spacing: 8px;
+                            Rectangle {
+                                width: 44px;
+                                height: 44px;
+                                border-radius: root.button-radius * 1px;
+                                background: transparent;
+                                border-width: 0;
+                                Image {
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    width: 22px;
+                                    height: 22px;
+                                    source: @image-url("back.svg");
+                                    colorize: root.theme-color;
+                                }
+                                mode-menu-back-ta := TouchArea {
+                                    clicked => { root.back-requested(); }
+                                }
+                            }
+                            Text {
+                                text: "Mode Menu";
+                                color: #bbbbbb;
+                                font-size: 12px;
+                                font-weight: 600;
+                                horizontal-alignment: left;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Rectangle {
+                            width: 100%;
+                            height: 44px;
+                            border-radius: 0;
+                            background: transparent;
+                            if root.mode-menu-tab == 0 : Rectangle {
+                                x: 0;
+                                y: 0;
+                                width: 3px;
+                                height: 100%;
+                                border-radius: 0;
+                                background: root.theme-color;
+                            }
+                            Text {
+                                x: 14px;
+                                y: 0;
+                                width: parent.width - 28px;
+                                height: parent.height;
+                                text: "Theme";
+                                color: root.mode-menu-tab == 0 ? white : #bbbbbb;
+                                font-size: 16px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                horizontal-alignment: left;
+                            }
+                            mode-menu-tab-0-ta := TouchArea {
+                                clicked => { root.mode-menu-tab = 0; }
+                            }
+                        }
+                        Rectangle {
+                            width: 100%;
+                            height: 44px;
+                            border-radius: 0;
+                            background: transparent;
+                            if root.mode-menu-tab == 1 : Rectangle {
+                                x: 0;
+                                y: 0;
+                                width: 3px;
+                                height: 100%;
+                                border-radius: 0;
+                                background: root.theme-color;
+                            }
+                            Text {
+                                x: 14px;
+                                y: 0;
+                                width: parent.width - 28px;
+                                height: parent.height;
+                                text: "Controls";
+                                color: root.mode-menu-tab == 1 ? white : #bbbbbb;
+                                font-size: 16px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                horizontal-alignment: left;
+                            }
+                            mode-menu-tab-1-ta := TouchArea {
+                                clicked => { root.mode-menu-tab = 1; }
+                            }
+                        }
+                        Rectangle {
+                            width: 100%;
+                            height: 44px;
+                            border-radius: 0;
+                            background: transparent;
+                            if root.mode-menu-tab == 2 : Rectangle {
+                                x: 0;
+                                y: 0;
+                                width: 3px;
+                                height: 100%;
+                                border-radius: 0;
+                                background: root.theme-color;
+                            }
+                            Text {
+                                x: 14px;
+                                y: 0;
+                                width: parent.width - 28px;
+                                height: parent.height;
+                                text: "HUD";
+                                color: root.mode-menu-tab == 2 ? white : #bbbbbb;
+                                font-size: 16px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                horizontal-alignment: left;
+                            }
+                            mode-menu-tab-2-ta := TouchArea {
+                                clicked => { root.mode-menu-tab = 2; }
+                            }
+                        }
+                        Rectangle {
+                            width: 100%;
+                            height: 44px;
+                            border-radius: 0;
+                            background: transparent;
+                            if root.mode-menu-tab == 3 : Rectangle {
+                                x: 0;
+                                y: 0;
+                                width: 3px;
+                                height: 100%;
+                                border-radius: 0;
+                                background: root.theme-color;
+                            }
+                            Text {
+                                x: 14px;
+                                y: 0;
+                                width: parent.width - 28px;
+                                height: parent.height;
+                                text: "Editor";
+                                color: root.mode-menu-tab == 3 ? white : #bbbbbb;
+                                font-size: 16px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                horizontal-alignment: left;
+                            }
+                            mode-menu-tab-3-ta := TouchArea {
+                                clicked => { root.mode-menu-tab = 3; }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    width: 1px;
+                    vertical-stretch: 1;
+                    background: #ffffff33;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    vertical-stretch: 1;
+                    background: transparent;
+                    clip: true;
+                    Flickable {
+                        width: 100%;
+                        height: 100%;
+                        content-width: self.width;
+                        VerticalLayout {
+                            width: 100%;
+                            padding: 4px;
+                            spacing: 10px;
+                            if root.mode-menu-tab == 0 : VerticalLayout {
                                 width: 100%;
                                 spacing: 10px;
                                 Text {
@@ -1965,10 +2155,50 @@ export component AppWindow inherits Window {
                                     background: transparent;
                                 }
                             }
-                            if root.settings-tab == 1 : Rectangle {
+                            if root.mode-menu-tab == 1 : VerticalLayout {
                                 width: 100%;
-                                height: 1px;
-                                background: transparent;
+                                spacing: 10px;
+                                Text {
+                                    text: "Controls";
+                                    color: white;
+                                    font-size: 22px;
+                                    font-weight: 600;
+                                }
+                                Text {
+                                    text: "Coming soon";
+                                    color: #bbbbbb;
+                                    font-size: 15px;
+                                }
+                            }
+                            if root.mode-menu-tab == 2 : VerticalLayout {
+                                width: 100%;
+                                spacing: 10px;
+                                Text {
+                                    text: "HUD";
+                                    color: white;
+                                    font-size: 22px;
+                                    font-weight: 600;
+                                }
+                                Text {
+                                    text: "Coming soon";
+                                    color: #bbbbbb;
+                                    font-size: 15px;
+                                }
+                            }
+                            if root.mode-menu-tab == 3 : VerticalLayout {
+                                width: 100%;
+                                spacing: 10px;
+                                Text {
+                                    text: "Editor";
+                                    color: white;
+                                    font-size: 22px;
+                                    font-weight: 600;
+                                }
+                                Text {
+                                    text: "Coming soon";
+                                    color: #bbbbbb;
+                                    font-size: 15px;
+                                }
                             }
                         }
                     }
