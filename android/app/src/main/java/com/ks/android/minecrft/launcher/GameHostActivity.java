@@ -141,6 +141,11 @@ public class GameHostActivity extends MainActivity {
     static final String EXTRA_THEME_COLOR = "ks.theme_color";
     static final String EXTRA_MENU_BLUR = "ks.menu_blur";
     static final String EXTRA_MENU_OPACITY = "ks.menu_opacity";
+    static final String EXTRA_MENU_SURFACE_STYLE = "ks.menu_surface_style";
+    static final String EXTRA_MENU_BUTTON_STYLE = "ks.menu_button_style";
+    static final String EXTRA_MENU_DROPDOWN_STYLE = "ks.menu_dropdown_style";
+    static final String EXTRA_MENU_TOGGLE_STYLE = "ks.menu_toggle_style";
+    static final String EXTRA_MENU_SLIDER_STYLE = "ks.menu_slider_style";
     static final String EXTRA_PLUGIN_FEATURES = "ks.plugin_features";
     static final String EXTRA_PLUGINS = "ks.plugins";
     private static final int DEFAULT_THEME_COLOR = 0xFF006400;
@@ -167,9 +172,18 @@ public class GameHostActivity extends MainActivity {
     private boolean superCreated;
     private boolean runtimeStarted;
     private boolean failed;
+    private static final int OVERLAY_STYLE_DARK = 0;
+    private static final int OVERLAY_STYLE_TRANSPARENT = 1;
+    private static final int OVERLAY_STYLE_THEME_SHADE = 2;
+
     private int overlayAccent = DEFAULT_THEME_COLOR;
     private float overlayMenuBlur = DEFAULT_MENU_BLUR;
     private float overlayMenuOpacity = DEFAULT_MENU_OPACITY;
+    private int overlayMenuSurfaceStyle = OVERLAY_STYLE_TRANSPARENT;
+    private int overlayButtonStyle = OVERLAY_STYLE_TRANSPARENT;
+    private int overlayDropdownStyle = OVERLAY_STYLE_TRANSPARENT;
+    private int overlayToggleStyle = OVERLAY_STYLE_TRANSPARENT;
+    private int overlaySliderStyle = OVERLAY_STYLE_TRANSPARENT;
     private int modeMenuSidebarWidth;
     private SidebarBackdropDrawable modeMenuLeftBackground;
     private SidebarBackdropDrawable modeMenuRightBackground;
@@ -478,8 +492,23 @@ public class GameHostActivity extends MainActivity {
             overlayAccent = launchIntent.getIntExtra(EXTRA_THEME_COLOR, DEFAULT_THEME_COLOR);
             overlayMenuBlur = Math.max(0f, Math.min(40f,
                     launchIntent.getFloatExtra(EXTRA_MENU_BLUR, DEFAULT_MENU_BLUR)));
-            overlayMenuOpacity = Math.max(20f, Math.min(100f,
+            overlayMenuOpacity = Math.max(0f, Math.min(100f,
                     launchIntent.getFloatExtra(EXTRA_MENU_OPACITY, DEFAULT_MENU_OPACITY)));
+            overlayMenuSurfaceStyle = clampOverlayStyle(
+                    launchIntent.getIntExtra(EXTRA_MENU_SURFACE_STYLE,
+                            OVERLAY_STYLE_TRANSPARENT));
+            overlayButtonStyle = clampOverlayStyle(
+                    launchIntent.getIntExtra(EXTRA_MENU_BUTTON_STYLE,
+                            OVERLAY_STYLE_TRANSPARENT));
+            overlayDropdownStyle = clampOverlayStyle(
+                    launchIntent.getIntExtra(EXTRA_MENU_DROPDOWN_STYLE,
+                            OVERLAY_STYLE_TRANSPARENT));
+            overlayToggleStyle = clampOverlayStyle(
+                    launchIntent.getIntExtra(EXTRA_MENU_TOGGLE_STYLE,
+                            OVERLAY_STYLE_TRANSPARENT));
+            overlaySliderStyle = clampOverlayStyle(
+                    launchIntent.getIntExtra(EXTRA_MENU_SLIDER_STYLE,
+                            OVERLAY_STYLE_TRANSPARENT));
             parsePluginsFromIntent(launchIntent);
         }
         if (savedInstanceState != null) {
@@ -621,10 +650,89 @@ public class GameHostActivity extends MainActivity {
         input.setPadding(dp(4), dp(6), dp(4), dp(8));
     }
 
+    private static int clampOverlayStyle(int style) {
+        return Math.max(OVERLAY_STYLE_DARK, Math.min(OVERLAY_STYLE_THEME_SHADE, style));
+    }
+
+    private int accentColor(int alpha) {
+        return (overlayAccent & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
+    }
+
+    private int overlayElementFill(int style, int darkColor) {
+        if (style == OVERLAY_STYLE_TRANSPARENT) {
+            return 0x00000000;
+        }
+        if (style == OVERLAY_STYLE_THEME_SHADE) {
+            return accentColor(0x66);
+        }
+        return darkColor;
+    }
+
+    private int overlayElementBorder(int style) {
+        return style == OVERLAY_STYLE_TRANSPARENT ? 0x26FFFFFF : 0x40FFFFFF;
+    }
+
+    private int overlayToggleRowFill(boolean enabled) {
+        if (overlayToggleStyle == OVERLAY_STYLE_TRANSPARENT) {
+            return 0x00000000;
+        }
+        if (overlayToggleStyle == OVERLAY_STYLE_THEME_SHADE) {
+            return accentColor(enabled ? 0x99 : 0x44);
+        }
+        return enabled ? (overlayAccent | 0xFF000000) : 0xFF242A32;
+    }
+
+    private void applyToggleSwitchTheme(Switch toggle) {
+        if (toggle == null) {
+            return;
+        }
+        int uncheckedTrack = 0xFF3A424E;
+        int checkedTrack = overlayAccent | 0xFF000000;
+        if (overlayToggleStyle == OVERLAY_STYLE_TRANSPARENT) {
+            uncheckedTrack = 0x33FFFFFF;
+            checkedTrack = accentColor(0x99);
+        } else if (overlayToggleStyle == OVERLAY_STYLE_THEME_SHADE) {
+            uncheckedTrack = accentColor(0x33);
+            checkedTrack = overlayAccent | 0xFF000000;
+        }
+        toggle.setThumbTintList(new ColorStateList(
+                new int[][] {new int[] {android.R.attr.state_checked}, new int[] {}},
+                new int[] {0xFFFFFFFF, 0xFFB0B7C3}));
+        toggle.setTrackTintList(new ColorStateList(
+                new int[][] {new int[] {android.R.attr.state_checked}, new int[] {}},
+                new int[] {checkedTrack, uncheckedTrack}));
+    }
+
+    private void applySliderTheme(SeekBar seekBar) {
+        if (seekBar == null) {
+            return;
+        }
+        int progressColor = overlayAccent | 0xFF000000;
+        int trackColor;
+        int thumbColor = overlayAccent | 0xFF000000;
+        if (overlaySliderStyle == OVERLAY_STYLE_TRANSPARENT) {
+            progressColor = accentColor(0xAA);
+            trackColor = 0x22FFFFFF;
+        } else if (overlaySliderStyle == OVERLAY_STYLE_THEME_SHADE) {
+            trackColor = accentColor(0x44);
+        } else {
+            trackColor = 0xFF3A424E;
+        }
+        seekBar.setProgressTintList(ColorStateList.valueOf(progressColor));
+        seekBar.setProgressBackgroundTintList(ColorStateList.valueOf(trackColor));
+        seekBar.setThumbTintList(ColorStateList.valueOf(thumbColor));
+    }
+
     private int menuOverlayColor() {
+        if (overlayMenuSurfaceStyle == OVERLAY_STYLE_TRANSPARENT) {
+            return 0x0015181D;
+        }
         int alpha = Math.round(overlayMenuOpacity * 255f / 100f);
         alpha = Math.max(0, Math.min(255, alpha));
-        return (alpha << 24) | 0x0015181D;
+        int rgb = overlayMenuSurfaceStyle == OVERLAY_STYLE_THEME_SHADE
+                ? (overlayAccent & 0x00FFFFFF)
+                : 0x0015181D;
+        return (alpha << 24) | rgb;
     }
 
     private TextView menuFeatureButton(String label) {
@@ -636,7 +744,8 @@ public class GameHostActivity extends MainActivity {
         button.setGravity(Gravity.CENTER);
         button.setSingleLine(true);
         button.setBackground(pressableBackground(
-                0xFF242A32, dp(10), 0x40FFFFFF, dp(1)));
+                overlayElementFill(overlayButtonStyle, 0xFF242A32), dp(10),
+                overlayElementBorder(overlayButtonStyle), dp(1)));
         button.setClickable(true);
         button.setFocusable(true);
         button.setOnClickListener(v -> Toast.makeText(
@@ -928,12 +1037,7 @@ public class GameHostActivity extends MainActivity {
             toggle.setChecked(false);
             toggle.setClickable(false);
             toggle.setFocusable(false);
-            toggle.setThumbTintList(new ColorStateList(
-                    new int[][] {new int[] {android.R.attr.state_checked}, new int[] {}},
-                    new int[] {0xFFFFFFFF, 0xFFB0B7C3}));
-            toggle.setTrackTintList(new ColorStateList(
-                    new int[][] {new int[] {android.R.attr.state_checked}, new int[] {}},
-                    new int[] {overlayAccent | 0xFF000000, 0xFF3A424E}));
+            applyToggleSwitchTheme(toggle);
             row.addView(toggle, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -970,16 +1074,25 @@ public class GameHostActivity extends MainActivity {
             }
             View row = feature.labelView != null ? (View) feature.labelView.getParent() : null;
             if (row != null) {
-                row.setBackground(feature.active
-                        ? pressableBackground(overlayAccent | 0xFF000000, dp(10), 0, 0)
-                        : pressableBackground(0xFF242A32, dp(10), 0, 0));
+                row.setBackground(pressableBackground(
+                        overlayToggleRowFill(feature.active), dp(10), 0, 0));
             }
         } else if (feature.buttonView != null) {
             feature.buttonView.setText(feature.name);
             feature.buttonView.setTextColor(feature.active ? 0xFFFFFFFF : 0xFFF2F4F7);
-            feature.buttonView.setBackground(feature.active
-                    ? pressableBackground(overlayAccent | 0xFF000000, dp(10), 0, 0)
-                    : pressableBackground(0xFF242A32, dp(10), 0x40FFFFFF, dp(1)));
+            if (feature.active) {
+                feature.buttonView.setBackground(pressableBackground(
+                        overlayButtonStyle == OVERLAY_STYLE_TRANSPARENT
+                                ? 0x00000000
+                                : (overlayButtonStyle == OVERLAY_STYLE_THEME_SHADE
+                                        ? accentColor(0x99)
+                                        : (overlayAccent | 0xFF000000)),
+                        dp(10), 0, 0));
+            } else {
+                feature.buttonView.setBackground(pressableBackground(
+                        overlayElementFill(overlayButtonStyle, 0xFF242A32), dp(10),
+                        overlayElementBorder(overlayButtonStyle), dp(1)));
+            }
         }
     }
 
@@ -3343,7 +3456,8 @@ public class GameHostActivity extends MainActivity {
         button.setSingleLine(true);
         button.setPadding(dp(10), 0, dp(10), 0);
         button.setBackground(pressableBackground(
-                0xFF242A32, dp(10), 0x40FFFFFF, dp(1)));
+                overlayElementFill(overlayButtonStyle, 0xFF242A32), dp(10),
+                overlayElementBorder(overlayButtonStyle), dp(1)));
         button.setClickable(true);
         button.setFocusable(true);
         button.setOnClickListener(listener);
@@ -3357,7 +3471,8 @@ public class GameHostActivity extends MainActivity {
         button.setScaleType(ImageView.ScaleType.FIT_CENTER);
         button.setPadding(dp(10), dp(10), dp(10), dp(10));
         button.setBackground(pressableBackground(
-                0xFF242A32, dp(10), 0x40FFFFFF, dp(1)));
+                overlayElementFill(overlayButtonStyle, 0xFF242A32), dp(10),
+                overlayElementBorder(overlayButtonStyle), dp(1)));
         button.setContentDescription(description);
         button.setClickable(true);
         button.setFocusable(true);
@@ -3387,7 +3502,8 @@ public class GameHostActivity extends MainActivity {
         controlDropdownLabel.setSingleLine(true);
         controlDropdownLabel.setPadding(dp(12), 0, dp(12), 0);
         controlDropdownLabel.setBackground(pressableBackground(
-                0xFF242A32, dp(10), 0x40FFFFFF, dp(1)));
+                overlayElementFill(overlayDropdownStyle, 0xFF242A32), dp(10),
+                overlayElementBorder(overlayDropdownStyle), dp(1)));
         controlDropdownLabel.setClickable(true);
         controlDropdownLabel.setFocusable(true);
         controlDropdownLabel.setOnClickListener(v -> showControlPresetMenu());
@@ -3422,7 +3538,8 @@ public class GameHostActivity extends MainActivity {
         controlDropdownContainer.setVerticalScrollBarEnabled(false);
         controlDropdownContainer.setOverScrollMode(View.OVER_SCROLL_NEVER);
         controlDropdownContainer.setBackground(roundedBackground(
-                0xFF171C23, dp(10), 0x40FFFFFF, dp(1)));
+                overlayElementFill(overlayDropdownStyle, 0xFF171C23), dp(10),
+                overlayElementBorder(overlayDropdownStyle), dp(1)));
         controlDropdownContainer.setVisibility(View.GONE);
 
         controlDropdownList = new LinearLayout(this);
@@ -4797,7 +4914,8 @@ public class GameHostActivity extends MainActivity {
             actionRow.setClickable(true);
             actionRow.setFocusable(true);
             actionRow.setBackground(pressableBackground(
-                    0xFF242A32, dp(10), 0, 0));
+                    overlayElementFill(overlayToggleStyle, 0xFF242A32), dp(10),
+                    overlayElementBorder(overlayToggleStyle), dp(1)));
 
             TextView modeLabel = new TextView(this);
             modeLabel.setText(modeLabels[i]);
@@ -4814,18 +4932,7 @@ public class GameHostActivity extends MainActivity {
             toggle.setChecked(false);
             toggle.setClickable(false);
             toggle.setFocusable(false);
-            toggle.setThumbTintList(new ColorStateList(
-                    new int[][] {
-                            new int[] {android.R.attr.state_checked},
-                            new int[] {}
-                    },
-                    new int[] {0xFFFFFFFF, 0xFFB0B7C3}));
-            toggle.setTrackTintList(new ColorStateList(
-                    new int[][] {
-                            new int[] {android.R.attr.state_checked},
-                            new int[] {}
-                    },
-                    new int[] {actionAccent, 0xFF3A424E}));
+            applyToggleSwitchTheme(toggle);
             actionRow.addView(toggle, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -5271,6 +5378,7 @@ public class GameHostActivity extends MainActivity {
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
         SeekBar seekBar = new SeekBar(this);
+        applySliderTheme(seekBar);
         seekBar.setMax(Math.max(0, max - min));
         int clamped = Math.max(min, Math.min(max, value));
         seekBar.setProgress(clamped - min);
@@ -5587,7 +5695,7 @@ public class GameHostActivity extends MainActivity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(12), 0, dp(8), 0);
         row.setBackground(pressableBackground(
-                0xFF242A32, dp(10), 0, 0));
+                overlayToggleRowFill(false), dp(10), 0, 0));
         row.setClickable(true);
         row.setFocusable(true);
         row.setContentDescription(labelText);
@@ -5607,12 +5715,7 @@ public class GameHostActivity extends MainActivity {
         toggle.setChecked(false);
         toggle.setClickable(false);
         toggle.setFocusable(false);
-        toggle.setThumbTintList(new ColorStateList(
-                new int[][] {new int[] {android.R.attr.state_checked}, new int[] {}},
-                new int[] {0xFFFFFFFF, 0xFFB0B7C3}));
-        toggle.setTrackTintList(new ColorStateList(
-                new int[][] {new int[] {android.R.attr.state_checked}, new int[] {}},
-                new int[] {accent, 0xFF3A424E}));
+        applyToggleSwitchTheme(toggle);
         row.addView(toggle, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -5917,13 +6020,8 @@ public class GameHostActivity extends MainActivity {
         if (fullbrightSwitch != null) {
             fullbrightSwitch.setChecked(fullbrightEnabled);
         }
-        if (fullbrightEnabled) {
-            fullbrightButton.setBackground(pressableBackground(
-                    overlayAccent | 0xFF000000, dp(10), 0, 0));
-        } else {
-            fullbrightButton.setBackground(pressableBackground(
-                    0xFF242A32, dp(10), 0, 0));
-        }
+        fullbrightButton.setBackground(pressableBackground(
+                overlayToggleRowFill(fullbrightEnabled), dp(10), 0, 0));
     }
 
     private void toggleFullbright() {
@@ -5937,13 +6035,8 @@ public class GameHostActivity extends MainActivity {
         if (noDisconnectSwitch != null) {
             noDisconnectSwitch.setChecked(noDisconnectEnabled);
         }
-        if (noDisconnectEnabled) {
-            noDisconnectButton.setBackground(pressableBackground(
-                    overlayAccent | 0xFF000000, dp(10), 0, 0));
-        } else {
-            noDisconnectButton.setBackground(pressableBackground(
-                    0xFF242A32, dp(10), 0, 0));
-        }
+        noDisconnectButton.setBackground(pressableBackground(
+                overlayToggleRowFill(noDisconnectEnabled), dp(10), 0, 0));
     }
 
     private void toggleNoDisconnect() {

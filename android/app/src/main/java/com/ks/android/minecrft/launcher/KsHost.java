@@ -608,6 +608,16 @@ public final class KsHost {
                     readThemeFloat(filesRoot, "menu_blur", 18f));
             intent.putExtra(GameHostActivity.EXTRA_MENU_OPACITY,
                     readThemeFloat(filesRoot, "menu_opacity", 78f));
+            intent.putExtra(GameHostActivity.EXTRA_MENU_SURFACE_STYLE,
+                    readThemeInt(filesRoot, "menu_surface_style", 1));
+            intent.putExtra(GameHostActivity.EXTRA_MENU_BUTTON_STYLE,
+                    readThemeInt(filesRoot, "menu_button_style", 1));
+            intent.putExtra(GameHostActivity.EXTRA_MENU_DROPDOWN_STYLE,
+                    readThemeInt(filesRoot, "menu_dropdown_style", 1));
+            intent.putExtra(GameHostActivity.EXTRA_MENU_TOGGLE_STYLE,
+                    readThemeInt(filesRoot, "menu_toggle_style", 1));
+            intent.putExtra(GameHostActivity.EXTRA_MENU_SLIDER_STYLE,
+                    readThemeInt(filesRoot, "menu_slider_style", 1));
             intent.putExtra(GameHostActivity.EXTRA_PLUGINS,
                     readEnabledPluginsJson(filesRoot));
             context.startActivity(intent);
@@ -636,6 +646,25 @@ public final class KsHost {
                     if (hex.length() == 6) {
                         return 0xFF000000 | Integer.parseInt(hex, 16);
                     }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return fallback;
+    }
+
+    private static int readThemeInt(File filesRoot, String key, int fallback) {
+        try {
+            File file = new File(new File(filesRoot, "ksmcl"), "theme.properties");
+            if (!file.isFile()) {
+                return fallback;
+            }
+            String raw = new String(readAllBytes(file), StandardCharsets.UTF_8);
+            String prefix = key + "=";
+            for (String line : raw.split("\r?\n")) {
+                String trimmed = line.trim();
+                if (trimmed.startsWith(prefix)) {
+                    return Integer.parseInt(trimmed.substring(prefix.length()).trim());
                 }
             }
         } catch (Throwable ignored) {
