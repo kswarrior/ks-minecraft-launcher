@@ -77,33 +77,32 @@ ClientGetLocalPlayerFn g_get_local_player = nullptr;
 uintptr_t g_get_local_player_signature = 0;
 void* g_trampoline = nullptr;
 ModuleInfo g_module;
-int g_mem_fd = -1;
-
-template <class T>
-T read_direct(const void* object, std::size_t offset) {
-    T value{};
-    std::memcpy(&value,
-            static_cast<const std::byte*>(object) + offset, sizeof(T));
-    return value;
-}
+std::atomic<int> g_mem_fd{-1};
 
 bool safe_read(uintptr_t address, void* out, std::size_t size) {
     if (address < 0x10000u || size == 0 || out == nullptr) {
         return false;
     }
-    if (g_mem_fd < 0) {
-        g_mem_fd = open("/proc/self/mem", O_RDONLY | O_CLOEXEC);
+    int fd = g_mem_fd.load(std::memory_order_acquire);
+    if (fd < 0) {
+        const int opened = open("/proc/self/mem", O_RDONLY | O_CLOEXEC);
+        if (opened >= 0) {
+            int expected = -1;
+            if (g_mem_fd.compare_exchange_strong(expected, opened,
+                    std::memory_order_acq_rel)) {
+                fd = opened;
+            } else {
+                close(opened);
+                fd = expected;
+            }
+        }
     }
-    if (g_mem_fd >= 0) {
+    if (fd >= 0) {
         ssize_t result;
         do {
-            result = pread64(g_mem_fd, out, size,
-                    static_cast<off_t>(address));
+            result = pread64(fd, out, size, static_cast<off_t>(address));
         } while (result < 0 && errno == EINTR);
-        if (result == static_cast<ssize_t>(size)) {
-            return true;
-        }
-        return false;
+        return result == static_cast<ssize_t>(size);
     }
     std::memcpy(out, reinterpret_cast<const void*>(address), size);
     return true;
@@ -117,7 +116,7 @@ bool safe_field(uintptr_t object, std::size_t offset, T& out) {
     return safe_read(object + offset, &out, sizeof(T));
 }
 
-bool read_module(struct dl_phdr_info* info, size_t, void* data) {
+int read_module(struct dl_phdr_info* info, size_t, void* data) {
     if (info == nullptr || info->dlpi_name == nullptr
             || std::strstr(info->dlpi_name, "libminecraftpe.so") == nullptr) {
         return 0;

@@ -5292,7 +5292,7 @@ public class GameHostActivity extends MainActivity {
         int rootHeight = modeMenuOverlay.getHeight() > 0
                 ? modeMenuOverlay.getHeight()
                 : getResources().getDisplayMetrics().heightPixels;
-        int estimatedHeight = dp(56) + Math.min(4, Math.max(1, hudItems.size()))
+        int estimatedHeight = dp(56) + Math.min(5, Math.max(1, hudItems.size()))
                 * dp(42) + dp(20);
         int left = dp(12);
         int top = dp(66);
