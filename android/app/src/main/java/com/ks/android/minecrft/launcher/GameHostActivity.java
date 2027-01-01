@@ -4293,13 +4293,44 @@ public class GameHostActivity extends MainActivity {
             return;
         }
         try {
-            event.setActionButton(button);
+            applyMotionEventActionButton(event, button);
             processMotionEvent(event);
         } catch (Throwable error) {
             Log.w(TAG, "Failed to dispatch control mouse button", error);
         } finally {
             event.recycle();
         }
+    }
+
+    private static volatile Method motionEventSetActionButton;
+    private static volatile boolean motionEventSetActionButtonResolved;
+
+    private static boolean applyMotionEventActionButton(MotionEvent event,
+            int button) {
+        if (!motionEventSetActionButtonResolved) {
+            synchronized (GameHostActivity.class) {
+                if (!motionEventSetActionButtonResolved) {
+                    try {
+                        Method method = MotionEvent.class.getMethod(
+                                "setActionButton", int.class);
+                        method.setAccessible(true);
+                        motionEventSetActionButton = method;
+                    } catch (Throwable ignored) {
+                    }
+                    motionEventSetActionButtonResolved = true;
+                }
+            }
+        }
+        Method method = motionEventSetActionButton;
+        if (method != null) {
+            try {
+                method.invoke(event, button);
+                return true;
+            } catch (Throwable error) {
+                Log.w(TAG, "Unable to set mouse action button", error);
+            }
+        }
+        return false;
     }
 
     private void sendControlMouseScroll(float vertical) {
