@@ -202,8 +202,6 @@ public class GameHostActivity extends MainActivity {
     private final ArrayList<Integer> configKeyChipCodes = new ArrayList<>();
     private final ArrayList<TextView> configBorderChips = new ArrayList<>();
     private final ArrayList<TextView> configModeChips = new ArrayList<>();
-    private FrameLayout configPreviewStage;
-    private TextView configPreviewView;
     private ConfigSliderRow configXSlider;
     private ConfigSliderRow configYSlider;
     private boolean updatingConfigControls;
@@ -3629,10 +3627,6 @@ public class GameHostActivity extends MainActivity {
             updateControlView((TextView) actual, item);
             positionControlView(actual, item);
         }
-        if (configControlItem == item && configPreviewView != null) {
-            updateControlView(configPreviewView, item);
-            positionConfigPreview();
-        }
     }
 
     private void positionAllControlViews() {
@@ -4137,8 +4131,7 @@ public class GameHostActivity extends MainActivity {
         }
         controlConfigPage = null;
         configControlItem = null;
-        configPreviewStage = null;
-        configPreviewView = null;
+        hideSoftKeyboard();
         configXSlider = null;
         configYSlider = null;
         configBgColorButton = null;
@@ -4472,43 +4465,25 @@ public class GameHostActivity extends MainActivity {
                 "X", 0, 100, Math.round(clamp01(item.x) * 100f), "%",
                 value -> {
                     item.x = value / 100f;
-                    applyControlPositionChange(item);
+                    updateControlPosition(item);
                 });
         content.addView(configXSlider.view, configSliderParams());
         configYSlider = buildConfigSliderRow(
                 "Y", 0, 100, Math.round(clamp01(item.y) * 100f), "%",
                 value -> {
                     item.y = value / 100f;
-                    applyControlPositionChange(item);
+                    updateControlPosition(item);
                 });
         content.addView(configYSlider.view, configSliderParams());
-
-        content.addView(configSectionLabel("Preview - drag to move"),
-                configSectionLabelParams(dp(16)));
-        FrameLayout stage = new FrameLayout(this);
-        stage.setBackground(roundedBackground(0xFF12151A, dp(12), 0x40FFFFFF, dp(1)));
-        stage.setClipChildren(false);
-        configPreviewStage = stage;
-        LinearLayout.LayoutParams stageParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(180));
-        stageParams.topMargin = dp(8);
-        content.addView(stage, stageParams);
-
-        TextView preview = new TextView(this);
-        preview.setGravity(Gravity.CENTER);
-        preview.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        preview.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        preview.setClickable(true);
-        preview.setFocusable(true);
-        preview.setLayoutParams(new FrameLayout.LayoutParams(
-                controlWidthPx(item), controlHeightPx(item)));
-        configPreviewView = preview;
-        stage.addView(preview);
-        updateControlView(preview, item);
-        stage.addOnLayoutChangeListener(
-                (v, l, t, r, b, ol, ot, or, ob) -> positionConfigPreview());
-        preview.post(() -> positionConfigPreview());
-        preview.setOnTouchListener(createConfigPreviewTouchListener(item));
+        TextView positionHint = new TextView(this);
+        positionHint.setText("You can also drag the control directly while in the editor");
+        positionHint.setTextColor(0xFF8B93A1);
+        positionHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        LinearLayout.LayoutParams positionHintParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        positionHintParams.topMargin = dp(6);
+        content.addView(positionHint, positionHintParams);
 
         updateConfigKeyChips();
         updateConfigModeChips();
@@ -4742,38 +4717,17 @@ public class GameHostActivity extends MainActivity {
         return row;
     }
 
-    private void positionConfigPreview() {
-        if (configPreviewStage == null || configPreviewView == null
-                || configControlItem == null) {
-            return;
-        }
-        int stageWidth = configPreviewStage.getWidth();
-        int stageHeight = configPreviewStage.getHeight();
-        if (stageWidth <= 0) {
-            stageWidth = getResources().getDisplayMetrics().widthPixels - dp(32);
-        }
-        if (stageHeight <= 0) {
-            stageHeight = dp(180);
-        }
-        float maxX = Math.max(0f, stageWidth - controlWidthPx(configControlItem));
-        float maxY = Math.max(0f, stageHeight - controlHeightPx(configControlItem));
-        configPreviewView.setX(clamp01(configControlItem.x) * maxX);
-        configPreviewView.setY(clamp01(configControlItem.y) * maxY);
-    }
-
-    private void applyControlPositionChange(ControlItem item) {
+    private void updateControlPosition(ControlItem item) {
         View actual = findControlView(item);
         if (actual != null) {
             positionControlView(actual, item);
         }
-        positionConfigPreview();
     }
 
     private void syncConfigPositionFromItem(ControlItem item) {
         if (configControlItem != item) {
             return;
         }
-        applyControlPositionChange(item);
         if (configXSlider != null) {
             updatingConfigControls = true;
             configXSlider.setValueSilently(
@@ -4788,63 +4742,19 @@ public class GameHostActivity extends MainActivity {
         }
     }
 
-    private View.OnTouchListener createConfigPreviewTouchListener(ControlItem item) {
-        final int touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
-        return new View.OnTouchListener() {
-            private float downRawX;
-            private float downRawY;
-            private float startX;
-            private float startY;
-            private boolean moved;
-
-            @Override
-            public boolean onTouch(View v, MotionEvent event) {
-                switch (event.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN:
-                        downRawX = event.getRawX();
-                        downRawY = event.getRawY();
-                        startX = v.getX();
-                        startY = v.getY();
-                        moved = false;
-                        v.setPressed(true);
-                        v.setAlpha(0.8f);
-                        return true;
-                    case MotionEvent.ACTION_MOVE: {
-                        float dx = event.getRawX() - downRawX;
-                        float dy = event.getRawY() - downRawY;
-                        if (!moved && Math.hypot(dx, dy) > touchSlop) {
-                            moved = true;
-                        }
-                        if (moved && configPreviewStage != null) {
-                            float maxX = Math.max(0f,
-                                    configPreviewStage.getWidth()
-                                            - controlWidthPx(item));
-                            float maxY = Math.max(0f,
-                                    configPreviewStage.getHeight()
-                                            - controlHeightPx(item));
-                            float nx = Math.max(0f, Math.min(maxX, startX + dx));
-                            float ny = Math.max(0f, Math.min(maxY, startY + dy));
-                            v.setX(nx);
-                            v.setY(ny);
-                            item.x = maxX > 0f ? nx / maxX : 0f;
-                            item.y = maxY > 0f ? ny / maxY : 0f;
-                            syncConfigPositionFromItem(item);
-                        }
-                        return true;
-                    }
-                    case MotionEvent.ACTION_UP:
-                    case MotionEvent.ACTION_CANCEL:
-                        v.setPressed(false);
-                        v.setAlpha(1f);
-                        if (moved) {
-                            syncConfigPositionFromItem(item);
-                        }
-                        return true;
-                    default:
-                        return false;
+    private void hideSoftKeyboard() {
+        try {
+            View focused = getCurrentFocus();
+            if (focused != null) {
+                android.view.inputmethod.InputMethodManager imm =
+                        (android.view.inputmethod.InputMethodManager)
+                                getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null) {
+                    imm.hideSoftInputFromWindow(focused.getWindowToken(), 0);
                 }
             }
-        };
+        } catch (Throwable ignored) {
+        }
     }
 
     private void showControlColorDialog(String title, int currentColor,
@@ -5365,14 +5275,39 @@ public class GameHostActivity extends MainActivity {
         editorBarParams.setMargins(dp(8), dp(10), dp(8), 0);
         root.addView(controlEditorTopBar, editorBarParams);
 
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Insets ime = insets.getInsets(WindowInsets.Type.ime());
+                if (v.getPaddingLeft() != ime.left
+                        || v.getPaddingTop() != ime.top
+                        || v.getPaddingRight() != ime.right
+                        || v.getPaddingBottom() != ime.bottom) {
+                    v.setPadding(ime.left, ime.top, ime.right, ime.bottom);
+                }
+            }
+            return insets;
+        });
         modeMenuOverlay = root;
         modeMenuScrim = scrim;
         modeMenuLeft = leftSidebar;
         modeMenuRight = rightSidebar;
         modeMenuButton = button;
-        addContentView(root, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
+        // Attach directly to the window decor so the overlay always spans the
+        // whole visible screen. Adding to the AppCompat content view can clip
+        // controls once they are dragged below the content area.
+        View decorView = getWindow() != null ? getWindow().getDecorView() : null;
+        if (decorView instanceof ViewGroup) {
+            ViewGroup decorGroup = (ViewGroup) decorView;
+            decorGroup.addView(root, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+            root.bringToFront();
+        } else {
+            addContentView(root, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        root.requestApplyInsets();
         renderControlOverlay();
         preloadPluginScripts();
     }
