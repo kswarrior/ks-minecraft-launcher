@@ -245,13 +245,21 @@ public class GameHostActivity extends MainActivity {
     private final Handler controlClickHandler = new Handler(Looper.getMainLooper());
     private int controlPulseGeneration;
     private int syntheticTouchPointerId = -1;
+    private float syntheticTouchDownX;
+    private float syntheticTouchDownY;
     private float syntheticTouchLastX;
     private float syntheticTouchLastY;
+    private float syntheticTouchAccumX;
+    private float syntheticTouchAccumY;
+    private boolean syntheticTouchMoved;
+    private boolean syntheticTouchGameplay;
     private boolean syntheticTouchPrimaryDown;
+    private boolean nativeCursorLocked;
     private float syntheticMouseX = Float.NaN;
     private float syntheticMouseY = Float.NaN;
     private int syntheticMouseButtonsDown;
     private long syntheticMouseGestureDownTime;
+    private boolean syntheticMouseGestureRelative;
     private final Map<Integer, Integer> syntheticMouseButtonCounts = new HashMap<>();
     private final Handler pluginHandler = new Handler(Looper.getMainLooper());
     private final Object statusLock = new Object();
@@ -5038,11 +5046,29 @@ public class GameHostActivity extends MainActivity {
         return false;
     }
 
+    private boolean isGameplayPointerLocked() {
+        if (nativeCursorLocked) {
+            return true;
+        }
+        try {
+            View decor = getWindow() != null ? getWindow().getDecorView() : null;
+            return decor != null && decor.hasPointerCapture();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     private void sendControlMouseScroll(float vertical) {
+        if (isGameplayPointerLocked()) {
+            dispatchSyntheticMouseEvent(MotionEvent.ACTION_SCROLL,
+                    0f, 0f, syntheticMouseButtonsDown, 0, vertical, 0f, 0f, 0L,
+                    InputDevice.SOURCE_MOUSE_RELATIVE);
+            return;
+        }
         ensureSyntheticMousePosition();
         dispatchSyntheticMouseEvent(MotionEvent.ACTION_SCROLL,
                 syntheticMouseX, syntheticMouseY, syntheticMouseButtonsDown,
-                0, vertical, 0f, 0f, 0L);
+                0, vertical, 0f, 0f, 0L, InputDevice.SOURCE_MOUSE);
     }
 
     private void ensureSyntheticMousePosition() {
@@ -5062,7 +5088,7 @@ public class GameHostActivity extends MainActivity {
 
     private MotionEvent obtainMouseEventAt(long downTime, int motionAction,
             float x, float y, int buttonState, float verticalScroll,
-            float relativeX, float relativeY) {
+            float relativeX, float relativeY, int source) {
         long now = SystemClock.uptimeMillis();
         if (downTime <= 0L) {
             downTime = now;
@@ -5080,30 +5106,34 @@ public class GameHostActivity extends MainActivity {
                 || motionAction == MotionEvent.ACTION_DOWN
                 || motionAction == MotionEvent.ACTION_BUTTON_PRESS ? 1f : 0f;
         coords[0].size = 1f;
+        boolean relativeSource = source == InputDevice.SOURCE_MOUSE_RELATIVE;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            if (relativeX != 0f) {
-                coords[0].setAxisValue(MotionEvent.AXIS_RELATIVE_X, relativeX);
+            float axisRelativeX = relativeSource ? x : relativeX;
+            float axisRelativeY = relativeSource ? y : relativeY;
+            if (axisRelativeX != 0f) {
+                coords[0].setAxisValue(
+                        MotionEvent.AXIS_RELATIVE_X, axisRelativeX);
             }
-            if (relativeY != 0f) {
-                coords[0].setAxisValue(MotionEvent.AXIS_RELATIVE_Y, relativeY);
+            if (axisRelativeY != 0f) {
+                coords[0].setAxisValue(
+                        MotionEvent.AXIS_RELATIVE_Y, axisRelativeY);
             }
         }
         if (verticalScroll != 0f) {
             coords[0].setAxisValue(MotionEvent.AXIS_VSCROLL, verticalScroll);
         }
         return MotionEvent.obtain(downTime, now, motionAction, 1, properties,
-                coords, 0, buttonState, 1f, 1f, 0, 0,
-                InputDevice.SOURCE_MOUSE, 0);
+                coords, 0, buttonState, 1f, 1f, 0, 0, source, 0);
     }
 
     private void dispatchSyntheticMouseEvent(int motionAction, float x, float y,
             int buttonState, int actionButton, float verticalScroll,
-            float relativeX, float relativeY, long downTime) {
+            float relativeX, float relativeY, long downTime, int source) {
         if (!runtimeStarted || failed) {
             return;
         }
         MotionEvent event = obtainMouseEventAt(downTime, motionAction, x, y,
-                buttonState, verticalScroll, relativeX, relativeY);
+                buttonState, verticalScroll, relativeX, relativeY, source);
         if (actionButton != 0 && (motionAction == MotionEvent.ACTION_BUTTON_PRESS
                 || motionAction == MotionEvent.ACTION_BUTTON_RELEASE)) {
             applyMotionEventActionButton(event, actionButton);
@@ -5122,15 +5152,22 @@ public class GameHostActivity extends MainActivity {
         syntheticMouseX = x;
         syntheticMouseY = y;
         dispatchSyntheticMouseEvent(MotionEvent.ACTION_HOVER_MOVE, x, y, 0, 0,
-                0f, relativeX, relativeY, 0L);
+                0f, relativeX, relativeY, 0L, InputDevice.SOURCE_MOUSE);
     }
 
     private void sendSyntheticMouseButtonDown(int button, float x, float y) {
+        sendSyntheticMouseButtonDown(button, x, y, isGameplayPointerLocked());
+    }
+
+    private void sendSyntheticMouseButtonDown(int button, float x, float y,
+            boolean relative) {
         if (!runtimeStarted || failed) {
             return;
         }
-        syntheticMouseX = x;
-        syntheticMouseY = y;
+        if (!relative) {
+            syntheticMouseX = x;
+            syntheticMouseY = y;
+        }
         int count = syntheticMouseButtonCounts.getOrDefault(button, 0);
         syntheticMouseButtonCounts.put(button, count + 1);
         if (count > 0) {
@@ -5140,20 +5177,31 @@ public class GameHostActivity extends MainActivity {
         int nextButtons = previousButtons | button;
         if (previousButtons == 0) {
             syntheticMouseGestureDownTime = SystemClock.uptimeMillis();
-            dispatchSyntheticMouseHover(x, y, 0f, 0f);
+            syntheticMouseGestureRelative = relative;
+        }
+        boolean gestureRelative = syntheticMouseGestureRelative;
+        int source = gestureRelative
+                ? InputDevice.SOURCE_MOUSE_RELATIVE
+                : InputDevice.SOURCE_MOUSE;
+        float eventX = gestureRelative ? 0f : x;
+        float eventY = gestureRelative ? 0f : y;
+        if (previousButtons == 0) {
+            if (!gestureRelative) {
+                dispatchSyntheticMouseHover(x, y, 0f, 0f);
+            }
             syntheticMouseButtonsDown = nextButtons;
             dispatchSyntheticMouseEvent(MotionEvent.ACTION_DOWN,
-                    x, y, nextButtons, 0, 0f, 0f, 0f,
-                    syntheticMouseGestureDownTime);
+                    eventX, eventY, nextButtons, 0, 0f, 0f, 0f,
+                    syntheticMouseGestureDownTime, source);
         } else {
             syntheticMouseButtonsDown = nextButtons;
             dispatchSyntheticMouseEvent(MotionEvent.ACTION_MOVE,
-                    x, y, nextButtons, 0, 0f, 0f, 0f,
-                    syntheticMouseGestureDownTime);
+                    eventX, eventY, nextButtons, 0, 0f, 0f, 0f,
+                    syntheticMouseGestureDownTime, source);
         }
         dispatchSyntheticMouseEvent(MotionEvent.ACTION_BUTTON_PRESS,
-                x, y, nextButtons, button, 0f, 0f, 0f,
-                syntheticMouseGestureDownTime);
+                eventX, eventY, nextButtons, button, 0f, 0f, 0f,
+                syntheticMouseGestureDownTime, source);
     }
 
     private void sendSyntheticMouseButtonMove(float x, float y,
@@ -5161,16 +5209,33 @@ public class GameHostActivity extends MainActivity {
         if (!runtimeStarted || failed) {
             return;
         }
+        if (syntheticMouseButtonsDown != 0 && syntheticMouseGestureRelative) {
+            sendSyntheticRelativeMouseMove(dx, dy);
+            return;
+        }
         syntheticMouseX = x;
         syntheticMouseY = y;
         if (syntheticMouseButtonsDown == 0) {
             dispatchSyntheticMouseEvent(MotionEvent.ACTION_HOVER_MOVE,
-                    x, y, 0, 0, 0f, dx, dy, 0L);
+                    x, y, 0, 0, 0f, dx, dy, 0L, InputDevice.SOURCE_MOUSE);
             return;
         }
         dispatchSyntheticMouseEvent(MotionEvent.ACTION_MOVE,
                 x, y, syntheticMouseButtonsDown, 0, 0f, dx, dy,
-                syntheticMouseGestureDownTime);
+                syntheticMouseGestureDownTime, InputDevice.SOURCE_MOUSE);
+    }
+
+    private void sendSyntheticRelativeMouseMove(float dx, float dy) {
+        if (!runtimeStarted || failed || (dx == 0f && dy == 0f)) {
+            return;
+        }
+        int buttons = syntheticMouseButtonsDown;
+        long downTime = buttons != 0 && syntheticMouseGestureDownTime > 0L
+                ? syntheticMouseGestureDownTime
+                : 0L;
+        dispatchSyntheticMouseEvent(MotionEvent.ACTION_MOVE,
+                dx, dy, buttons, 0, 0f, dx, dy, downTime,
+                InputDevice.SOURCE_MOUSE_RELATIVE);
     }
 
     private void sendSyntheticMouseButtonUp(int button, float x, float y) {
@@ -5187,22 +5252,33 @@ public class GameHostActivity extends MainActivity {
         if ((previousButtons & button) == 0) {
             return;
         }
-        syntheticMouseX = x;
-        syntheticMouseY = y;
+        boolean relative = syntheticMouseGestureRelative;
+        if (!relative) {
+            syntheticMouseX = x;
+            syntheticMouseY = y;
+        }
+        int source = relative
+                ? InputDevice.SOURCE_MOUSE_RELATIVE
+                : InputDevice.SOURCE_MOUSE;
+        float eventX = relative ? 0f : x;
+        float eventY = relative ? 0f : y;
         int remaining = previousButtons & ~button;
         long downTime = syntheticMouseGestureDownTime > 0L
                 ? syntheticMouseGestureDownTime
                 : SystemClock.uptimeMillis();
         dispatchSyntheticMouseEvent(MotionEvent.ACTION_BUTTON_RELEASE,
-                x, y, remaining, button, 0f, 0f, 0f, downTime);
+                eventX, eventY, remaining, button, 0f, 0f, 0f,
+                downTime, source);
         syntheticMouseButtonsDown = remaining;
         if (remaining == 0) {
             dispatchSyntheticMouseEvent(MotionEvent.ACTION_UP,
-                    x, y, 0, 0, 0f, 0f, 0f, downTime);
+                    eventX, eventY, 0, 0, 0f, 0f, 0f, downTime, source);
             syntheticMouseGestureDownTime = 0L;
+            syntheticMouseGestureRelative = false;
         } else {
             dispatchSyntheticMouseEvent(MotionEvent.ACTION_MOVE,
-                    x, y, remaining, 0, 0f, 0f, 0f, downTime);
+                    eventX, eventY, remaining, 0, 0f, 0f, 0f,
+                    downTime, source);
         }
     }
 
@@ -7348,6 +7424,18 @@ public class GameHostActivity extends MainActivity {
                 modeMenuOverlay.postDelayed(this::forceKeyboardMouseInputMode, 300);
             }
         }
+    }
+
+    @Override
+    public void lockCursor() {
+        nativeCursorLocked = true;
+        super.lockCursor();
+    }
+
+    @Override
+    public void unlockCursor() {
+        nativeCursorLocked = false;
+        super.unlockCursor();
     }
 
     @Override
