@@ -13,6 +13,7 @@ import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.BitmapShader;
+import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
@@ -4258,18 +4259,40 @@ public class GameHostActivity extends MainActivity {
         updateHudStats();
     }
 
+    private static int scaleColorAlpha(int color, float opacity) {
+        float factor = Math.max(0f, Math.min(100f, opacity)) / 100f;
+        int alpha = Math.round(Color.alpha(color) * factor);
+        alpha = Math.max(0, Math.min(255, alpha));
+        return (color & 0x00FFFFFF) | (alpha << 24);
+    }
+
+    private void applyControlBlurLayer(View view, float blur) {
+        if (view == null) {
+            return;
+        }
+        int desired = blur > 0.01f
+                ? View.LAYER_TYPE_SOFTWARE : View.LAYER_TYPE_NONE;
+        if (view.getLayerType() != desired) {
+            view.setLayerType(desired, null);
+        }
+    }
+
     private void updateHudViewAppearance(HudItem item, TextView view) {
         if (item == null || view == null) {
             return;
         }
-        view.setTextColor(item.textColor);
+        float opacity = clampRange(item.opacity, 0f, 100f);
+        float blur = clampRange(item.blur, 0f, 40f);
+        view.setTextColor(scaleColorAlpha(item.textColor, opacity));
         view.setBackground(new ControlShapeDrawable(
-                item.backgroundColor,
-                item.borderColor,
+                scaleColorAlpha(item.backgroundColor, opacity),
+                scaleColorAlpha(item.borderColor, opacity),
                 dp(Math.round(clampRange(item.cornerRadius, 0f, 60f))),
                 dp(2),
                 item.borderSides,
-                false));
+                false,
+                dp(Math.round(blur))));
+        applyControlBlurLayer(view, blur);
         view.setAlpha(1f);
     }
 
@@ -4804,6 +4827,24 @@ public class GameHostActivity extends MainActivity {
                     refreshHudItemView(item);
                 });
         content.addView(radiusRow.view, configSliderParams());
+
+        content.addView(configSectionLabel("Effects"),
+                configSectionLabelParams(dp(16)));
+        ConfigSliderRow blurRow = buildConfigSliderRow(
+                "Blur", 0, 40, Math.round(clampRange(item.blur, 0f, 40f)), " px",
+                value -> {
+                    item.blur = value;
+                    refreshHudItemView(item);
+                });
+        ConfigSliderRow opacityRow = buildConfigSliderRow(
+                "Opacity", 0, 100,
+                Math.round(clampRange(item.opacity, 0f, 100f)), "%",
+                value -> {
+                    item.opacity = value;
+                    refreshHudItemView(item);
+                });
+        content.addView(configSliderPair(blurRow, opacityRow),
+                configSliderParams());
 
         content.addView(configSectionLabel("Border sides"),
                 configSectionLabelParams(dp(16)));
@@ -5896,16 +5937,21 @@ public class GameHostActivity extends MainActivity {
 
     private void updateControlView(TextView view, ControlItem item) {
         boolean joystick = "joystick".equals(item.type);
-        view.setText(buildControlLabelSpannable(item, item.textColor),
+        float opacity = clampRange(item.opacity, 0f, 100f);
+        float blur = clampRange(item.blur, 0f, 40f);
+        int textColor = scaleColorAlpha(item.textColor, opacity);
+        view.setText(buildControlLabelSpannable(item, textColor),
                 TextView.BufferType.SPANNABLE);
-        view.setTextColor(item.textColor);
+        view.setTextColor(textColor);
         view.setBackground(new ControlShapeDrawable(
-                item.backgroundColor,
-                item.borderColor,
+                scaleColorAlpha(item.backgroundColor, opacity),
+                scaleColorAlpha(item.borderColor, opacity),
                 dp(Math.round(clampRange(item.cornerRadius, 0f, 60f))),
                 dp(2),
                 item.borderSides,
-                joystick));
+                joystick,
+                dp(Math.round(blur))));
+        applyControlBlurLayer(view, blur);
         view.setAlpha(1f);
         applyControlVisibility(view, item);
         ViewGroup.LayoutParams lp = view.getLayoutParams();
@@ -5949,16 +5995,21 @@ public class GameHostActivity extends MainActivity {
         if (configNamePreview == null || item == null) {
             return;
         }
-        configNamePreview.setText(buildControlLabelSpannable(item, item.textColor),
+        float opacity = clampRange(item.opacity, 0f, 100f);
+        float blur = clampRange(item.blur, 0f, 40f);
+        int textColor = scaleColorAlpha(item.textColor, opacity);
+        configNamePreview.setText(buildControlLabelSpannable(item, textColor),
                 TextView.BufferType.SPANNABLE);
-        configNamePreview.setTextColor(item.textColor);
+        configNamePreview.setTextColor(textColor);
         configNamePreview.setBackground(new ControlShapeDrawable(
-                item.backgroundColor,
-                item.borderColor,
+                scaleColorAlpha(item.backgroundColor, opacity),
+                scaleColorAlpha(item.borderColor, opacity),
                 dp(Math.round(clampRange(item.cornerRadius, 0f, 60f))),
                 dp(2),
                 item.borderSides,
-                "joystick".equals(item.type)));
+                "joystick".equals(item.type),
+                dp(Math.round(blur))));
+        applyControlBlurLayer(configNamePreview, blur);
     }
 
     private CharSequence buildControlLabelSpannable(ControlItem item, int tintColor) {
@@ -6106,13 +6157,16 @@ public class GameHostActivity extends MainActivity {
         private final float borderWidthPx;
         private final int borderSides;
         private final boolean oval;
+        private final float blurPx;
 
         ControlShapeDrawable(int fillColor, int borderColor, float radiusPx,
-                float borderWidthPx, int borderSides, boolean oval) {
+                float borderWidthPx, int borderSides, boolean oval,
+                float blurPx) {
             this.radiusPx = radiusPx;
             this.borderWidthPx = borderWidthPx;
             this.borderSides = borderSides & CONTROL_BORDER_ALL;
             this.oval = oval;
+            this.blurPx = blurPx;
             fillPaint.setStyle(Paint.Style.FILL);
             fillPaint.setColor(fillColor);
             borderPaint.setStyle(Paint.Style.STROKE);
@@ -6120,6 +6174,12 @@ public class GameHostActivity extends MainActivity {
             borderPaint.setStrokeWidth(borderWidthPx);
             borderPaint.setStrokeJoin(Paint.Join.ROUND);
             borderPaint.setStrokeCap(Paint.Cap.ROUND);
+            if (blurPx > 0f) {
+                BlurMaskFilter filter = new BlurMaskFilter(blurPx,
+                        BlurMaskFilter.Blur.NORMAL);
+                fillPaint.setMaskFilter(filter);
+                borderPaint.setMaskFilter(filter);
+            }
         }
 
         @Override
@@ -8599,6 +8659,23 @@ public class GameHostActivity extends MainActivity {
                     refreshControlItemViews(item);
                 });
         content.addView(radiusRow.view, configSliderParams());
+
+        content.addView(configSectionLabel("Effects"), configSectionLabelParams(dp(16)));
+        ConfigSliderRow blurRow = buildConfigSliderRow(
+                "Blur", 0, 40, Math.round(clampRange(item.blur, 0f, 40f)), " px",
+                value -> {
+                    item.blur = value;
+                    refreshControlItemViews(item);
+                });
+        ConfigSliderRow opacityRow = buildConfigSliderRow(
+                "Opacity", 0, 100,
+                Math.round(clampRange(item.opacity, 0f, 100f)), "%",
+                value -> {
+                    item.opacity = value;
+                    refreshControlItemViews(item);
+                });
+        content.addView(configSliderPair(blurRow, opacityRow),
+                configSliderParams());
 
         content.addView(configSectionLabel("Border sides"), configSectionLabelParams(dp(16)));
         HorizontalScrollView borderScroll = new HorizontalScrollView(this);
