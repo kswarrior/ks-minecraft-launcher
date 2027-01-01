@@ -275,6 +275,7 @@ public class GameHostActivity extends MainActivity {
         }
     };
     private View controlConfigPage;
+    private View hudConfigPage;
     private FrameLayout configKeyPage;
     private ControlItem configControlItem;
     private TextView configKeyButton;
@@ -419,6 +420,11 @@ public class GameHostActivity extends MainActivity {
         float x = 0.02f;
         float y = 0.04f;
         boolean enabled;
+        int backgroundColor = 0xB3000000;
+        int textColor = 0xFFFFFFFF;
+        int borderColor = 0x66FFFFFF;
+        float cornerRadius = 6f;
+        int borderSides = 15;
         TextView view;
     }
 
@@ -3903,6 +3909,15 @@ public class GameHostActivity extends MainActivity {
             item.enabled = prefs.getBoolean("enabled_" + item.id, false);
             item.x = clamp01(prefs.getFloat("x_" + item.id, item.x));
             item.y = clamp01(prefs.getFloat("y_" + item.id, item.y));
+            item.backgroundColor = prefs.getInt("bg_" + item.id,
+                    item.backgroundColor);
+            item.textColor = prefs.getInt("text_" + item.id, item.textColor);
+            item.borderColor = prefs.getInt("border_" + item.id,
+                    item.borderColor);
+            item.cornerRadius = clampRange(prefs.getFloat("radius_" + item.id,
+                    item.cornerRadius), 0f, 60f);
+            item.borderSides = prefs.getInt("sides_" + item.id,
+                    item.borderSides) & CONTROL_BORDER_ALL;
         }
     }
 
@@ -3913,6 +3928,13 @@ public class GameHostActivity extends MainActivity {
             editor.putBoolean("enabled_" + item.id, item.enabled);
             editor.putFloat("x_" + item.id, clamp01(item.x));
             editor.putFloat("y_" + item.id, clamp01(item.y));
+            editor.putInt("bg_" + item.id, item.backgroundColor);
+            editor.putInt("text_" + item.id, item.textColor);
+            editor.putInt("border_" + item.id, item.borderColor);
+            editor.putFloat("radius_" + item.id,
+                    clampRange(item.cornerRadius, 0f, 60f));
+            editor.putInt("sides_" + item.id,
+                    item.borderSides & CONTROL_BORDER_ALL);
         }
         editor.apply();
         if (announce) {
@@ -4000,13 +4022,24 @@ public class GameHostActivity extends MainActivity {
         if (item == null || view == null) {
             return;
         }
-        int accent = overlayAccent | 0xFF000000;
-        int fill = hudEditorActive && item.enabled
-                ? ((overlayAccent & 0x00FFFFFF) | 0xCC000000)
-                : 0xB3000000;
-        int border = hudEditorActive ? accent : 0x66FFFFFF;
-        view.setBackground(roundedBackground(fill, dp(6), border, dp(1)));
-        view.setAlpha(hudEditorActive && !item.enabled ? 0.55f : 1f);
+        view.setTextColor(item.textColor);
+        view.setBackground(new ControlShapeDrawable(
+                item.backgroundColor,
+                item.borderColor,
+                dp(Math.round(clampRange(item.cornerRadius, 0f, 60f))),
+                dp(2),
+                item.borderSides,
+                false));
+        view.setAlpha(1f);
+    }
+
+    private void refreshHudItemView(HudItem item) {
+        if (item == null || item.view == null) {
+            return;
+        }
+        updateHudViewAppearance(item, item.view);
+        updateHudItemText(item);
+        positionHudView(item.view, item);
     }
 
     private void positionHudView(View view, HudItem item) {
@@ -4096,6 +4129,8 @@ public class GameHostActivity extends MainActivity {
                         updateHudViewAppearance(item, (TextView) v);
                         if (moved) {
                             saveHudConfig(false);
+                        } else if (hudEditorActive) {
+                            openHudItemConfigPage(item);
                         }
                         return true;
                     case MotionEvent.ACTION_CANCEL:
@@ -4115,6 +4150,7 @@ public class GameHostActivity extends MainActivity {
         }
         initHudItems();
         closeHudImportMenu();
+        closeHudConfigPage();
         setControlDropdownOpen(false);
         closeActiveModeDialog();
         releaseSyntheticTouchMouse();
@@ -4143,6 +4179,7 @@ public class GameHostActivity extends MainActivity {
             return;
         }
         closeHudImportMenu();
+        closeHudConfigPage();
         saveHudConfig(announce);
         hudEditorActive = false;
         if (hudEditorTopBar != null) {
@@ -4378,6 +4415,212 @@ public class GameHostActivity extends MainActivity {
         modal.bringToFront();
         modal.setAlpha(0f);
         modal.animate().alpha(1f).setDuration(160).start();
+    }
+
+    private void closeHudConfigPage() {
+        if (hudConfigPage != null) {
+            ViewGroup parent = (ViewGroup) hudConfigPage.getParent();
+            if (parent != null) {
+                parent.removeView(hudConfigPage);
+            }
+        }
+        hudConfigPage = null;
+        hideSoftKeyboard();
+    }
+
+    private void openHudItemConfigPage(HudItem item) {
+        if (!hudEditorActive || item == null || modeMenuOverlay == null) {
+            return;
+        }
+        closeHudImportMenu();
+        closeHudConfigPage();
+
+        FrameLayout page = new FrameLayout(this);
+        SidebarBackdropDrawable pageBackground = modeSurfaceDrawable(0, 0, 0);
+        page.setBackground(pageBackground);
+        bindModeBackdrop(page, pageBackground, true);
+        page.setClickable(true);
+        page.setFocusable(true);
+
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setPadding(dp(16), dp(70), dp(16), dp(12));
+        page.addView(column, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = new TextView(this);
+        String itemLabel = item.label == null || item.label.trim().isEmpty()
+                ? "HUD" : item.label;
+        title.setText(itemLabel + " Config");
+        title.setTextColor(0xFFF2F4F7);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        title.setSingleLine(true);
+        header.addView(title, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView doneButton = menuActionButton("Done", v -> {
+            saveHudConfig(false);
+            closeHudConfigPage();
+        });
+        LinearLayout.LayoutParams doneParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+        doneParams.leftMargin = dp(8);
+        header.addView(doneButton, doneParams);
+        column.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(0, 0, 0, dp(18));
+        scroll.addView(content, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        column.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        content.addView(configSectionLabel("Colours"),
+                configSectionLabelParams(dp(16)));
+        final TextView[] colorButtons = new TextView[3];
+        LinearLayout colorRow = new LinearLayout(this);
+        colorRow.setOrientation(LinearLayout.HORIZONTAL);
+        colorRow.setGravity(Gravity.CENTER_VERTICAL);
+        colorButtons[0] = menuActionButton(
+                colorButtonLabel("Background", item.backgroundColor),
+                v -> showControlColorDialog("Background Colour",
+                        item.backgroundColor, color -> {
+                            item.backgroundColor = color;
+                            colorButtons[0].setText(
+                                    colorButtonLabel("Background", color));
+                            refreshHudItemView(item);
+                        }));
+        colorButtons[1] = menuActionButton(
+                colorButtonLabel("Text", item.textColor),
+                v -> showControlColorDialog("Text Colour", item.textColor,
+                        color -> {
+                            item.textColor = color;
+                            colorButtons[1].setText(
+                                    colorButtonLabel("Text", color));
+                            refreshHudItemView(item);
+                        }));
+        colorButtons[2] = menuActionButton(
+                colorButtonLabel("Border", item.borderColor),
+                v -> showControlColorDialog("Border Colour", item.borderColor,
+                        color -> {
+                            item.borderColor = color;
+                            colorButtons[2].setText(
+                                    colorButtonLabel("Border", color));
+                            refreshHudItemView(item);
+                        }));
+        for (int i = 0; i < colorButtons.length; i++) {
+            TextView colorButton = colorButtons[i];
+            colorButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            colorButton.setPadding(dp(4), 0, dp(4), 0);
+            LinearLayout.LayoutParams colorParams = new LinearLayout.LayoutParams(
+                    0, dp(42), 1f);
+            if (i > 0) {
+                colorParams.leftMargin = dp(6);
+            }
+            colorRow.addView(colorButton, colorParams);
+        }
+        content.addView(colorRow, configButtonParams(dp(8)));
+
+        ConfigSliderRow radiusRow = buildConfigSliderRow(
+                "Border radius", 0, 60, Math.round(item.cornerRadius), " dp",
+                value -> {
+                    item.cornerRadius = value;
+                    refreshHudItemView(item);
+                });
+        content.addView(radiusRow.view, configSliderParams());
+
+        content.addView(configSectionLabel("Border sides"),
+                configSectionLabelParams(dp(16)));
+        HorizontalScrollView borderScroll = new HorizontalScrollView(this);
+        borderScroll.setHorizontalScrollBarEnabled(false);
+        borderScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout borderRow = new LinearLayout(this);
+        borderRow.setOrientation(LinearLayout.HORIZONTAL);
+        borderRow.setGravity(Gravity.CENTER_VERTICAL);
+        String[] borderLabels = {"All", "Top", "Right", "Bottom", "Left"};
+        final int[] borderValues = {
+                CONTROL_BORDER_ALL, CONTROL_BORDER_TOP, CONTROL_BORDER_RIGHT,
+                CONTROL_BORDER_BOTTOM, CONTROL_BORDER_LEFT
+        };
+        final ArrayList<TextView> borderChips = new ArrayList<>();
+        final Runnable[] updateChips = new Runnable[1];
+        updateChips[0] = () -> {
+            int sides = item.borderSides & CONTROL_BORDER_ALL;
+            for (int i = 0; i < borderChips.size(); i++) {
+                boolean selected = i == 0
+                        ? sides == CONTROL_BORDER_ALL
+                        : (sides & borderValues[i]) != 0;
+                styleConfigChip(borderChips.get(i), selected);
+            }
+        };
+        for (int i = 0; i < borderLabels.length; i++) {
+            final int index = i;
+            TextView chip = createConfigChip(borderLabels[i]);
+            chip.setOnClickListener(v -> {
+                if (index == 0) {
+                    item.borderSides = (item.borderSides & CONTROL_BORDER_ALL)
+                            == CONTROL_BORDER_ALL ? 0 : CONTROL_BORDER_ALL;
+                } else {
+                    item.borderSides = (item.borderSides & CONTROL_BORDER_ALL)
+                            ^ borderValues[index];
+                }
+                updateChips[0].run();
+                refreshHudItemView(item);
+            });
+            borderChips.add(chip);
+            LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
+            if (i > 0) {
+                chipParams.leftMargin = dp(6);
+            }
+            borderRow.addView(chip, chipParams);
+        }
+        updateChips[0].run();
+        borderScroll.addView(borderRow, new HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams borderScrollParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        borderScrollParams.topMargin = dp(6);
+        content.addView(borderScroll, borderScrollParams);
+
+        content.addView(configSectionLabel("Position"),
+                configSectionLabelParams(dp(16)));
+        ConfigSliderRow xRow = buildConfigSliderRow(
+                "X", 0, 100, Math.round(clamp01(item.x) * 100f), "%",
+                value -> {
+                    item.x = value / 100f;
+                    refreshHudItemView(item);
+                });
+        ConfigSliderRow yRow = buildConfigSliderRow(
+                "Y", 0, 100, Math.round(clamp01(item.y) * 100f), "%",
+                value -> {
+                    item.y = value / 100f;
+                    refreshHudItemView(item);
+                });
+        content.addView(configSliderPair(xRow, yRow), configSliderParams());
+
+        hudConfigPage = page;
+        modeMenuOverlay.addView(page, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        page.bringToFront();
+        if (hudEditorTopBar != null) {
+            hudEditorTopBar.bringToFront();
+        }
     }
 
     private void updateHudItemText(HudItem item) {
