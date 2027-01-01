@@ -230,6 +230,7 @@ public class GameHostActivity extends MainActivity {
     private boolean controlEditorActive;
     private View hudEditorTopBar;
     private boolean hudEditorActive;
+    private View activeHudImportMenu;
     private final ArrayList<HudItem> hudItems = new ArrayList<>();
     private final Handler hudStatsHandler = new Handler(Looper.getMainLooper());
     private long hudLastCpuTotalTicks = -1L;
@@ -419,8 +420,6 @@ public class GameHostActivity extends MainActivity {
         float y = 0.04f;
         boolean enabled;
         TextView view;
-        LinearLayout toggleRow;
-        Switch toggleSwitch;
     }
 
     private interface ControlNameCallback {
@@ -3941,47 +3940,27 @@ public class GameHostActivity extends MainActivity {
         editParams.topMargin = dp(6);
         panel.addView(editButton, editParams);
 
-        for (int i = 0; i < hudItems.size(); i++) {
-            final HudItem item = hudItems.get(i);
-            LinearLayout row = menuToggleRow(item.label);
-            Switch toggle = (Switch) row.getTag();
-            item.toggleRow = row;
-            item.toggleSwitch = toggle;
-            updateHudToggleRow(item);
-            row.setOnClickListener(v -> toggleHudItem(item, true));
-            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
-            rowParams.topMargin = dp(8);
-            panel.addView(row, rowParams);
-        }
+        TextView hint = new TextView(this);
+        hint.setText("Open Edit and use Import to add HUD elements.");
+        hint.setTextColor(0xFFB0B7C3);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        hint.setPadding(dp(2), dp(8), dp(2), 0);
+        panel.addView(hint, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
         return panel;
     }
 
-    private void updateHudToggleRow(HudItem item) {
-        if (item == null) {
+    private void importHudItem(HudItem item) {
+        if (item == null || item.enabled) {
             return;
         }
-        if (item.toggleSwitch != null) {
-            item.toggleSwitch.setChecked(item.enabled);
-        }
-        if (item.toggleRow != null) {
-            item.toggleRow.setBackground(pressableBackground(
-                    overlayToggleRowFill(item.enabled), dp(10), 0, 0));
-        }
-    }
-
-    private void toggleHudItem(HudItem item, boolean announce) {
-        if (item == null) {
-            return;
-        }
-        item.enabled = !item.enabled;
-        updateHudToggleRow(item);
+        item.enabled = true;
         saveHudConfig(false);
         renderHudOverlay();
+        updateHudStats();
         updateHudFpsTracking();
-        if (announce) {
-            showToast(item.label + (item.enabled ? " enabled" : " disabled"));
-        }
+        showToast(item.label + " imported");
     }
 
     private void renderHudOverlay() {
@@ -3991,7 +3970,7 @@ public class GameHostActivity extends MainActivity {
         hudOverlayLayer.removeAllViews();
         initHudItems();
         for (HudItem item : hudItems) {
-            if (!hudEditorActive && !item.enabled) {
+            if (!item.enabled) {
                 item.view = null;
                 continue;
             }
@@ -4135,6 +4114,7 @@ public class GameHostActivity extends MainActivity {
             return;
         }
         initHudItems();
+        closeHudImportMenu();
         setControlDropdownOpen(false);
         closeActiveModeDialog();
         releaseSyntheticTouchMouse();
@@ -4162,6 +4142,7 @@ public class GameHostActivity extends MainActivity {
         if (!hudEditorActive) {
             return;
         }
+        closeHudImportMenu();
         saveHudConfig(announce);
         hudEditorActive = false;
         if (hudEditorTopBar != null) {
@@ -4193,8 +4174,9 @@ public class GameHostActivity extends MainActivity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
 
-        String[] labels = {"Save", "Exit"};
+        String[] labels = {"Import", "Save", "Exit"};
         View.OnClickListener[] actions = {
+                v -> showHudImportMenu(),
                 v -> {
                     saveHudConfig(true);
                     closeHudEditor(false);
@@ -4214,6 +4196,188 @@ public class GameHostActivity extends MainActivity {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         return scroll;
+    }
+
+    private void closeHudImportMenu() {
+        View menu = activeHudImportMenu;
+        activeHudImportMenu = null;
+        if (menu != null && menu.getParent() instanceof ViewGroup) {
+            ((ViewGroup) menu.getParent()).removeView(menu);
+        }
+    }
+
+    private void dismissHudImportMenu(View menu) {
+        if (menu == null) {
+            return;
+        }
+        if (activeHudImportMenu == menu) {
+            activeHudImportMenu = null;
+        }
+        hideSoftKeyboard();
+        if (menu.getParent() instanceof ViewGroup) {
+            ((ViewGroup) menu.getParent()).removeView(menu);
+        }
+    }
+
+    private void showHudImportMenu() {
+        if (!hudEditorActive || modeMenuOverlay == null) {
+            return;
+        }
+        if (activeHudImportMenu != null) {
+            dismissHudImportMenu(activeHudImportMenu);
+            return;
+        }
+        initHudItems();
+
+        final FrameLayout modal = new FrameLayout(this);
+        modal.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        modal.setClickable(true);
+        modal.setFocusable(true);
+
+        View scrim = new View(this);
+        scrim.setBackgroundColor(0x1A000000);
+        scrim.setOnClickListener(v -> dismissHudImportMenu(modal));
+        modal.addView(scrim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setClickable(true);
+        card.setPadding(dp(6), dp(6), dp(6), dp(6));
+        SidebarBackdropDrawable cardBackground = elementSurfaceDrawable(
+                overlayDropdownStyle, dp(12), 0xFF171C23,
+                overlayElementBorder(overlayDropdownStyle), dp(1));
+        card.setBackground(cardBackground);
+        bindModeBackdrop(card, cardBackground, false);
+
+        EditText search = new EditText(this);
+        search.setHint("Search HUD...");
+        search.setSingleLine(true);
+        search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        search.setTextColor(0xFFF2F4F7);
+        search.setHintTextColor(0xFF8B93A1);
+        search.setBackground(roundedBackground(
+                0xCC0D1117, dp(8), 0x40FFFFFF, dp(1)));
+        search.setPadding(dp(10), dp(8), dp(10), dp(8));
+        card.addView(search, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+
+        LinearLayout itemList = new LinearLayout(this);
+        itemList.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams listParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        listParams.topMargin = dp(4);
+        card.addView(itemList, listParams);
+
+        final Runnable[] rebuild = new Runnable[1];
+        rebuild[0] = () -> {
+            itemList.removeAllViews();
+            String query = search.getText().toString().trim()
+                    .toLowerCase(Locale.US);
+            int shown = 0;
+            for (final HudItem item : hudItems) {
+                String label = item.label == null ? item.id : item.label;
+                String id = item.id == null ? "" : item.id;
+                if (!query.isEmpty()
+                        && !label.toLowerCase(Locale.US).contains(query)
+                        && !id.toLowerCase(Locale.US).contains(query)) {
+                    continue;
+                }
+                shown++;
+                boolean imported = item.enabled;
+                TextView row = new TextView(this);
+                row.setText(imported ? label + "  \u2713" : label);
+                row.setTextColor(imported ? 0xFF8B93A1 : 0xFFD0D5DD);
+                row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                row.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setSingleLine(true);
+                row.setPadding(dp(12), 0, dp(12), 0);
+                row.setAlpha(imported ? 0.65f : 1f);
+                row.setBackground(pressableBackground(0x00000000, dp(8), 0, 0));
+                row.setClickable(true);
+                row.setFocusable(true);
+                row.setContentDescription(
+                        imported ? label + " imported" : "Import " + label);
+                if (imported) {
+                    row.setOnClickListener(v -> showToast(label + " already imported"));
+                } else {
+                    row.setOnClickListener(v -> {
+                        importHudItem(item);
+                        rebuild[0].run();
+                    });
+                }
+                itemList.addView(row, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+            }
+            if (shown == 0) {
+                TextView empty = new TextView(this);
+                empty.setText("No HUD items found");
+                empty.setTextColor(0xFF8B93A1);
+                empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                empty.setGravity(Gravity.CENTER_VERTICAL);
+                empty.setPadding(dp(12), 0, dp(12), 0);
+                itemList.addView(empty, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+            }
+        };
+        search.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count,
+                    int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before,
+                    int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                rebuild[0].run();
+            }
+        });
+        rebuild[0].run();
+
+        int cardWidth = dp(240);
+        int rootWidth = modeMenuOverlay.getWidth() > 0
+                ? modeMenuOverlay.getWidth()
+                : getResources().getDisplayMetrics().widthPixels;
+        int rootHeight = modeMenuOverlay.getHeight() > 0
+                ? modeMenuOverlay.getHeight()
+                : getResources().getDisplayMetrics().heightPixels;
+        int estimatedHeight = dp(56) + Math.min(4, Math.max(1, hudItems.size()))
+                * dp(42) + dp(20);
+        int left = dp(12);
+        int top = dp(66);
+        if (hudEditorTopBar != null) {
+            left = Math.round(hudEditorTopBar.getX());
+            top = Math.round(hudEditorTopBar.getY()
+                    + hudEditorTopBar.getHeight() + dp(8));
+            if (top + estimatedHeight > rootHeight - dp(8)) {
+                top = Math.max(dp(8), Math.round(hudEditorTopBar.getY())
+                        - estimatedHeight - dp(8));
+            }
+        }
+        left = Math.max(dp(8), Math.min(rootWidth - cardWidth - dp(8), left));
+        top = Math.max(dp(8), Math.min(rootHeight - dp(80), top));
+        FrameLayout.LayoutParams cardParams = new FrameLayout.LayoutParams(
+                cardWidth, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.START);
+        cardParams.leftMargin = left;
+        cardParams.topMargin = top;
+        modal.addView(card, cardParams);
+        activeHudImportMenu = modal;
+        modeMenuOverlay.addView(modal, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        modal.bringToFront();
+        modal.setAlpha(0f);
+        modal.animate().alpha(1f).setDuration(160).start();
     }
 
     private void updateHudItemText(HudItem item) {
