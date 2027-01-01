@@ -9183,7 +9183,7 @@ public class GameHostActivity extends MainActivity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         String[] labels = left
-                ? new String[] {"Control", "HUD", "Tap-3"}
+                ? new String[] {"Control", "HUD", "Theme"}
                 : new String[] {"Tap-1", "Tap-2", "Tap-3", "Tap-4", "Tap-5"};
         for (int i = 0; i < labels.length; i++) {
             final int index = i;
@@ -9231,8 +9231,10 @@ public class GameHostActivity extends MainActivity {
             item.label.setTextColor(selected ? 0xFFFFFFFF : 0xFFB0B7C3);
         }
         if (left) {
+            leftMenuTabIndex = selectedIndex;
             boolean showControl = selectedIndex == 0;
             boolean showHud = selectedIndex == 1;
+            boolean showTheme = selectedIndex == 2;
             if (!showControl) {
                 setControlDropdownOpen(false);
             }
@@ -9242,9 +9244,11 @@ public class GameHostActivity extends MainActivity {
             if (leftHudPanel != null) {
                 leftHudPanel.setVisibility(showHud ? View.VISIBLE : View.GONE);
             }
+            if (leftThemePanel != null) {
+                leftThemePanel.setVisibility(showTheme ? View.VISIBLE : View.GONE);
+            }
             if (leftFeaturePanel != null) {
-                leftFeaturePanel.setVisibility(showControl || showHud
-                        ? View.GONE : View.VISIBLE);
+                leftFeaturePanel.setVisibility(showTheme ? View.VISIBLE : View.GONE);
             }
         }
     }
@@ -9282,6 +9286,475 @@ public class GameHostActivity extends MainActivity {
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         row.setTag(toggle);
         return row;
+    }
+
+    private File overlayThemePropertiesFile() {
+        if (gameFilesDir == null) {
+            return null;
+        }
+        return new File(new File(gameFilesDir, "ksmcl"), "theme.properties");
+    }
+
+    private static String overlayThemeHex(int color) {
+        return String.format(Locale.US, "#%06X", color & 0x00FFFFFF);
+    }
+
+    private static int menuThemeIndexForColor(int color) {
+        int rgb = color & 0x00FFFFFF;
+        for (int i = 0; i < MENU_THEME_COLORS.length; i++) {
+            if ((MENU_THEME_COLORS[i] & 0x00FFFFFF) == rgb) {
+                return i;
+            }
+        }
+        return 100;
+    }
+
+    private static String trimFloatSetting(float value) {
+        if (Math.abs(value - Math.round(value)) < 0.001f) {
+            return String.valueOf(Math.round(value));
+        }
+        return String.format(Locale.US, "%.2f", value);
+    }
+
+    private void saveOverlayThemeSettings() {
+        File file = overlayThemePropertiesFile();
+        if (file == null) {
+            return;
+        }
+        try {
+            File parent = file.getParentFile();
+            if (parent != null && !parent.exists()) {
+                parent.mkdirs();
+            }
+            LinkedHashMap<String, String> values = new LinkedHashMap<>();
+            if (file.isFile()) {
+                try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        String trimmed = line.trim();
+                        if (trimmed.isEmpty() || trimmed.startsWith("#")) {
+                            continue;
+                        }
+                        int eq = trimmed.indexOf('=');
+                        if (eq <= 0) {
+                            continue;
+                        }
+                        values.put(trimmed.substring(0, eq).trim(),
+                                trimmed.substring(eq + 1).trim());
+                    }
+                }
+            }
+            String hex = overlayThemeHex(overlayAccent);
+            values.put("menu_theme_color", hex);
+            values.put("menu_theme_index",
+                    String.valueOf(menuThemeIndexForColor(overlayAccent)));
+            values.put("menu_custom_hex", hex);
+            values.put("menu_blur", trimFloatSetting(overlayMenuBlur));
+            values.put("menu_opacity", trimFloatSetting(overlayMenuOpacity));
+            values.put("menu_surface_style", String.valueOf(overlayMenuSurfaceStyle));
+            values.put("menu_button_style", String.valueOf(overlayButtonStyle));
+            values.put("menu_dropdown_style", String.valueOf(overlayDropdownStyle));
+            values.put("menu_toggle_style", String.valueOf(overlayToggleStyle));
+            values.put("menu_slider_style", String.valueOf(overlaySliderStyle));
+            values.put("menu_card_style", String.valueOf(overlayCardStyle));
+            try (FileWriter writer = new FileWriter(file, false)) {
+                for (Map.Entry<String, String> entry : values.entrySet()) {
+                    writer.write(entry.getKey() + "=" + entry.getValue() + "\n");
+                }
+            }
+        } catch (Throwable error) {
+            Log.w(TAG, "Unable to save Mode Menu theme settings", error);
+        }
+    }
+
+    private void addThemeLabel(LinearLayout parent, String text, float sizeSp,
+            int color, boolean bold, int topMarginDp) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextColor(color);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
+        if (bold) {
+            view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        }
+        view.setLineSpacing(0f, 1.08f);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.topMargin = dp(Math.max(0, topMarginDp));
+        parent.addView(view, params);
+    }
+
+    private void addThemeDivider(LinearLayout parent) {
+        View divider = new View(this);
+        divider.setBackgroundColor(0x22FFFFFF);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+        params.topMargin = dp(14);
+        params.bottomMargin = dp(2);
+        parent.addView(divider, params);
+    }
+
+    private void updateThemeStyleGroup(ThemeStyleGroup group, int selectedStyle) {
+        if (group == null) {
+            return;
+        }
+        for (ThemeStyleChip chip : group.chips) {
+            styleConfigChip(chip.view, chip.style == selectedStyle);
+        }
+    }
+
+    private ThemeStyleGroup buildThemeStyleSelector(String labelText, int currentStyle,
+            ControlProgressCallback callback) {
+        ThemeStyleGroup group = new ThemeStyleGroup();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        group.view = box;
+
+        TextView label = new TextView(this);
+        label.setText(labelText);
+        label.setTextColor(0xFFF2F4F7);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        box.addView(label, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        for (int i = 0; i < OVERLAY_STYLE_LABELS.length; i++) {
+            final int style = OVERLAY_STYLE_VALUES[i];
+            TextView chip = createConfigChip(OVERLAY_STYLE_LABELS[i]);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            chip.setPadding(dp(2), 0, dp(2), 0);
+            chip.setOnClickListener(v -> callback.onValue(style));
+            LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
+                    0, dp(34), 1f);
+            if (i > 0) {
+                chipParams.leftMargin = dp(5);
+            }
+            row.addView(chip, chipParams);
+            group.chips.add(new ThemeStyleChip(style, chip));
+        }
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowParams.topMargin = dp(5);
+        box.addView(row, rowParams);
+        updateThemeStyleGroup(group, currentStyle);
+        return group;
+    }
+
+    private void addThemeSelector(LinearLayout panel, ThemeStyleGroup group, int topDp) {
+        if (panel == null || group == null || group.view == null) {
+            return;
+        }
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.topMargin = dp(topDp);
+        panel.addView(group.view, params);
+    }
+
+    private LinearLayout buildThemePanel() {
+        themeColorSwatches.clear();
+        themeColorValues.clear();
+        themeCustomColorInput = null;
+        themeApplyButton = null;
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setGravity(Gravity.TOP);
+
+        addThemeLabel(panel, "Theme", 18, 0xFFFFFFFF, true, 0);
+        addThemeLabel(panel, "Customize the in-game Mode Menu overlay.",
+                11, 0xFFB0B7C3, false, 2);
+
+        addThemeLabel(panel, "Mode Menu Theme", 14, 0xFFFFFFFF, true, 14);
+        addThemeLabel(panel, "Choose an accent color for the Mode Menu overlay.",
+                11, 0xFFB0B7C3, false, 2);
+        LinearLayout swatchRow = null;
+        for (int i = 0; i < MENU_THEME_COLORS.length; i++) {
+            if (i % 5 == 0) {
+                swatchRow = new LinearLayout(this);
+                swatchRow.setOrientation(LinearLayout.HORIZONTAL);
+                swatchRow.setGravity(Gravity.CENTER_VERTICAL);
+                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                rowParams.topMargin = dp(5);
+                panel.addView(swatchRow, rowParams);
+            }
+            final int color = MENU_THEME_COLORS[i];
+            View swatch = new View(this);
+            swatch.setClickable(true);
+            swatch.setFocusable(true);
+            swatch.setContentDescription("Mode Menu theme color");
+            LinearLayout.LayoutParams swatchParams = new LinearLayout.LayoutParams(
+                    dp(28), dp(28));
+            swatchParams.rightMargin = dp(8);
+            swatch.setOnClickListener(v -> applyOverlayAccent(color));
+            swatchRow.addView(swatch, swatchParams);
+            themeColorSwatches.add(swatch);
+            themeColorValues.add(color);
+        }
+
+        addThemeLabel(panel, "Custom Color", 11, 0xFFB0B7C3, false, 10);
+        LinearLayout customRow = new LinearLayout(this);
+        customRow.setOrientation(LinearLayout.HORIZONTAL);
+        customRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        EditText input = new EditText(this);
+        input.setHint("#RRGGBB");
+        input.setSingleLine(true);
+        input.setText(overlayThemeHex(overlayAccent));
+        input.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        styleConfigInput(input);
+        themeCustomColorInput = input;
+        customRow.addView(input, new LinearLayout.LayoutParams(
+                0, dp(42), 1f));
+
+        TextView apply = menuActionButton("Apply", v -> applyThemeCustomColor());
+        apply.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        apply.setPadding(dp(4), 0, dp(4), 0);
+        themeApplyButton = apply;
+        LinearLayout.LayoutParams applyParams = new LinearLayout.LayoutParams(
+                dp(64), dp(42));
+        applyParams.leftMargin = dp(6);
+        customRow.addView(apply, applyParams);
+        LinearLayout.LayoutParams customRowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        customRowParams.topMargin = dp(4);
+        panel.addView(customRow, customRowParams);
+
+        addThemeDivider(panel);
+        addThemeLabel(panel, "Mode Menu Surface", 14, 0xFFFFFFFF, true, 2);
+        addThemeLabel(panel,
+                "Transparent keeps the glass blur with no fill. Theme shade tints the surface with the selected Mode Menu theme colour.",
+                11, 0xFFB0B7C3, false, 2);
+        themeSurfaceGroup = buildThemeStyleSelector("Panel Fill",
+                overlayMenuSurfaceStyle, value -> {
+                    overlayMenuSurfaceStyle = clampOverlayStyle(value);
+                    saveOverlayThemeSettings();
+                    applyOverlayThemeChange(false);
+                });
+        addThemeSelector(panel, themeSurfaceGroup, 8);
+
+        themeBlurSlider = buildConfigSliderRow("Menu Blur", 0, 40,
+                Math.round(overlayMenuBlur), " px", value -> {
+                    overlayMenuBlur = Math.max(0f, Math.min(40f, value));
+                    saveOverlayThemeSettings();
+                    scheduleThemeBackdropRefresh();
+                });
+        LinearLayout.LayoutParams blurParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        blurParams.topMargin = dp(10);
+        panel.addView(themeBlurSlider.view, blurParams);
+
+        themeOpacitySlider = buildConfigSliderRow("Menu Opacity", 0, 100,
+                Math.round(overlayMenuOpacity), "%", value -> {
+                    overlayMenuOpacity = Math.max(0f, Math.min(100f, value));
+                    saveOverlayThemeSettings();
+                    applyOverlayThemeChange(false);
+                });
+        LinearLayout.LayoutParams opacityParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        opacityParams.topMargin = dp(8);
+        panel.addView(themeOpacitySlider.view, opacityParams);
+
+        addThemeDivider(panel);
+        addThemeLabel(panel, "Control Elements", 14, 0xFFFFFFFF, true, 2);
+        addThemeLabel(panel,
+                "Choose completely transparent, dark, or a shade of the Mode Menu theme colour for each control type.",
+                11, 0xFFB0B7C3, false, 2);
+
+        themeButtonGroup = buildThemeStyleSelector("Buttons", overlayButtonStyle,
+                value -> {
+                    overlayButtonStyle = clampOverlayStyle(value);
+                    saveOverlayThemeSettings();
+                    applyOverlayThemeChange(true);
+                });
+        addThemeSelector(panel, themeButtonGroup, 10);
+
+        themeDropdownGroup = buildThemeStyleSelector("Dropdown", overlayDropdownStyle,
+                value -> {
+                    overlayDropdownStyle = clampOverlayStyle(value);
+                    saveOverlayThemeSettings();
+                    applyOverlayThemeChange(true);
+                });
+        addThemeSelector(panel, themeDropdownGroup, 10);
+
+        themeToggleGroup = buildThemeStyleSelector("Toggle", overlayToggleStyle,
+                value -> {
+                    overlayToggleStyle = clampOverlayStyle(value);
+                    saveOverlayThemeSettings();
+                    applyOverlayThemeChange(true);
+                });
+        addThemeSelector(panel, themeToggleGroup, 10);
+
+        themeSliderGroup = buildThemeStyleSelector("Slider", overlaySliderStyle,
+                value -> {
+                    overlaySliderStyle = clampOverlayStyle(value);
+                    saveOverlayThemeSettings();
+                    applyOverlayThemeChange(true);
+                });
+        addThemeSelector(panel, themeSliderGroup, 10);
+
+        themeCardGroup = buildThemeStyleSelector("Cards", overlayCardStyle,
+                value -> {
+                    overlayCardStyle = clampOverlayStyle(value);
+                    saveOverlayThemeSettings();
+                    applyOverlayThemeChange(true);
+                });
+        addThemeSelector(panel, themeCardGroup, 10);
+
+        View bottomSpacer = new View(this);
+        panel.addView(bottomSpacer, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(8)));
+        updateThemePanelVisuals();
+        return panel;
+    }
+
+    private void updateThemePanelVisuals() {
+        int accentRgb = overlayAccent & 0x00FFFFFF;
+        for (int i = 0; i < themeColorSwatches.size()
+                && i < themeColorValues.size(); i++) {
+            int color = themeColorValues.get(i);
+            boolean selected = (color & 0x00FFFFFF) == accentRgb;
+            themeColorSwatches.get(i).setBackground(roundedBackground(
+                    color, dp(14),
+                    selected ? 0xFFFFFFFF : 0x33FFFFFF,
+                    dp(selected ? 2 : 1)));
+        }
+        if (themeCustomColorInput != null) {
+            if (!themeCustomColorInput.hasFocus()) {
+                themeCustomColorInput.setText(overlayThemeHex(overlayAccent));
+            }
+            styleConfigInput(themeCustomColorInput);
+        }
+        if (themeApplyButton != null) {
+            themeApplyButton.setBackground(pressableBackground(
+                    overlayElementFill(overlayButtonStyle, 0xFF242A32), dp(10),
+                    overlayElementBorder(overlayButtonStyle), dp(1)));
+        }
+        updateThemeStyleGroup(themeSurfaceGroup, overlayMenuSurfaceStyle);
+        updateThemeStyleGroup(themeButtonGroup, overlayButtonStyle);
+        updateThemeStyleGroup(themeDropdownGroup, overlayDropdownStyle);
+        updateThemeStyleGroup(themeToggleGroup, overlayToggleStyle);
+        updateThemeStyleGroup(themeSliderGroup, overlaySliderStyle);
+        updateThemeStyleGroup(themeCardGroup, overlayCardStyle);
+        if (themeBlurSlider != null) {
+            applySliderTheme(themeBlurSlider.seekBar);
+            themeBlurSlider.setValueSilently(Math.round(overlayMenuBlur));
+        }
+        if (themeOpacitySlider != null) {
+            applySliderTheme(themeOpacitySlider.seekBar);
+            themeOpacitySlider.setValueSilently(Math.round(overlayMenuOpacity));
+        }
+    }
+
+    private void applyOverlayAccent(int color) {
+        overlayAccent = 0xFF000000 | (color & 0x00FFFFFF);
+        if (themeCustomColorInput != null) {
+            themeCustomColorInput.setText(overlayThemeHex(overlayAccent));
+        }
+        saveOverlayThemeSettings();
+        applyOverlayThemeChange(true);
+    }
+
+    private void applyThemeCustomColor() {
+        String raw = themeCustomColorInput == null
+                || themeCustomColorInput.getText() == null
+                ? "" : themeCustomColorInput.getText().toString();
+        Integer parsed = parseControlColor(raw);
+        if (parsed == null) {
+            showToast("Enter a colour like #RRGGBB or #RRGGBBAA");
+            return;
+        }
+        applyOverlayAccent(parsed);
+    }
+
+    private void rebuildLeftControlAndHudPanels() {
+        if (modeMenuLeftList == null) {
+            return;
+        }
+        int controlIndex = leftControlPanel == null
+                ? -1 : modeMenuLeftList.indexOfChild(leftControlPanel);
+        int hudIndex = leftHudPanel == null
+                ? -1 : modeMenuLeftList.indexOfChild(leftHudPanel);
+        if (leftControlPanel != null) {
+            modeMenuLeftList.removeView(leftControlPanel);
+        }
+        if (leftHudPanel != null) {
+            modeMenuLeftList.removeView(leftHudPanel);
+        }
+        boolean showControl = leftMenuTabIndex == 0;
+        boolean showHud = leftMenuTabIndex == 1;
+        LinearLayout newControl = buildControlPanel();
+        newControl.setVisibility(showControl ? View.VISIBLE : View.GONE);
+        leftControlPanel = newControl;
+        LinearLayout newHud = buildHudPanel();
+        newHud.setVisibility(showHud ? View.VISIBLE : View.GONE);
+        leftHudPanel = newHud;
+        int controlInsert = controlIndex >= 0
+                ? Math.min(controlIndex, modeMenuLeftList.getChildCount())
+                : 0;
+        modeMenuLeftList.addView(newControl, controlInsert,
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+        int hudInsert = hudIndex >= 0
+                ? Math.min(hudIndex, modeMenuLeftList.getChildCount())
+                : Math.min(1, modeMenuLeftList.getChildCount());
+        modeMenuLeftList.addView(newHud, hudInsert,
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private void applyOverlayThemeChange(boolean rebuildMenus) {
+        if (modeMenuScrim != null) {
+            modeMenuScrim.setBackgroundColor(menuScrimColor());
+        }
+        if (modeMenuLeftBackground != null) {
+            modeMenuLeftBackground.setFillColor(menuOverlayColor());
+        }
+        if (modeMenuRightBackground != null) {
+            modeMenuRightBackground.setFillColor(menuOverlayColor());
+        }
+        updateThemePanelVisuals();
+        updateFullbrightButton();
+        updateNoDisconnectButton();
+        for (PluginFeatureDef feature : pluginFeatures) {
+            applyPluginFeatureVisual(feature);
+        }
+        updateMenuTabSelection(true, leftMenuTabIndex);
+        if (rebuildMenus) {
+            rebuildLeftControlAndHudPanels();
+        }
+        refreshBackdropBindings();
+    }
+
+    private void scheduleThemeBackdropRefresh() {
+        themeHandler.removeCallbacks(themeBackdropRefreshRunnable);
+        themeHandler.postDelayed(themeBackdropRefreshRunnable, 140);
+    }
+
+    private void refreshMenuBackdropForTheme() {
+        if (!modeMenuOpen || modeMenuOverlay == null) {
+            return;
+        }
+        if (overlayMenuBlur > 0f) {
+            captureMenuBackdrop(() -> {
+            });
+        } else {
+            clearMenuBackdrop();
+        }
     }
 
     private void attachModeMenuOverlay() {
@@ -9387,6 +9860,8 @@ public class GameHostActivity extends MainActivity {
         leftControlPanel = buildControlPanel();
         leftHudPanel = buildHudPanel();
         leftHudPanel.setVisibility(View.GONE);
+        leftThemePanel = buildThemePanel();
+        leftThemePanel.setVisibility(View.GONE);
         leftFeaturePanel = new LinearLayout(this);
         modeMenuLeftFeatures = leftFeaturePanel;
         leftFeaturePanel.setOrientation(LinearLayout.VERTICAL);
@@ -9395,6 +9870,8 @@ public class GameHostActivity extends MainActivity {
         leftList.addView(leftControlPanel, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         leftList.addView(leftHudPanel, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        leftList.addView(leftThemePanel, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         leftList.addView(leftFeaturePanel, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -10223,6 +10700,11 @@ public class GameHostActivity extends MainActivity {
             strokePaint.setStyle(Paint.Style.STROKE);
             strokePaint.setColor(strokeColor);
             strokePaint.setStrokeWidth(strokeWidth);
+        }
+
+        void setFillColor(int color) {
+            fillPaint.setColor(color);
+            invalidateSelf();
         }
 
         void setBackdrop(Bitmap bitmap, float left, float top, float width, float height) {
