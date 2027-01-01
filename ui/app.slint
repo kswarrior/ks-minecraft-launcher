@@ -106,19 +106,7 @@ component MinecraftPlayer inherits Rectangle {
         y: root.u * 12;
         width: 138px * root.scale;
         height: (138px * 184 / 120) * root.scale;
-        source: @image-url("player_steve_sheet.png");
-        source-clip-x: (root.frame-block * 12 + root.yaw-col) * 120;
-        source-clip-y: root.frame-row * 184;
-        source-clip-width: 120;
-        source-clip-height: 184;
-        image-fit: contain;
-    }
-    if root.skin == 1 : Image {
-        x: (parent.width - self.width) / 2;
-        y: root.u * 12;
-        width: 138px * root.scale;
-        height: (138px * 184 / 120) * root.scale;
-        source: @image-url("player_alex_sheet.png");
+        source: @image-url("player_default_sheet.png");
         source-clip-x: (root.frame-block * 12 + root.yaw-col) * 120;
         source-clip-y: root.frame-row * 184;
         source-clip-width: 120;
@@ -3240,24 +3228,12 @@ export component AppWindow inherits Window {
                             SkinCard {
                                 horizontal-stretch: 1;
                                 vertical-stretch: 1;
-                                preview: @image-url("player_steve_preview.png");
-                                label: "Steve";
+                                preview: @image-url("player_default_preview.png");
+                                label: "Default";
                                 selected: root.player-skin == 0;
                                 accent-color: root.theme-color;
                                 clicked => {
                                     root.player-skin = 0;
-                                    root.skin-menu-open = false;
-                                }
-                            }
-                            SkinCard {
-                                horizontal-stretch: 1;
-                                vertical-stretch: 1;
-                                preview: @image-url("player_alex_preview.png");
-                                label: "Alex";
-                                selected: root.player-skin == 1;
-                                accent-color: root.theme-color;
-                                clicked => {
-                                    root.player-skin = 1;
                                     root.skin-menu-open = false;
                                 }
                             }

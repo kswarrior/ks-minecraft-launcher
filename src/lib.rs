@@ -943,7 +943,7 @@ fn load_theme_settings(ui: &AppWindow, files_root: &Path) {
         ui.set_button_radius(radius.clamp(0.0, 30.0));
     }
     if let Some(skin) = props.get("player_skin").and_then(|v| v.parse::<i32>().ok()) {
-        if skin == 0 || skin == 1 || (skin == 2 && ui.get_custom_skin_available()) {
+        if skin == 0 || (skin == 2 && ui.get_custom_skin_available()) {
             ui.set_player_skin(skin);
         }
     }
