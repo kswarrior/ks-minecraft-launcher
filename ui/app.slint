@@ -276,6 +276,88 @@ component ColorSwatch inherits Rectangle {
     }
 }
 
+component StyleChoice inherits Rectangle {
+    in property <string> label;
+    in property <color> swatch-color: #242A32;
+    in property <bool> preview-transparent: false;
+    in property <bool> selected: false;
+    in property <color> selected-color: white;
+    callback clicked();
+    horizontal-stretch: 1;
+    height: 42px;
+    border-radius: 6px;
+    background: choice-ta.pressed ? #ffffff26 : #ffffff0d;
+    border-width: 2px;
+    border-color: root.selected ? root.selected-color : #555555;
+
+    Rectangle {
+        x: 8px;
+        y: (parent.height - self.height) / 2;
+        width: 18px;
+        height: 18px;
+        border-radius: 4px;
+        background: root.preview-transparent ? transparent : root.swatch-color;
+        border-width: 1px;
+        border-color: #ffffffaa;
+    }
+    Text {
+        x: 32px;
+        y: 0;
+        width: parent.width - 36px;
+        height: parent.height;
+        text: root.label;
+        color: white;
+        font-size: 11px;
+        font-weight: 600;
+        vertical-alignment: center;
+        horizontal-alignment: left;
+    }
+    choice-ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component StyleRow inherits VerticalLayout {
+    in-out property <int> mode: 1;
+    in property <string> label;
+    in property <color> theme-shade: #006400;
+    in property <color> dark-color: #242A32;
+    in property <color> selected-color: #006400;
+    width: 100%;
+    spacing: 6px;
+
+    Text {
+        text: root.label;
+        color: white;
+        font-size: 14px;
+        font-weight: 600;
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        StyleChoice {
+            label: "Dark";
+            swatch-color: root.dark-color;
+            selected: root.mode == 0;
+            selected-color: root.selected-color;
+            clicked => { root.mode = 0; }
+        }
+        StyleChoice {
+            label: "Transparent";
+            preview-transparent: true;
+            selected: root.mode == 1;
+            selected-color: root.selected-color;
+            clicked => { root.mode = 1; }
+        }
+        StyleChoice {
+            label: "Theme shade";
+            swatch-color: root.theme-shade;
+            selected: root.mode == 2;
+            selected-color: root.selected-color;
+            clicked => { root.mode = 2; }
+        }
+    }
+}
+
 component BlurSlider inherits Rectangle {
     in property <string> label;
     in property <string> suffix: " px";
@@ -409,6 +491,11 @@ export component AppWindow inherits Window {
     in-out property <float> button-bar-blur: 12;
     in-out property <float> menu-blur: 18;
     in-out property <float> menu-opacity: 78;
+    in-out property <int> menu-surface-style: 1;
+    in-out property <int> menu-button-style: 1;
+    in-out property <int> menu-dropdown-style: 1;
+    in-out property <int> menu-toggle-style: 1;
+    in-out property <int> menu-slider-style: 1;
     in-out property <float> card-radius: 12;
     in-out property <float> button-radius: 5;
     in-out property <bool> custom-background-available: false;
@@ -482,6 +569,11 @@ export component AppWindow inherits Window {
     changed theme-index => { root.save-theme-settings(); }
     changed menu-theme-color => { root.save-theme-settings(); }
     changed menu-theme-index => { root.save-theme-settings(); }
+    changed menu-surface-style => { root.save-theme-settings(); }
+    changed menu-button-style => { root.save-theme-settings(); }
+    changed menu-dropdown-style => { root.save-theme-settings(); }
+    changed menu-toggle-style => { root.save-theme-settings(); }
+    changed menu-slider-style => { root.save-theme-settings(); }
     changed player-skin => { root.save-theme-settings(); }
     changed selected-emote => { root.save-theme-settings(); }
 
@@ -1770,27 +1862,90 @@ export component AppWindow inherits Window {
                                     background: #ffffff22;
                                 }
                                 Text {
-                                    text: "Overlay";
+                                    text: "Mode Menu Surface";
                                     color: white;
                                     font-size: 16px;
                                     font-weight: 600;
+                                }
+                                Text {
+                                    text: "Transparent keeps the glass blur with no fill. Theme shade tints the surface with the selected Mode Menu theme colour.";
+                                    color: #bbbbbb;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                }
+                                StyleRow {
+                                    label: "Panel Fill";
+                                    mode <=> root.menu-surface-style;
+                                    theme-shade: root.menu-theme-color;
+                                    dark-color: #15181D;
+                                    selected-color: root.menu-theme-color;
                                 }
                                 BlurSlider {
                                     label: "Menu Blur";
                                     value <=> root.menu-blur;
                                     minimum: 0;
                                     maximum: 40;
-                                    accent-color: root.theme-color;
+                                    accent-color: root.menu-theme-color;
                                     released => { root.save-theme-settings(); }
                                 }
                                 BlurSlider {
                                     label: "Menu Opacity";
                                     value <=> root.menu-opacity;
-                                    minimum: 20;
+                                    minimum: 0;
                                     maximum: 100;
                                     suffix: "%";
-                                    accent-color: root.theme-color;
+                                    accent-color: root.menu-theme-color;
                                     released => { root.save-theme-settings(); }
+                                }
+                                Rectangle {
+                                    width: 100%;
+                                    height: 1px;
+                                    background: #ffffff22;
+                                }
+                                Text {
+                                    text: "Control Elements";
+                                    color: white;
+                                    font-size: 16px;
+                                    font-weight: 600;
+                                }
+                                Text {
+                                    text: "Choose completely transparent, dark, or a shade of the Mode Menu theme colour for each control type.";
+                                    color: #bbbbbb;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                }
+                                StyleRow {
+                                    label: "Buttons";
+                                    mode <=> root.menu-button-style;
+                                    theme-shade: root.menu-theme-color;
+                                    dark-color: #242A32;
+                                    selected-color: root.menu-theme-color;
+                                }
+                                StyleRow {
+                                    label: "Dropdown";
+                                    mode <=> root.menu-dropdown-style;
+                                    theme-shade: root.menu-theme-color;
+                                    dark-color: #171C23;
+                                    selected-color: root.menu-theme-color;
+                                }
+                                StyleRow {
+                                    label: "Toggle";
+                                    mode <=> root.menu-toggle-style;
+                                    theme-shade: root.menu-theme-color;
+                                    dark-color: #242A32;
+                                    selected-color: root.menu-theme-color;
+                                }
+                                StyleRow {
+                                    label: "Slider";
+                                    mode <=> root.menu-slider-style;
+                                    theme-shade: root.menu-theme-color;
+                                    dark-color: #242A32;
+                                    selected-color: root.menu-theme-color;
+                                }
+                                Rectangle {
+                                    width: 100%;
+                                    height: 8px;
+                                    background: transparent;
                                 }
                             }
                             if root.settings-tab == 1 : Rectangle {
