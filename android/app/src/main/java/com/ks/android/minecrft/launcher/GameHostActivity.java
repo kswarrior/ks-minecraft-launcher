@@ -240,7 +240,7 @@ public class GameHostActivity extends MainActivity {
         int borderSides = 15;
         float width = 78f;
         float height = 52f;
-        int actionModes = 1;
+        int actionModes = 8;
         int clickDurationMs = 100;
     }
 
@@ -252,7 +252,8 @@ public class GameHostActivity extends MainActivity {
     private static final int CONTROL_ACTION_HOLD = 1;
     private static final int CONTROL_ACTION_CLICK = 2;
     private static final int CONTROL_ACTION_DOUBLE = 4;
-    private static final int CONTROL_ACTION_ALL = 7;
+    private static final int CONTROL_ACTION_SINGLE = 8;
+    private static final int CONTROL_ACTION_ALL = 15;
 
     private interface ControlProgressCallback {
         void onValue(int value);
@@ -3122,12 +3123,14 @@ public class GameHostActivity extends MainActivity {
                                 item.height = clampRange((float) itemJson.optDouble(
                                         "height", defaultHeight), 32f, 160f);
                                 if (itemJson.has("actionModes")) {
-                                    item.actionModes = itemJson.optInt(
-                                            "actionModes", CONTROL_ACTION_HOLD)
-                                            & CONTROL_ACTION_ALL;
+                                    item.actionModes = normalizeControlActionModes(
+                                            itemJson.optInt(
+                                                    "actionModes", CONTROL_ACTION_SINGLE));
                                 } else {
-                                    item.actionModes = legacyActionModeMask(
-                                            itemJson.optString("actionMode", "hold"));
+                                    item.actionModes = normalizeControlActionModes(
+                                            legacyActionModeMask(
+                                                    itemJson.optString(
+                                                            "actionMode", "single")));
                                 }
                                 item.clickDurationMs = Math.max(10, Math.min(5000,
                                         itemJson.optInt("clickDurationMs", 100)));
@@ -3160,9 +3163,17 @@ public class GameHostActivity extends MainActivity {
         return Math.max(min, Math.min(max, value));
     }
 
+    private static int normalizeControlActionModes(int modes) {
+        int value = modes & CONTROL_ACTION_ALL;
+        if ((value & CONTROL_ACTION_SINGLE) != 0) {
+            return CONTROL_ACTION_SINGLE;
+        }
+        return value == 0 ? CONTROL_ACTION_SINGLE : value;
+    }
+
     private static int legacyActionModeMask(String raw) {
         if (raw == null) {
-            return CONTROL_ACTION_HOLD;
+            return CONTROL_ACTION_SINGLE;
         }
         String value = raw.trim().toLowerCase(Locale.ROOT);
         if ("click".equals(value) || "clicking".equals(value)) {
@@ -3172,7 +3183,10 @@ public class GameHostActivity extends MainActivity {
                 || "double_click".equals(value) || "double click".equals(value)) {
             return CONTROL_ACTION_DOUBLE;
         }
-        return CONTROL_ACTION_HOLD;
+        if ("hold".equals(value)) {
+            return CONTROL_ACTION_HOLD;
+        }
+        return CONTROL_ACTION_SINGLE;
     }
 
     private boolean saveControlPresets(boolean announce) {
@@ -3205,7 +3219,7 @@ public class GameHostActivity extends MainActivity {
                     itemJson.put("width", item.width);
                     itemJson.put("height", item.height);
                     itemJson.put("actionModes",
-                            item.actionModes & CONTROL_ACTION_ALL);
+                            normalizeControlActionModes(item.actionModes));
                     itemJson.put("clickDurationMs", Math.max(10,
                             Math.min(5000, item.clickDurationMs)));
                     controls.put(itemJson);
@@ -3529,7 +3543,7 @@ public class GameHostActivity extends MainActivity {
         item.label = type.equals("joystick") ? "Joystick" : "Button";
         item.keyName = "Unassigned";
         item.keyCode = 0;
-        item.actionModes = CONTROL_ACTION_HOLD;
+        item.actionModes = CONTROL_ACTION_SINGLE;
         item.clickDurationMs = 100;
         if (type.equals("joystick")) {
             item.width = 92f;
@@ -3792,6 +3806,7 @@ public class GameHostActivity extends MainActivity {
             private boolean fingerDown;
             private boolean pulseKeyDown;
             private boolean holdKeyDown;
+            private boolean clickLoopActive;
             private final Set<Integer> activeJoystickKeys = new HashSet<>();
 
             private void releaseHold() {
@@ -3801,12 +3816,13 @@ public class GameHostActivity extends MainActivity {
                 }
             }
 
-            private void startHold() {
-                if (item.keyCode <= 0 || holdKeyDown) {
-                    return;
+            private void toggleHold() {
+                if (holdKeyDown) {
+                    releaseHold();
+                } else if (item.keyCode > 0) {
+                    holdKeyDown = true;
+                    setControlKeyHeld(item.keyCode, true);
                 }
-                holdKeyDown = true;
-                setControlKeyHeld(item.keyCode, true);
             }
 
             private void pulseDown() {
@@ -3825,18 +3841,84 @@ public class GameHostActivity extends MainActivity {
                 setControlKeyHeld(item.keyCode, false);
             }
 
-            private void cancelSequences() {
+            private void stopPulseSequence() {
                 sequenceToken++;
                 if (pulseKeyDown) {
                     pulseKeyDown = false;
                     setControlKeyHeld(item.keyCode, false);
                 }
-                releaseHold();
             }
 
-            private void startPulseSequence(boolean doubleClick, boolean holdAfter) {
-                cancelSequences();
+            private boolean isPulseActive(int token, int generation) {
+                return token == sequenceToken
+                        && generation == controlPulseGeneration;
+            }
+
+            private void postPulseStep(final int token, final int generation,
+                    long delay, final Runnable action) {
+                controlClickHandler.postDelayed(() -> {
+                    if (!isPulseActive(token, generation)) {
+                        return;
+                    }
+                    action.run();
+                }, delay);
+            }
+
+            private void scheduleNextCycle(final int token, final int generation,
+                    final boolean doubleClick, final boolean latched,
+                    final int duration, final int gap) {
+                if (latched ? !clickLoopActive : !fingerDown) {
+                    return;
+                }
+                postPulseStep(token, generation, gap, () -> {
+                    if (latched ? !clickLoopActive : !fingerDown) {
+                        return;
+                    }
+                    beginPulseCycle(token, generation, doubleClick,
+                            true, latched, duration, gap);
+                });
+            }
+
+            private void beginPulseCycle(final int token, final int generation,
+                    final boolean doubleClick, final boolean repeat,
+                    final boolean latched, final int duration, final int gap) {
+                if (!isPulseActive(token, generation)) {
+                    return;
+                }
+                if (repeat && (latched ? !clickLoopActive : !fingerDown)) {
+                    return;
+                }
+                pulseDown();
+                if (doubleClick) {
+                    postPulseStep(token, generation, duration, () -> {
+                        pulseUp();
+                        postPulseStep(token, generation, gap, () -> {
+                            pulseDown();
+                            postPulseStep(token, generation, duration, () -> {
+                                pulseUp();
+                                if (repeat) {
+                                    scheduleNextCycle(token, generation, true,
+                                            latched, duration, gap);
+                                }
+                            });
+                        });
+                    });
+                } else {
+                    postPulseStep(token, generation, duration, () -> {
+                        pulseUp();
+                        if (repeat) {
+                            scheduleNextCycle(token, generation, false,
+                                    latched, duration, gap);
+                        }
+                    });
+                }
+            }
+
+            private void startPulse(boolean doubleClick, boolean repeat,
+                    boolean latched) {
+                stopPulseSequence();
                 if (item.keyCode <= 0) {
+                    clickLoopActive = false;
                     return;
                 }
                 final int token = sequenceToken;
@@ -3845,44 +3927,8 @@ public class GameHostActivity extends MainActivity {
                         Math.min(5000, item.clickDurationMs));
                 final int gap = Math.max(40,
                         Math.min(150, Math.max(50, duration / 2)));
-                pulseDown();
-                if (!doubleClick) {
-                    controlClickHandler.postDelayed(() -> {
-                        if (token != sequenceToken
-                                || generation != controlPulseGeneration) {
-                            return;
-                        }
-                        pulseUp();
-                        if (holdAfter && fingerDown) {
-                            startHold();
-                        }
-                    }, duration);
-                    return;
-                }
-                controlClickHandler.postDelayed(() -> {
-                    if (token != sequenceToken
-                            || generation != controlPulseGeneration) {
-                        return;
-                    }
-                    pulseUp();
-                    controlClickHandler.postDelayed(() -> {
-                        if (token != sequenceToken
-                                || generation != controlPulseGeneration) {
-                            return;
-                        }
-                        pulseDown();
-                        controlClickHandler.postDelayed(() -> {
-                            if (token != sequenceToken
-                                    || generation != controlPulseGeneration) {
-                                return;
-                            }
-                            pulseUp();
-                            if (holdAfter && fingerDown) {
-                                startHold();
-                            }
-                        }, duration);
-                    }, gap);
-                }, duration);
+                beginPulseCycle(token, generation, doubleClick, repeat,
+                        latched, duration, gap);
             }
 
             @Override
@@ -3893,22 +3939,38 @@ public class GameHostActivity extends MainActivity {
                                 v, event, item, activeJoystickKeys);
                     }
                     int action = event.getActionMasked();
+                    int modes = normalizeControlActionModes(item.actionModes);
+                    boolean hold = (modes & CONTROL_ACTION_HOLD) != 0;
+                    boolean click = (modes & CONTROL_ACTION_CLICK) != 0;
+                    boolean doubleClick =
+                            (modes & CONTROL_ACTION_DOUBLE) != 0;
                     if (action == MotionEvent.ACTION_DOWN) {
                         fingerDown = true;
                         v.setPressed(true);
                         v.setAlpha(0.72f);
-                        int modes = item.actionModes & CONTROL_ACTION_ALL;
-                        boolean hold = (modes & CONTROL_ACTION_HOLD) != 0;
-                        boolean click = (modes & CONTROL_ACTION_CLICK) != 0;
-                        boolean doubleClick =
-                                (modes & CONTROL_ACTION_DOUBLE) != 0;
-                        if (click || doubleClick) {
-                            startPulseSequence(doubleClick, hold);
-                        } else {
-                            cancelSequences();
-                            if (hold) {
-                                startHold();
+                        if (click && hold) {
+                            // Combined Clicking + Hold: tap toggles continuous
+                            // clicking on/off until tapped again.
+                            if (clickLoopActive) {
+                                clickLoopActive = false;
+                                stopPulseSequence();
+                            } else {
+                                clickLoopActive = true;
+                                startPulse(doubleClick, true, true);
                             }
+                        } else if (click) {
+                            // Clicking: repeat while the button is held.
+                            clickLoopActive = false;
+                            startPulse(doubleClick, true, false);
+                        } else if (hold) {
+                            // Hold: tap toggles the key down/up.
+                            stopPulseSequence();
+                            toggleHold();
+                        } else {
+                            // Single (default) or Double click: one pulse per tap.
+                            clickLoopActive = false;
+                            releaseHold();
+                            startPulse(doubleClick, false, false);
                         }
                         return true;
                     }
@@ -3916,14 +3978,20 @@ public class GameHostActivity extends MainActivity {
                         fingerDown = false;
                         v.setPressed(false);
                         updateControlView((TextView) v, item);
-                        releaseHold();
+                        if (click && !hold) {
+                            // Stop repeating, but let the current key pulse
+                            // finish so a quick tap still registers reliably.
+                            clickLoopActive = false;
+                        }
                         return true;
                     }
                     if (action == MotionEvent.ACTION_CANCEL) {
                         fingerDown = false;
+                        clickLoopActive = false;
                         v.setPressed(false);
                         updateControlView((TextView) v, item);
-                        cancelSequences();
+                        stopPulseSequence();
+                        releaseHold();
                         return true;
                     }
                     return true;
@@ -4262,16 +4330,26 @@ public class GameHostActivity extends MainActivity {
         LinearLayout actionRow = new LinearLayout(this);
         actionRow.setOrientation(LinearLayout.HORIZONTAL);
         actionRow.setGravity(Gravity.CENTER_VERTICAL);
-        String[] modeLabels = {"Hold", "Clicking", "Double click"};
+        String[] modeLabels = {"Single", "Hold", "Clicking", "Double click"};
         int[] modeBits = {
-                CONTROL_ACTION_HOLD, CONTROL_ACTION_CLICK, CONTROL_ACTION_DOUBLE
+                CONTROL_ACTION_SINGLE, CONTROL_ACTION_HOLD,
+                CONTROL_ACTION_CLICK, CONTROL_ACTION_DOUBLE
         };
         for (int i = 0; i < modeLabels.length; i++) {
             final int bit = modeBits[i];
             TextView chip = createConfigChip(modeLabels[i]);
             chip.setOnClickListener(v -> {
                 configControlItem = item;
-                item.actionModes = (item.actionModes & CONTROL_ACTION_ALL) ^ bit;
+                int current = normalizeControlActionModes(item.actionModes);
+                if (bit == CONTROL_ACTION_SINGLE) {
+                    item.actionModes = CONTROL_ACTION_SINGLE;
+                } else if ((current & bit) != 0) {
+                    int next = current & ~bit;
+                    item.actionModes = next == 0
+                            ? CONTROL_ACTION_SINGLE : next;
+                } else {
+                    item.actionModes = (current & ~CONTROL_ACTION_SINGLE) | bit;
+                }
                 updateConfigModeChips();
             });
             configModeChips.add(chip);
@@ -4291,7 +4369,8 @@ public class GameHostActivity extends MainActivity {
         actionScrollParams.topMargin = dp(6);
         content.addView(actionScroll, actionScrollParams);
         TextView actionHint = new TextView(this);
-        actionHint.setText("Tap to enable one or more actions");
+        actionHint.setText("Single: one press per click. Hold: tap to hold/unhold. "
+                + "Clicking: repeats while held. Clicking + Hold: tap to toggle repeat.");
         actionHint.setTextColor(0xFF8B93A1);
         actionHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         LinearLayout.LayoutParams actionHintParams = new LinearLayout.LayoutParams(
@@ -4633,9 +4712,10 @@ public class GameHostActivity extends MainActivity {
             return;
         }
         int[] modeBits = {
-                CONTROL_ACTION_HOLD, CONTROL_ACTION_CLICK, CONTROL_ACTION_DOUBLE
+                CONTROL_ACTION_SINGLE, CONTROL_ACTION_HOLD,
+                CONTROL_ACTION_CLICK, CONTROL_ACTION_DOUBLE
         };
-        int modes = configControlItem.actionModes & CONTROL_ACTION_ALL;
+        int modes = normalizeControlActionModes(configControlItem.actionModes);
         for (int i = 0; i < configModeChips.size() && i < modeBits.length; i++) {
             styleConfigChip(configModeChips.get(i),
                     (modes & modeBits[i]) != 0);
