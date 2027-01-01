@@ -6790,46 +6790,27 @@ public class GameHostActivity extends MainActivity {
         }
     }
 
-    private void sendSyntheticTouchTap(float x, float y) {
+    private void sendHotbarSlotKey(float x) {
         if (!runtimeStarted || failed) {
             return;
         }
-        long now = SystemClock.uptimeMillis();
-        MotionEvent.PointerProperties[] properties =
-                new MotionEvent.PointerProperties[1];
-        properties[0] = new MotionEvent.PointerProperties();
-        properties[0].id = 0;
-        properties[0].toolType = MotionEvent.TOOL_TYPE_FINGER;
-        MotionEvent.PointerCoords[] coords =
-                new MotionEvent.PointerCoords[1];
-        coords[0] = new MotionEvent.PointerCoords();
-        coords[0].x = x;
-        coords[0].y = y;
-        coords[0].size = 1f;
-        MotionEvent down = null;
-        MotionEvent up = null;
-        try {
-            coords[0].pressure = 1f;
-            down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN,
-                    1, properties, coords, 0, 0, 1f, 1f, 0, 0,
-                    InputDevice.SOURCE_TOUCHSCREEN, 0);
-            coords[0].pressure = 0f;
-            up = MotionEvent.obtain(now, now + 1L, MotionEvent.ACTION_UP,
-                    1, properties, coords, 0, 0, 1f, 1f, 0, 0,
-                    InputDevice.SOURCE_TOUCHSCREEN, 0);
-            super.processMotionEvent(down);
-            super.processMotionEvent(up);
-        } catch (Throwable error) {
-            Log.w(TAG, "Failed to dispatch hotbar touch", error);
-        } finally {
-            if (down != null) {
-                down.recycle();
-            }
-            if (up != null) {
-                up.recycle();
-            }
+        int width = controlOverlayLayer != null && controlOverlayLayer.getWidth() > 0
+                ? controlOverlayLayer.getWidth()
+                : getResources().getDisplayMetrics().widthPixels;
+        int height = controlOverlayLayer != null && controlOverlayLayer.getHeight() > 0
+                ? controlOverlayLayer.getHeight()
+                : getResources().getDisplayMetrics().heightPixels;
+        if (width <= 0 || height <= 0) {
+            return;
         }
-        nudgeMouseInputMode();
+        float hotbarWidth = Math.min(width * 0.5f, height * 0.68f);
+        float left = (width - hotbarWidth) / 2f;
+        float right = left + hotbarWidth;
+        int slot = (int) Math.floor((x - left) / Math.max(1f, right - left) * 9f) + 1;
+        slot = Math.max(1, Math.min(9, slot));
+        int keyCode = KeyEvent.KEYCODE_1 + (slot - 1);
+        sendControlKey(keyCode, KeyEvent.ACTION_DOWN);
+        sendControlKey(keyCode, KeyEvent.ACTION_UP);
     }
 
     private void nudgeMouseInputMode() {
@@ -6860,9 +6841,10 @@ public class GameHostActivity extends MainActivity {
         if (width <= 0 || height <= 0) {
             return false;
         }
-        float top = height * 0.78f;
-        float left = width * 0.05f;
-        float right = width * 0.95f;
+        float hotbarWidth = Math.min(width * 0.5f, height * 0.68f);
+        float left = (width - hotbarWidth) / 2f;
+        float right = left + hotbarWidth;
+        float top = height * 0.83f;
         return x >= left && x <= right && y >= top && y <= height;
     }
 
@@ -6885,7 +6867,7 @@ public class GameHostActivity extends MainActivity {
                 syntheticTouchLastY = event.getY(index);
             }
             if (!cancelled && allowTap && !syntheticTouchMoved) {
-                sendSyntheticTouchTap(syntheticTouchLastX, syntheticTouchLastY);
+                sendHotbarSlotKey(syntheticTouchLastX);
             }
             releaseSyntheticTouchMouse();
             return;
@@ -8675,6 +8657,10 @@ public class GameHostActivity extends MainActivity {
             scrim.setVisibility(View.GONE);
             left.setVisibility(View.GONE);
             right.setVisibility(View.GONE);
+            if (menuBlurLayer != null) {
+                menuBlurLayer.setVisibility(View.GONE);
+                menuBlurLayer.setAlpha(1f);
+            }
             Runnable start = () -> {
                 if (modeMenuOpen && token == menuCaptureToken) {
                     animateMenuOpen(scrim, left, right);
@@ -8702,8 +8688,6 @@ public class GameHostActivity extends MainActivity {
                         .setDuration(180)
                         .setInterpolator(new DecelerateInterpolator())
                         .start();
-            } else if (overlayMenuSurfaceStyle == OVERLAY_STYLE_TRANSPARENT) {
-                menuBlurLayer.setVisibility(View.GONE);
             }
         }
         scrim.setVisibility(View.VISIBLE);
@@ -8945,41 +8929,22 @@ public class GameHostActivity extends MainActivity {
             rootWidth = getResources().getDisplayMetrics().widthPixels;
             rootHeight = getResources().getDisplayMetrics().heightPixels;
         }
-        boolean transparent =
-                overlayMenuSurfaceStyle == OVERLAY_STYLE_TRANSPARENT;
         if (menuBlurLayer != null) {
-            if (transparent) {
-                menuBlurLayer.setImageBitmap(blurred);
-                menuBlurLayer.setAlpha(1f);
-                menuBlurLayer.setVisibility(View.VISIBLE);
-            } else {
-                menuBlurLayer.setImageDrawable(null);
-                menuBlurLayer.setVisibility(View.GONE);
-            }
+            float leftX = dp(8);
+            float rightX = Math.max(leftX,
+                    rootWidth - dp(8) - modeMenuSidebarWidth);
+            menuBlurLayer.setImageDrawable(new SidebarBlurDrawable(
+                    blurred, dp(10), modeMenuSidebarWidth,
+                    Math.max(1f, rootHeight - dp(20)), dp(18),
+                    leftX, rightX));
+            menuBlurLayer.setAlpha(1f);
+            menuBlurLayer.setVisibility(View.VISIBLE);
         }
-        if (modeMenuLeftBackground != null && modeMenuRightBackground != null) {
-            if (transparent) {
-                // The blurred game frame is drawn on its own layer behind the
-                // control overlay, so on-screen controls, HUD and editor
-                // toolbars stay crisp and visible through transparent panels.
-                modeMenuLeftBackground.setBackdrop(null, 0f, 0f, 1f, 1f);
-                modeMenuRightBackground.setBackdrop(null, 0f, 0f, 1f, 1f);
-            } else {
-                float top = dp(10);
-                float bottom = Math.max(top + 1f, rootHeight - dp(10));
-                float leftX = dp(8);
-                float rightX = Math.max(leftX, rootWidth - dp(8) - modeMenuSidebarWidth);
-                float width = modeMenuSidebarWidth;
-                float topFrac = top / rootHeight;
-                float heightFrac = (bottom - top) / rootHeight;
-                float leftFrac = leftX / rootWidth;
-                float leftWidthFrac = width / rootWidth;
-                float rightFrac = rightX / rootWidth;
-                modeMenuLeftBackground.setBackdrop(
-                        blurred, leftFrac, topFrac, leftWidthFrac, heightFrac);
-                modeMenuRightBackground.setBackdrop(
-                        blurred, rightFrac, topFrac, leftWidthFrac, heightFrac);
-            }
+        if (modeMenuLeftBackground != null) {
+            modeMenuLeftBackground.setBackdrop(null, 0f, 0f, 1f, 1f);
+        }
+        if (modeMenuRightBackground != null) {
+            modeMenuRightBackground.setBackdrop(null, 0f, 0f, 1f, 1f);
         }
         refreshBackdropBindings();
         if (old != null && old != blurred && !old.isRecycled()) {
@@ -9063,6 +9028,81 @@ public class GameHostActivity extends MainActivity {
                 gg += ((add >>> 8) & 0xff) - ((remove >>> 8) & 0xff);
                 bb += (add & 0xff) - (remove & 0xff);
             }
+        }
+    }
+
+    private static final class SidebarBlurDrawable extends Drawable {
+        private final Paint bitmapPaint =
+                new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final BitmapShader shader;
+        private final Matrix shaderMatrix = new Matrix();
+        private final RectF leftRect = new RectF();
+        private final RectF rightRect = new RectF();
+        private final float[] leftRadii;
+        private final float[] rightRadii;
+        private final Path clipPath = new Path();
+        private final float bitmapWidth;
+        private final float bitmapHeight;
+
+        SidebarBlurDrawable(Bitmap bitmap, float topMargin,
+                float panelWidth, float panelHeight, float radius,
+                float leftX, float rightX) {
+            bitmapWidth = Math.max(1f, bitmap.getWidth());
+            bitmapHeight = Math.max(1f, bitmap.getHeight());
+            shader = new BitmapShader(bitmap,
+                    Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            bitmapPaint.setShader(shader);
+            leftRect.set(leftX, topMargin, leftX + panelWidth,
+                    topMargin + panelHeight);
+            rightRect.set(rightX, topMargin, rightX + panelWidth,
+                    topMargin + panelHeight);
+            leftRadii = new float[] {0, 0, radius, radius,
+                    radius, radius, 0, 0};
+            rightRadii = new float[] {radius, radius, 0, 0,
+                    0, 0, radius, radius};
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect bounds = getBounds();
+            if (bounds.isEmpty()) {
+                return;
+            }
+            float scaleX = bounds.width() / bitmapWidth;
+            float scaleY = bounds.height() / bitmapHeight;
+            shaderMatrix.reset();
+            shaderMatrix.setScale(scaleX, scaleY);
+            shaderMatrix.postTranslate(bounds.left, bounds.top);
+            shader.setLocalMatrix(shaderMatrix);
+            int save = canvas.save();
+            clipPath.reset();
+            clipPath.addRoundRect(leftRect, leftRadii, Path.Direction.CW);
+            canvas.clipPath(clipPath);
+            canvas.drawRect(bounds, bitmapPaint);
+            canvas.restoreToCount(save);
+            save = canvas.save();
+            clipPath.reset();
+            clipPath.addRoundRect(rightRect, rightRadii, Path.Direction.CW);
+            canvas.clipPath(clipPath);
+            canvas.drawRect(bounds, bitmapPaint);
+            canvas.restoreToCount(save);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            bitmapPaint.setAlpha(alpha);
+            invalidateSelf();
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter colorFilter) {
+            bitmapPaint.setColorFilter(colorFilter);
+            invalidateSelf();
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
         }
     }
 
