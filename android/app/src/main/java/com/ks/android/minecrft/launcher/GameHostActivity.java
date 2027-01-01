@@ -3343,6 +3343,21 @@ public class GameHostActivity extends MainActivity {
         return button;
     }
 
+    private ImageView menuIconButton(int drawableRes, String description,
+            View.OnClickListener listener) {
+        ImageView button = new ImageView(this);
+        button.setImageResource(drawableRes);
+        button.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        button.setPadding(dp(10), dp(10), dp(10), dp(10));
+        button.setBackground(pressableBackground(
+                0xFF242A32, dp(10), 0x40FFFFFF, dp(1)));
+        button.setContentDescription(description);
+        button.setClickable(true);
+        button.setFocusable(true);
+        button.setOnClickListener(listener);
+        return button;
+    }
+
     private LinearLayout buildControlPanel() {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -3369,32 +3384,43 @@ public class GameHostActivity extends MainActivity {
         controlDropdownLabel.setClickable(true);
         controlDropdownLabel.setFocusable(true);
         controlDropdownLabel.setOnClickListener(v -> showControlPresetMenu());
-        LinearLayout.LayoutParams dropdownParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
-        dropdownParams.topMargin = dp(6);
-        panel.addView(controlDropdownLabel, dropdownParams);
 
-        TextView edit = menuActionButton("Edit", v -> openControlEditor());
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(controlDropdownLabel, new LinearLayout.LayoutParams(
+                0, dp(42), 1f));
+
+        ImageView edit = menuIconButton(R.drawable.ic_edit, "Edit",
+                v -> openControlEditor());
         LinearLayout.LayoutParams editParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
-        editParams.topMargin = dp(12);
-        panel.addView(edit, editParams);
+                dp(42), dp(42));
+        editParams.leftMargin = dp(8);
+        row.addView(edit, editParams);
+
+        ImageView create = menuIconButton(R.drawable.ic_add, "Create control",
+                v -> promptNewControlPreset());
+        LinearLayout.LayoutParams createParams = new LinearLayout.LayoutParams(
+                dp(42), dp(42));
+        createParams.leftMargin = dp(6);
+        row.addView(create, createParams);
+
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowParams.topMargin = dp(6);
+        panel.addView(row, rowParams);
         return panel;
     }
 
     private void showControlPresetMenu() {
-        final String[] labels = new String[controlPresets.size() + 1];
+        final String[] labels = new String[controlPresets.size()];
         for (int i = 0; i < controlPresets.size(); i++) {
             labels[i] = controlPresets.get(i).name;
         }
-        final int addIndex = labels.length - 1;
-        labels[addIndex] = "+ Add new control";
         new AlertDialog.Builder(this)
                 .setTitle("Select Control")
                 .setItems(labels, (dialog, which) -> {
-                    if (which == addIndex) {
-                        promptNewControlPreset();
-                    } else {
+                    if (which >= 0 && which < controlPresets.size()) {
                         selectControlPreset(controlPresets.get(which));
                     }
                 })
