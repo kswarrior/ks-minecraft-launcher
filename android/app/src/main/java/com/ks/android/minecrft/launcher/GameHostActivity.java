@@ -765,7 +765,10 @@ public class GameHostActivity extends MainActivity {
         if (binding == null || binding.drawable == null) {
             return;
         }
-        Bitmap bitmap = currentBackdropBitmap;
+        // Transparent mode menu surfaces must stay see-through so controls,
+        // HUD elements, and editor toolbars remain visible behind them.
+        Bitmap bitmap = overlayMenuSurfaceStyle == OVERLAY_STYLE_TRANSPARENT
+                ? null : currentBackdropBitmap;
         if (bitmap == null) {
             binding.drawable.setBackdrop(null, 0f, 0f, 1f, 1f);
             return;
@@ -6343,7 +6346,7 @@ public class GameHostActivity extends MainActivity {
 
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
-        column.setPadding(dp(16), dp(14), dp(16), dp(12));
+        column.setPadding(dp(16), dp(70), dp(16), dp(12));
         keyPage.addView(column, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
@@ -6442,6 +6445,9 @@ public class GameHostActivity extends MainActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         keyPage.bringToFront();
+        if (controlEditorTopBar != null) {
+            controlEditorTopBar.bringToFront();
+        }
         if (selectedKeyChip != null) {
             final ScrollView scrollTo = keyScroll;
             final HorizontalScrollView rowScrollTo = selectedKeyRowScroll;
@@ -6475,7 +6481,7 @@ public class GameHostActivity extends MainActivity {
 
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
-        column.setPadding(dp(16), dp(14), dp(16), dp(12));
+        column.setPadding(dp(16), dp(70), dp(16), dp(12));
         page.addView(column, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
@@ -6811,6 +6817,9 @@ public class GameHostActivity extends MainActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         page.bringToFront();
+        if (controlEditorTopBar != null) {
+            controlEditorTopBar.bringToFront();
+        }
     }
 
     private LinearLayout.LayoutParams configSectionLabelParams(int topMarginPx) {
