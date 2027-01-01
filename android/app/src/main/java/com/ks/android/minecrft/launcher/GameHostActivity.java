@@ -243,7 +243,19 @@ public class GameHostActivity extends MainActivity {
     private ControlPreset activeControlPreset;
     private int controlIdCounter;
     private final Handler controlClickHandler = new Handler(Looper.getMainLooper());
+    private final Handler controlVisibilityHandler = new Handler(Looper.getMainLooper());
+    private final Runnable controlVisibilityRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (controlOverlayLayer == null || !runtimeStarted || failed) {
+                return;
+            }
+            refreshControlVisibility(false);
+            controlVisibilityHandler.postDelayed(this, 300L);
+        }
+    };
     private int controlPulseGeneration;
+    private boolean controlInWorld;
     private int syntheticTouchPointerId = -1;
     private float syntheticTouchDownX;
     private float syntheticTouchDownY;
@@ -294,6 +306,8 @@ public class GameHostActivity extends MainActivity {
         float height = 52f;
         int actionModes = 8;
         int clickDurationMs = 100;
+        boolean showInGame = true;
+        boolean showOutGame = true;
     }
 
     private static final int CONTROL_BORDER_TOP = 1;
@@ -305,7 +319,8 @@ public class GameHostActivity extends MainActivity {
     private static final int CONTROL_ACTION_CLICK = 2;
     private static final int CONTROL_ACTION_DOUBLE = 4;
     private static final int CONTROL_ACTION_SINGLE = 8;
-    private static final int CONTROL_ACTION_ALL = 15;
+    private static final int CONTROL_ACTION_AUTO = 16;
+    private static final int CONTROL_ACTION_ALL = 31;
 
     private static final int CONTROL_MOUSE_LEFT = -1;
     private static final int CONTROL_MOUSE_RIGHT = -2;
@@ -3503,6 +3518,8 @@ public class GameHostActivity extends MainActivity {
                                 }
                                 item.clickDurationMs = Math.max(10, Math.min(5000,
                                         itemJson.optInt("clickDurationMs", 100)));
+                                item.showInGame = itemJson.optBoolean("showInGame", true);
+                                item.showOutGame = itemJson.optBoolean("showOutGame", true);
                                 preset.items.add(item);
                             }
                         }
@@ -3542,6 +3559,9 @@ public class GameHostActivity extends MainActivity {
 
     private static int normalizeControlActionModes(int modes) {
         int value = modes & CONTROL_ACTION_ALL;
+        if ((value & CONTROL_ACTION_AUTO) != 0) {
+            return CONTROL_ACTION_AUTO;
+        }
         if ((value & CONTROL_ACTION_SINGLE) != 0) {
             return CONTROL_ACTION_SINGLE;
         }
@@ -3562,6 +3582,11 @@ public class GameHostActivity extends MainActivity {
         }
         if ("hold".equals(value)) {
             return CONTROL_ACTION_HOLD;
+        }
+        if ("auto".equals(value) || "normal".equals(value)
+                || "adaptive".equals(value) || "smart".equals(value)
+                || "same".equals(value)) {
+            return CONTROL_ACTION_AUTO;
         }
         return CONTROL_ACTION_SINGLE;
     }
@@ -3600,6 +3625,8 @@ public class GameHostActivity extends MainActivity {
                             normalizeControlActionModes(item.actionModes));
                     itemJson.put("clickDurationMs", Math.max(10,
                             Math.min(5000, item.clickDurationMs)));
+                    itemJson.put("showInGame", item.showInGame);
+                    itemJson.put("showOutGame", item.showOutGame);
                     controls.put(itemJson);
                 }
                 presetJson.put("controls", controls);
@@ -4384,6 +4411,7 @@ public class GameHostActivity extends MainActivity {
             createControlView(item);
         }
         positionAllControlViews();
+        refreshControlVisibility(true);
     }
 
     private int controlWidthPx(ControlItem item) {
@@ -4426,6 +4454,7 @@ public class GameHostActivity extends MainActivity {
                 item.borderSides,
                 joystick));
         view.setAlpha(1f);
+        applyControlVisibility(view, item);
         ViewGroup.LayoutParams lp = view.getLayoutParams();
         if (lp != null) {
             int width = controlWidthPx(item);
@@ -4468,6 +4497,49 @@ public class GameHostActivity extends MainActivity {
             if (child != null && child.getTag() instanceof ControlItem) {
                 positionControlView(child, (ControlItem) child.getTag());
             }
+        }
+    }
+
+    private boolean shouldShowControl(ControlItem item, boolean inWorld) {
+        if (item == null) {
+            return true;
+        }
+        return inWorld ? item.showInGame : item.showOutGame;
+    }
+
+    private void applyControlVisibility(View view, ControlItem item) {
+        if (view == null || item == null) {
+            return;
+        }
+        boolean visible = controlEditorActive || shouldShowControl(item, controlInWorld);
+        view.setVisibility(visible ? View.VISIBLE : View.GONE);
+    }
+
+    private void refreshControlVisibility(boolean force) {
+        if (controlOverlayLayer == null) {
+            return;
+        }
+        boolean inWorld = isGameplayInputMode();
+        if (!force && inWorld == controlInWorld) {
+            return;
+        }
+        boolean changed = inWorld != controlInWorld;
+        controlInWorld = inWorld;
+        boolean hidControl = false;
+        for (int i = 0; i < controlOverlayLayer.getChildCount(); i++) {
+            View child = controlOverlayLayer.getChildAt(i);
+            if (child == null || !(child.getTag() instanceof ControlItem)) {
+                continue;
+            }
+            ControlItem item = (ControlItem) child.getTag();
+            boolean visible = controlEditorActive || shouldShowControl(item, inWorld);
+            child.setVisibility(visible ? View.VISIBLE : View.GONE);
+            if (!visible) {
+                hidControl = true;
+            }
+        }
+        if (changed || hidControl) {
+            releaseAllControlKeys();
         }
     }
 
@@ -4619,6 +4691,7 @@ public class GameHostActivity extends MainActivity {
             private boolean fingerDown;
             private boolean pulseKeyDown;
             private boolean holdKeyDown;
+            private boolean autoKeyDown;
             private boolean clickLoopActive;
             private final Set<Integer> activeJoystickKeys = new HashSet<>();
 
@@ -4635,6 +4708,13 @@ public class GameHostActivity extends MainActivity {
                 } else if (item.keyCode != 0) {
                     holdKeyDown = true;
                     setControlKeyHeld(item.keyCode, true);
+                }
+            }
+
+            private void releaseAuto() {
+                if (autoKeyDown) {
+                    autoKeyDown = false;
+                    setControlKeyHeld(item.keyCode, false);
                 }
             }
 
@@ -4753,6 +4833,7 @@ public class GameHostActivity extends MainActivity {
                     }
                     int action = event.getActionMasked();
                     int modes = normalizeControlActionModes(item.actionModes);
+                    boolean auto = (modes & CONTROL_ACTION_AUTO) != 0;
                     boolean hold = (modes & CONTROL_ACTION_HOLD) != 0;
                     boolean click = (modes & CONTROL_ACTION_CLICK) != 0;
                     boolean doubleClick =
@@ -4761,7 +4842,17 @@ public class GameHostActivity extends MainActivity {
                         fingerDown = true;
                         v.setPressed(true);
                         v.setAlpha(0.72f);
-                        if (click && hold) {
+                        if (auto) {
+                            // Auto: behaves like a normal key. Press-and-hold
+                            // keeps the key held; a quick tap sends a click.
+                            clickLoopActive = false;
+                            stopPulseSequence();
+                            releaseHold();
+                            if (item.keyCode != 0 && !autoKeyDown) {
+                                autoKeyDown = true;
+                                setControlKeyHeld(item.keyCode, true);
+                            }
+                        } else if (click && hold) {
                             // Combined Clicking + Hold: tap toggles continuous
                             // clicking on/off until tapped again.
                             if (clickLoopActive) {
@@ -4790,6 +4881,9 @@ public class GameHostActivity extends MainActivity {
                     if (action == MotionEvent.ACTION_UP) {
                         fingerDown = false;
                         v.setPressed(false);
+                        if (auto) {
+                            releaseAuto();
+                        }
                         updateControlView((TextView) v, item);
                         if (click && !hold) {
                             // Stop repeating, but let the current key pulse
@@ -4805,6 +4899,7 @@ public class GameHostActivity extends MainActivity {
                         updateControlView((TextView) v, item);
                         stopPulseSequence();
                         releaseHold();
+                        releaseAuto();
                         return true;
                     }
                     return true;
