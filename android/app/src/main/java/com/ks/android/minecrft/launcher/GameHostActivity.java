@@ -2,7 +2,6 @@ package com.ks.android.minecrft.launcher;
 
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
-import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -4090,6 +4089,8 @@ public class GameHostActivity extends MainActivity {
 
     private void closeControlEditor(boolean reloadFromDisk) {
         closeControlConfigPage();
+        closeActiveModeDialog();
+        closeAddControlMenu();
         controlEditorActive = false;
         if (controlEditorTopBar != null) {
             controlEditorTopBar.animate().cancel();
@@ -4108,7 +4109,10 @@ public class GameHostActivity extends MainActivity {
         HorizontalScrollView scroll = new HorizontalScrollView(this);
         scroll.setHorizontalScrollBarEnabled(false);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        scroll.setBackground(roundedBackground(0xE615181D, dp(12), 0x40FFFFFF, dp(1)));
+        SidebarBackdropDrawable barBackground =
+                modeSurfaceDrawable(dp(12), 0x40FFFFFF, dp(1));
+        scroll.setBackground(barBackground);
+        bindModeBackdrop(scroll, barBackground, false);
         scroll.setPadding(dp(6), dp(6), dp(6), dp(6));
 
         LinearLayout row = new LinearLayout(this);
@@ -4266,7 +4270,6 @@ public class GameHostActivity extends MainActivity {
         cardParams.leftMargin = dp(12);
         cardParams.topMargin = dp(66);
         card.setAlpha(0f);
-        card.setTag(card);
         modal.addView(card, cardParams);
         modal.setTag(card);
         activeAddControlMenu = modal;
@@ -5109,6 +5112,7 @@ public class GameHostActivity extends MainActivity {
         configBorderChips.clear();
         configModeToggles.clear();
         updatingConfigControls = false;
+        closeActiveModeDialog();
     }
 
     private String configKeyButtonLabel(ControlItem item) {
@@ -5142,7 +5146,9 @@ public class GameHostActivity extends MainActivity {
         }
         closeConfigKeyPage();
         FrameLayout keyPage = new FrameLayout(this);
-        keyPage.setBackgroundColor(0xF2101216);
+        SidebarBackdropDrawable keyBackground = modeSurfaceDrawable(0, 0, 0);
+        keyPage.setBackground(keyBackground);
+        bindModeBackdrop(keyPage, keyBackground, true);
         keyPage.setClickable(true);
         keyPage.setFocusable(true);
 
@@ -5272,7 +5278,9 @@ public class GameHostActivity extends MainActivity {
         configControlItem = item;
 
         FrameLayout page = new FrameLayout(this);
-        page.setBackgroundColor(0xF2101216);
+        SidebarBackdropDrawable pageBackground = modeSurfaceDrawable(0, 0, 0);
+        page.setBackground(pageBackground);
+        bindModeBackdrop(page, pageBackground, true);
         page.setClickable(true);
         page.setFocusable(true);
 
@@ -5711,7 +5719,8 @@ public class GameHostActivity extends MainActivity {
         chip.setClickable(true);
         chip.setFocusable(true);
         chip.setBackground(pressableBackground(
-                0xFF242A32, dp(9), 0x40FFFFFF, dp(1)));
+                overlayElementFill(overlayButtonStyle, 0xFF242A32), dp(9),
+                overlayElementBorder(overlayButtonStyle), dp(1)));
         return chip;
     }
 
@@ -5719,12 +5728,14 @@ public class GameHostActivity extends MainActivity {
         if (chip == null) {
             return;
         }
-        int accent = overlayAccent | 0xFF000000;
-        chip.setTextColor(selected ? 0xFFFFFFFF : 0xFFB0B7C3);
+        int selectedFill = overlayButtonStyle == OVERLAY_STYLE_TRANSPARENT
+                ? accentColor(0x66) : (overlayAccent | 0xFF000000);
+        int unselectedFill = overlayElementFill(overlayButtonStyle, 0xFF242A32);
+        chip.setTextColor(selected ? 0xFFFFFFFF : 0xFFD0D5DD);
         chip.setBackground(pressableBackground(
-                selected ? accent : 0xFF242A32,
+                selected ? selectedFill : unselectedFill,
                 dp(9),
-                selected ? 0xCCFFFFFF : 0x40FFFFFF,
+                selected ? accentColor(0xCC) : overlayElementBorder(overlayButtonStyle),
                 dp(1)));
     }
 
@@ -6507,6 +6518,8 @@ public class GameHostActivity extends MainActivity {
     private void setModeMenuOpen(boolean open) {
         if (!open) {
             setControlDropdownOpen(false);
+            closeActiveModeDialog();
+            closeAddControlMenu();
         }
         modeMenuOpen = open;
         final int token = ++menuCaptureToken;
@@ -6784,6 +6797,7 @@ public class GameHostActivity extends MainActivity {
         private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path clipPath = new Path();
         private final Path strokePath = new Path();
+        private final Matrix shaderMatrix = new Matrix();
         private final RectF drawRect = new RectF();
         private final RectF strokeRect = new RectF();
         private final float strokeWidth;
@@ -6800,7 +6814,7 @@ public class GameHostActivity extends MainActivity {
                                     cornerRadius, cornerRadius, 0, 0}
                             : new float[] {cornerRadius, cornerRadius, 0, 0,
                                     0, 0, cornerRadius, cornerRadius},
-                    fillColor, 0, 0f);
+                    fillColor, 0, 0);
         }
 
         SidebarBackdropDrawable(float cornerRadius, int fillColor,
