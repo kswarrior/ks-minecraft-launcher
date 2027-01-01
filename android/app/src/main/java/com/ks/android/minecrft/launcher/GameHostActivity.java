@@ -5338,6 +5338,29 @@ public class GameHostActivity extends MainActivity {
             syntheticTouchPrimaryDown = false;
         }
         syntheticTouchPointerId = -1;
+        syntheticTouchMoved = false;
+        syntheticTouchGameplay = false;
+        syntheticTouchAccumX = 0f;
+        syntheticTouchAccumY = 0f;
+    }
+
+    private void beginGameMouseTouch(MotionEvent event, int index) {
+        releaseSyntheticTouchMouse();
+        syntheticTouchPointerId = event.getPointerId(index);
+        float x = event.getX(index);
+        float y = event.getY(index);
+        syntheticTouchDownX = x;
+        syntheticTouchDownY = y;
+        syntheticTouchLastX = x;
+        syntheticTouchLastY = y;
+        syntheticTouchAccumX = 0f;
+        syntheticTouchAccumY = 0f;
+        syntheticTouchMoved = false;
+        syntheticTouchGameplay = isGameplayPointerLocked();
+        if (!syntheticTouchGameplay) {
+            syntheticTouchPrimaryDown = true;
+            sendSyntheticMouseButtonDown(MotionEvent.BUTTON_PRIMARY, x, y, false);
+        }
     }
 
     private boolean handleGameMouseTouch(MotionEvent event) {
@@ -5350,15 +5373,11 @@ public class GameHostActivity extends MainActivity {
         }
         int action = event.getActionMasked();
         switch (action) {
-            case MotionEvent.ACTION_DOWN: {
-                releaseSyntheticTouchMouse();
-                syntheticTouchPointerId = event.getPointerId(0);
-                float x = event.getX(0);
-                float y = event.getY(0);
-                syntheticTouchLastX = x;
-                syntheticTouchLastY = y;
-                syntheticTouchPrimaryDown = true;
-                sendSyntheticMouseButtonDown(MotionEvent.BUTTON_PRIMARY, x, y);
+            case MotionEvent.ACTION_DOWN:
+            case MotionEvent.ACTION_POINTER_DOWN: {
+                if (syntheticTouchPointerId < 0) {
+                    beginGameMouseTouch(event, event.getActionIndex());
+                }
                 return true;
             }
             case MotionEvent.ACTION_MOVE: {
@@ -5373,7 +5392,27 @@ public class GameHostActivity extends MainActivity {
                 float dy = y - syntheticTouchLastY;
                 syntheticTouchLastX = x;
                 syntheticTouchLastY = y;
-                sendSyntheticMouseButtonMove(x, y, dx, dy);
+                if (syntheticTouchGameplay) {
+                    syntheticTouchAccumX += dx;
+                    syntheticTouchAccumY += dy;
+                    if (!syntheticTouchMoved) {
+                        float slop = ViewConfiguration.get(this).getScaledTouchSlop();
+                        if (Math.hypot(syntheticTouchAccumX, syntheticTouchAccumY)
+                                <= slop) {
+                            return true;
+                        }
+                        syntheticTouchMoved = true;
+                        float moveX = syntheticTouchAccumX;
+                        float moveY = syntheticTouchAccumY;
+                        syntheticTouchAccumX = 0f;
+                        syntheticTouchAccumY = 0f;
+                        sendSyntheticRelativeMouseMove(moveX, moveY);
+                    } else {
+                        sendSyntheticRelativeMouseMove(dx, dy);
+                    }
+                } else {
+                    sendSyntheticMouseButtonMove(x, y, dx, dy);
+                }
                 return true;
             }
             case MotionEvent.ACTION_UP:
@@ -5383,6 +5422,16 @@ public class GameHostActivity extends MainActivity {
                 }
                 int actionIndex = event.getActionIndex();
                 if (syntheticTouchPointerId != event.getPointerId(actionIndex)) {
+                    return true;
+                }
+                if (syntheticTouchGameplay) {
+                    if (!syntheticTouchMoved) {
+                        sendSyntheticMouseButtonDown(
+                                MotionEvent.BUTTON_PRIMARY, 0f, 0f, true);
+                        sendSyntheticMouseButtonUp(
+                                MotionEvent.BUTTON_PRIMARY, 0f, 0f);
+                    }
+                    releaseSyntheticTouchMouse();
                     return true;
                 }
                 int index = event.findPointerIndex(syntheticTouchPointerId);
