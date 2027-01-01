@@ -3439,6 +3439,27 @@ public class GameHostActivity extends MainActivity {
         preset.items.add(defaultControlItem(
                 "default-pause", "button", "Pause", "Esc", KeyEvent.KEYCODE_ESCAPE,
                 0.94f, 0.03f, 68f, 42f));
+        applyDefaultControlVisibility(preset);
+    }
+
+    private static boolean isAlwaysVisibleDefaultControl(String id) {
+        return "default-inventory".equals(id)
+                || "default-chat".equals(id)
+                || "default-pause".equals(id);
+    }
+
+    private static void applyDefaultControlVisibility(ControlPreset preset) {
+        if (preset == null) {
+            return;
+        }
+        for (ControlItem item : preset.items) {
+            if (item == null || item.id == null || !item.id.startsWith("default-")) {
+                continue;
+            }
+            boolean always = isAlwaysVisibleDefaultControl(item.id);
+            item.showInGame = true;
+            item.showOutGame = always;
+        }
     }
 
     private void loadControlPresets() {
@@ -3545,10 +3566,15 @@ public class GameHostActivity extends MainActivity {
             populateDefaultControls(defaultPreset);
             seededDefaults = true;
         }
+        boolean migratedDefaults = false;
+        if (storedVersion < 3) {
+            applyDefaultControlVisibility(defaultPreset);
+            migratedDefaults = true;
+        }
         ControlPreset selected = findControlPreset(selectedName);
         activeControlPreset = selected != null ? selected : defaultPreset;
         updateControlDropdownLabel();
-        if (seededDefaults) {
+        if (seededDefaults || migratedDefaults) {
             saveControlPresets(false);
         }
     }
@@ -3601,7 +3627,7 @@ public class GameHostActivity extends MainActivity {
         }
         try {
             JSONObject root = new JSONObject();
-            root.put("version", 2);
+            root.put("version", 3);
             root.put("selected", activeControlPreset != null
                     ? activeControlPreset.name : "Default");
             JSONArray presets = new JSONArray();
