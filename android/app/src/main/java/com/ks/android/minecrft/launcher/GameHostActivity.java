@@ -112,6 +112,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -190,6 +191,17 @@ public class GameHostActivity extends MainActivity {
     private static final int OVERLAY_STYLE_DARK = 0;
     private static final int OVERLAY_STYLE_TRANSPARENT = 1;
     private static final int OVERLAY_STYLE_THEME_SHADE = 2;
+    private static final int[] MENU_THEME_COLORS = {
+            0xFF006400, 0xFFFF3B30, 0xFFFF9500, 0xFFFFCC00,
+            0xFF34C759, 0xFF00C7BE, 0xFF007AFF, 0xFF5856D6,
+            0xFFAF52DE, 0xFFFF2D55, 0xFF8E8E93
+    };
+    private static final String[] OVERLAY_STYLE_LABELS = {
+            "Dark", "Transparent", "Theme shade"
+    };
+    private static final int[] OVERLAY_STYLE_VALUES = {
+            OVERLAY_STYLE_DARK, OVERLAY_STYLE_TRANSPARENT, OVERLAY_STYLE_THEME_SHADE
+    };
 
     private int overlayAccent = DEFAULT_THEME_COLOR;
     private float overlayMenuBlur = DEFAULT_MENU_BLUR;
@@ -233,7 +245,23 @@ public class GameHostActivity extends MainActivity {
     private LinearLayout modeMenuLeftFeatures;
     private LinearLayout leftControlPanel;
     private LinearLayout leftHudPanel;
+    private LinearLayout leftThemePanel;
     private LinearLayout leftFeaturePanel;
+    private int leftMenuTabIndex;
+    private final ArrayList<View> themeColorSwatches = new ArrayList<>();
+    private final ArrayList<Integer> themeColorValues = new ArrayList<>();
+    private EditText themeCustomColorInput;
+    private TextView themeApplyButton;
+    private ThemeStyleGroup themeSurfaceGroup;
+    private ThemeStyleGroup themeButtonGroup;
+    private ThemeStyleGroup themeDropdownGroup;
+    private ThemeStyleGroup themeToggleGroup;
+    private ThemeStyleGroup themeSliderGroup;
+    private ThemeStyleGroup themeCardGroup;
+    private ConfigSliderRow themeBlurSlider;
+    private ConfigSliderRow themeOpacitySlider;
+    private final Handler themeHandler = new Handler(Looper.getMainLooper());
+    private final Runnable themeBackdropRefreshRunnable = this::refreshMenuBackdropForTheme;
     private TextView controlDropdownLabel;
     private ScrollView controlDropdownContainer;
     private LinearLayout controlDropdownList;
@@ -409,6 +437,21 @@ public class GameHostActivity extends MainActivity {
 
     private interface ControlToggleCallback {
         boolean onToggle(boolean next);
+    }
+
+    private static final class ThemeStyleChip {
+        final int style;
+        final TextView view;
+
+        ThemeStyleChip(int style, TextView view) {
+            this.style = style;
+            this.view = view;
+        }
+    }
+
+    private static final class ThemeStyleGroup {
+        LinearLayout view;
+        final ArrayList<ThemeStyleChip> chips = new ArrayList<>();
     }
 
     private static final class ConfigSliderRow {
