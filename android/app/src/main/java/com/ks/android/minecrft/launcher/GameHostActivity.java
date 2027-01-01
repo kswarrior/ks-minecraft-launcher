@@ -256,13 +256,17 @@ public class GameHostActivity extends MainActivity {
     private boolean syntheticTouchMoved;
     private boolean syntheticTouchGameplay;
     private boolean syntheticTouchPrimaryDown;
-    private boolean nativeCursorLocked;
+    private boolean syntheticTouchHoldArmed;
+    private boolean syntheticTouchHoldTriggered;
+    private volatile boolean nativeCursorLocked;
     private float syntheticMouseX = Float.NaN;
     private float syntheticMouseY = Float.NaN;
     private int syntheticMouseButtonsDown;
     private long syntheticMouseGestureDownTime;
     private boolean syntheticMouseGestureRelative;
     private final Map<Integer, Integer> syntheticMouseButtonCounts = new HashMap<>();
+    private final Handler syntheticTouchHandler = new Handler(Looper.getMainLooper());
+    private final Runnable syntheticTouchHoldRunnable = this::triggerSyntheticTouchHold;
     private final Handler pluginHandler = new Handler(Looper.getMainLooper());
     private final Object statusLock = new Object();
 
@@ -308,6 +312,7 @@ public class GameHostActivity extends MainActivity {
     private static final int CONTROL_MOUSE_MIDDLE = -3;
     private static final int CONTROL_MOUSE_BACK = -4;
     private static final int CONTROL_MOUSE_FORWARD = -5;
+    private static final long GAMEPLAY_TOUCH_HOLD_MS = 350L;
     private static final int CONTROL_MOUSE_SCROLL_UP = -6;
     private static final int CONTROL_MOUSE_SCROLL_DOWN = -7;
 
