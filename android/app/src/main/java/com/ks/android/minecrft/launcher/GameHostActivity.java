@@ -5088,11 +5088,13 @@ public class GameHostActivity extends MainActivity {
         coords[0].pressure = motionAction == MotionEvent.ACTION_BUTTON_PRESS
                 || motionAction == MotionEvent.ACTION_DOWN ? 1f : 0f;
         coords[0].size = 1f;
-        if (relativeX != 0f) {
-            coords[0].setAxisValue(MotionEvent.AXIS_RELATIVE_X, relativeX);
-        }
-        if (relativeY != 0f) {
-            coords[0].setAxisValue(MotionEvent.AXIS_RELATIVE_Y, relativeY);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (relativeX != 0f) {
+                coords[0].setAxisValue(MotionEvent.AXIS_RELATIVE_X, relativeX);
+            }
+            if (relativeY != 0f) {
+                coords[0].setAxisValue(MotionEvent.AXIS_RELATIVE_Y, relativeY);
+            }
         }
         if (verticalScroll != 0f) {
             coords[0].setAxisValue(MotionEvent.AXIS_VSCROLL, verticalScroll);
