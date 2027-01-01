@@ -4770,16 +4770,18 @@ public class GameHostActivity extends MainActivity {
             return;
         }
         final int touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
-        toolbar.setOnTouchListener(new View.OnTouchListener() {
+        View.OnTouchListener listener = new View.OnTouchListener() {
             private float downRawX;
             private float downRawY;
             private float startTransX;
             private float startTransY;
             private boolean moved;
+            private View pressedChild;
 
             @Override
             public boolean onTouch(View v, MotionEvent event) {
-                View parent = v.getParent() instanceof View ? (View) v.getParent() : null;
+                View parent = toolbar.getParent() instanceof View
+                        ? (View) toolbar.getParent() : null;
                 if (parent == null) {
                     return false;
                 }
@@ -4787,41 +4789,77 @@ public class GameHostActivity extends MainActivity {
                     case MotionEvent.ACTION_DOWN:
                         downRawX = event.getRawX();
                         downRawY = event.getRawY();
-                        startTransX = v.getTranslationX();
-                        startTransY = v.getTranslationY();
+                        startTransX = toolbar.getTranslationX();
+                        startTransY = toolbar.getTranslationY();
                         moved = false;
+                        pressedChild = v != toolbar ? v : null;
+                        if (pressedChild != null) {
+                            pressedChild.setPressed(true);
+                        }
                         return true;
                     case MotionEvent.ACTION_MOVE: {
                         float dx = event.getRawX() - downRawX;
                         float dy = event.getRawY() - downRawY;
                         if (!moved && Math.hypot(dx, dy) > touchSlop) {
                             moved = true;
+                            if (pressedChild != null) {
+                                pressedChild.setPressed(false);
+                            }
                         }
                         if (moved) {
                             FrameLayout.LayoutParams params =
-                                    (FrameLayout.LayoutParams) v.getLayoutParams();
-                            float baseX = (parent.getWidth() - v.getWidth()) / 2f;
+                                    (FrameLayout.LayoutParams)
+                                            toolbar.getLayoutParams();
+                            float baseX = (parent.getWidth()
+                                    - toolbar.getWidth()) / 2f;
                             float baseY = params.topMargin;
                             float maxTx = Math.max(0f,
-                                    parent.getWidth() - v.getWidth() - baseX);
-                            float minTx = -Math.min(baseX, Math.max(0f, baseX));
-                            float maxTy = Math.max(0f,
-                                    parent.getHeight() - v.getHeight() - baseY);
-                            v.setTranslationX(clampRange(startTransX + dx,
+                                    parent.getWidth() - toolbar.getWidth() - baseX);
+                            float minTx = -Math.max(0f, baseX);
+                            float maxTy = Math.max(0f, parent.getHeight()
+                                    - toolbar.getHeight() - baseY);
+                            toolbar.setTranslationX(clampRange(startTransX + dx,
                                     minTx, maxTx));
-                            v.setTranslationY(clampRange(startTransY + dy,
+                            toolbar.setTranslationY(clampRange(startTransY + dy,
                                     -baseY, maxTy));
                         }
                         return true;
                     }
                     case MotionEvent.ACTION_UP:
+                        if (pressedChild != null) {
+                            pressedChild.setPressed(false);
+                        }
+                        if (!moved && pressedChild != null
+                                && pressedChild.isClickable()) {
+                            pressedChild.performClick();
+                        }
+                        pressedChild = null;
+                        return true;
                     case MotionEvent.ACTION_CANCEL:
+                        if (pressedChild != null) {
+                            pressedChild.setPressed(false);
+                        }
+                        pressedChild = null;
                         return true;
                     default:
                         return true;
                 }
             }
-        });
+        };
+        attachToolbarDragListener(toolbar, listener);
+    }
+
+    private void attachToolbarDragListener(View view, View.OnTouchListener listener) {
+        if (view == null) {
+            return;
+        }
+        view.setOnTouchListener(listener);
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                attachToolbarDragListener(group.getChildAt(i), listener);
+            }
+        }
     }
 
     private void resetToolbarPosition(View toolbar) {
