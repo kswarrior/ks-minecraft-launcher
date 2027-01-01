@@ -12,6 +12,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.Matrix;
 import android.graphics.Paint;
@@ -51,6 +52,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -189,6 +191,13 @@ public class GameHostActivity extends MainActivity {
     private FrameLayout controlOverlayLayer;
     private View controlEditorTopBar;
     private boolean controlEditorActive;
+    private View controlConfigPage;
+    private ControlItem configControlItem;
+    private TextView configBgColorButton;
+    private TextView configTextColorButton;
+    private TextView configBorderColorButton;
+    private final ArrayList<TextView> configKeyChips = new ArrayList<>();
+    private final ArrayList<TextView> configBorderChips = new ArrayList<>();
     private int dynamicFeatureCounter;
     private final ArrayList<ControlPreset> controlPresets = new ArrayList<>();
     private final Map<Integer, Integer> controlHeldKeyCounts = new HashMap<>();
@@ -212,6 +221,23 @@ public class GameHostActivity extends MainActivity {
         int keyCode = 0;
         float x = 0.5f;
         float y = 0.5f;
+        int backgroundColor = 0xDD242A32;
+        int textColor = 0xFFFFFFFF;
+        int borderColor = 0x99FFFFFF;
+        float cornerRadius = 10f;
+        int borderSides = 15;
+        float width = 78f;
+        float height = 52f;
+    }
+
+    private static final int CONTROL_BORDER_TOP = 1;
+    private static final int CONTROL_BORDER_RIGHT = 2;
+    private static final int CONTROL_BORDER_BOTTOM = 4;
+    private static final int CONTROL_BORDER_LEFT = 8;
+    private static final int CONTROL_BORDER_ALL = 15;
+
+    private interface ControlProgressCallback {
+        void onValue(int value);
     }
 
     private static final class ControlPreset {
