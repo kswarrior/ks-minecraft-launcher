@@ -546,6 +546,78 @@ public class GameHostActivity extends MainActivity {
         return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), content, null);
     }
 
+    private Drawable configInputBackground() {
+        final int lineHeight = Math.max(1, dp(1));
+        final int idleColor = 0x66FFFFFF;
+        final int focusedColor = overlayAccent | 0xFF000000;
+        return new Drawable() {
+            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private int currentColor = idleColor;
+
+            @Override
+            protected boolean onStateChange(int[] state) {
+                boolean focused = false;
+                if (state != null) {
+                    for (int s : state) {
+                        if (s == android.R.attr.state_focused) {
+                            focused = true;
+                            break;
+                        }
+                    }
+                }
+                int nextColor = focused ? focusedColor : idleColor;
+                if (nextColor != currentColor) {
+                    currentColor = nextColor;
+                    invalidateSelf();
+                }
+                return true;
+            }
+
+            @Override
+            public boolean isStateful() {
+                return true;
+            }
+
+            @Override
+            public void draw(Canvas canvas) {
+                Rect bounds = getBounds();
+                if (bounds.isEmpty()) {
+                    return;
+                }
+                paint.setColor(currentColor);
+                canvas.drawRect(bounds.left, bounds.bottom - lineHeight,
+                        bounds.right, bounds.bottom, paint);
+            }
+
+            @Override
+            public void setAlpha(int alpha) {
+                paint.setAlpha(alpha);
+                invalidateSelf();
+            }
+
+            @Override
+            public void setColorFilter(ColorFilter colorFilter) {
+                paint.setColorFilter(colorFilter);
+                invalidateSelf();
+            }
+
+            @Override
+            public int getOpacity() {
+                return PixelFormat.TRANSLUCENT;
+            }
+        };
+    }
+
+    private void styleConfigInput(EditText input) {
+        if (input == null) {
+            return;
+        }
+        input.setBackground(configInputBackground());
+        input.setTextColor(0xFFF2F4F7);
+        input.setHintTextColor(0xFF8B93A1);
+        input.setPadding(dp(4), dp(6), dp(4), dp(8));
+    }
+
     private int menuOverlayColor() {
         int alpha = Math.round(overlayMenuOpacity * 255f / 100f);
         alpha = Math.max(0, Math.min(255, alpha));
@@ -3338,6 +3410,7 @@ public class GameHostActivity extends MainActivity {
             ControlNameCallback callback) {
         EditText input = new EditText(this);
         input.setSingleLine(true);
+        styleConfigInput(input);
         input.setHint("Control name");
         if (initial != null) {
             input.setText(initial);
@@ -4392,13 +4465,11 @@ public class GameHostActivity extends MainActivity {
         EditText durationInput = new EditText(this);
         durationInput.setSingleLine(true);
         durationInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        durationInput.setTextColor(0xFFF2F4F7);
+        styleConfigInput(durationInput);
         durationInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         durationInput.setGravity(Gravity.CENTER);
         durationInput.setSelectAllOnFocus(true);
-        durationInput.setBackground(roundedBackground(
-                0xFF242A32, dp(10), 0x40FFFFFF, dp(1)));
-        durationInput.setPadding(dp(10), 0, dp(10), 0);
+        durationInput.setPadding(dp(6), 0, dp(6), dp(6));
         int initialDuration = Math.max(10, Math.min(5000, item.clickDurationMs));
         durationInput.setText(String.valueOf(initialDuration));
         durationInput.setSelection(durationInput.getText().length());
@@ -4848,6 +4919,7 @@ public class GameHostActivity extends MainActivity {
 
         EditText input = new EditText(this);
         input.setSingleLine(true);
+        styleConfigInput(input);
         input.setHint("#AARRGGBB");
         input.setText(formatControlColor(currentColor));
         input.setSelection(input.getText().length());
