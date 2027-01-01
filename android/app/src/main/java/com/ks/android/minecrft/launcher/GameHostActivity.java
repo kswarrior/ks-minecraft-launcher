@@ -47,6 +47,7 @@ import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.PixelCopy;
+import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
@@ -190,6 +191,7 @@ public class GameHostActivity extends MainActivity {
     private SidebarBackdropDrawable modeMenuLeftBackground;
     private SidebarBackdropDrawable modeMenuRightBackground;
     private Bitmap currentBackdropBitmap;
+    private ImageView menuBlurLayer;
     private final ArrayList<BackdropBinding> backdropBindings = new ArrayList<>();
     private View activeModeDialog;
     private View activeAddControlMenu;
@@ -954,6 +956,13 @@ public class GameHostActivity extends MainActivity {
                 ? (overlayAccent & 0x00FFFFFF)
                 : 0x0015181D;
         return (alpha << 24) | rgb;
+    }
+
+    private int menuScrimColor() {
+        float opacity = Math.max(0f, Math.min(100f, overlayMenuOpacity));
+        int alpha = Math.round(opacity * 0x99 / 100f);
+        alpha = Math.max(0, Math.min(0xFF, alpha));
+        return alpha << 24;
     }
 
     private TextView menuFeatureButton(String label) {
@@ -8235,8 +8244,19 @@ public class GameHostActivity extends MainActivity {
         root.setSoundEffectsEnabled(false);
         root.setOnTouchListener((v, event) -> handleGameMouseTouch(event));
 
+        ImageView blurLayer = new ImageView(this);
+        blurLayer.setScaleType(ImageView.ScaleType.FIT_XY);
+        blurLayer.setClickable(false);
+        blurLayer.setFocusable(false);
+        blurLayer.setAlpha(1f);
+        blurLayer.setVisibility(View.GONE);
+        menuBlurLayer = blurLayer;
+        root.addView(blurLayer, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
         View scrim = new View(this);
-        scrim.setBackgroundColor(0x99000000);
+        scrim.setBackgroundColor(menuScrimColor());
         scrim.setVisibility(View.GONE);
         scrim.setOnClickListener(v -> setModeMenuOpen(false));
         root.addView(scrim, new FrameLayout.LayoutParams(
@@ -8648,6 +8668,9 @@ public class GameHostActivity extends MainActivity {
         scrim.animate().cancel();
         left.animate().cancel();
         right.animate().cancel();
+        if (menuBlurLayer != null) {
+            menuBlurLayer.animate().cancel();
+        }
         if (open) {
             scrim.setVisibility(View.GONE);
             left.setVisibility(View.GONE);
@@ -8670,6 +8693,19 @@ public class GameHostActivity extends MainActivity {
 
     private void animateMenuOpen(View scrim, View left, View right) {
         int slide = Math.max(dp(420), Math.max(left.getWidth(), right.getWidth()));
+        if (menuBlurLayer != null) {
+            menuBlurLayer.animate().cancel();
+            if (menuBlurLayer.getVisibility() == View.VISIBLE) {
+                menuBlurLayer.setAlpha(0f);
+                menuBlurLayer.animate()
+                        .alpha(1f)
+                        .setDuration(180)
+                        .setInterpolator(new DecelerateInterpolator())
+                        .start();
+            } else if (overlayMenuSurfaceStyle == OVERLAY_STYLE_TRANSPARENT) {
+                menuBlurLayer.setVisibility(View.GONE);
+            }
+        }
         scrim.setVisibility(View.VISIBLE);
         scrim.setAlpha(0f);
         scrim.animate()
@@ -8699,6 +8735,23 @@ public class GameHostActivity extends MainActivity {
 
     private void animateMenuClose(View scrim, View left, View right) {
         int slide = Math.max(dp(420), Math.max(left.getWidth(), right.getWidth()));
+        final View blurLayer = menuBlurLayer;
+        if (blurLayer != null) {
+            blurLayer.animate().cancel();
+            if (blurLayer.getVisibility() == View.VISIBLE) {
+                blurLayer.animate()
+                        .alpha(0f)
+                        .setDuration(180)
+                        .setInterpolator(new AccelerateInterpolator())
+                        .withEndAction(() -> {
+                            if (!modeMenuOpen && blurLayer == menuBlurLayer) {
+                                blurLayer.setVisibility(View.GONE);
+                                blurLayer.setAlpha(1f);
+                            }
+                        })
+                        .start();
+            }
+        }
         scrim.animate()
                 .alpha(0f)
                 .setDuration(180)
@@ -8734,7 +8787,14 @@ public class GameHostActivity extends MainActivity {
     }
 
     private void clearMenuBackdrop() {
+        Bitmap old = currentBackdropBitmap;
         currentBackdropBitmap = null;
+        if (menuBlurLayer != null) {
+            menuBlurLayer.animate().cancel();
+            menuBlurLayer.setImageDrawable(null);
+            menuBlurLayer.setAlpha(1f);
+            menuBlurLayer.setVisibility(View.GONE);
+        }
         if (modeMenuLeftBackground != null) {
             modeMenuLeftBackground.setBackdrop(null, 0f, 0f, 1f, 1f);
         }
@@ -8742,6 +8802,9 @@ public class GameHostActivity extends MainActivity {
             modeMenuRightBackground.setBackdrop(null, 0f, 0f, 1f, 1f);
         }
         refreshBackdropBindings();
+        if (old != null && !old.isRecycled()) {
+            old.recycle();
+        }
     }
 
     private void captureMenuBackdrop(Runnable onReady) {
@@ -8767,26 +8830,60 @@ public class GameHostActivity extends MainActivity {
                 onReady.run();
             }
         };
-        handler.postDelayed(safeReady, 220);
+        handler.postDelayed(safeReady, 360);
+        SurfaceView surfaceView = mSurfaceView;
+        if (surfaceView != null && surfaceView.getWidth() > 0
+                && surfaceView.getHeight() > 0
+                && surfaceView.getHolder() != null
+                && surfaceView.getHolder().getSurface() != null
+                && surfaceView.getHolder().getSurface().isValid()) {
+            try {
+                final Bitmap capture = Bitmap.createBitmap(
+                        surfaceView.getWidth(), surfaceView.getHeight(),
+                        Bitmap.Config.ARGB_8888);
+                PixelCopy.request(surfaceView, capture, result -> {
+                    if (result == PixelCopy.SUCCESS) {
+                        blurCapturedBackdrop(capture, bitmapWidth, bitmapHeight,
+                                handler, safeReady);
+                    } else {
+                        if (!capture.isRecycled()) {
+                            capture.recycle();
+                        }
+                        captureWindowBackdrop(window, bitmapWidth, bitmapHeight,
+                                handler, safeReady);
+                    }
+                }, handler);
+                return;
+            } catch (Throwable error) {
+                Log.w(TAG, "Mode menu surface capture failed", error);
+            }
+        }
+        captureWindowBackdrop(window, bitmapWidth, bitmapHeight, handler, safeReady);
+    }
+
+    private void captureWindowBackdrop(Window window, int bitmapWidth,
+            int bitmapHeight, Handler handler, Runnable safeReady) {
         try {
-            final Bitmap source = Bitmap.createBitmap(
-                    bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888);
-            PixelCopy.request(window, source, result -> {
+            FrameLayout overlay = modeMenuOverlay;
+            int captureWidth = overlay != null && overlay.getWidth() > 0
+                    ? overlay.getWidth()
+                    : getResources().getDisplayMetrics().widthPixels;
+            int captureHeight = overlay != null && overlay.getHeight() > 0
+                    ? overlay.getHeight()
+                    : getResources().getDisplayMetrics().heightPixels;
+            final Bitmap capture = Bitmap.createBitmap(
+                    Math.max(1, captureWidth), Math.max(1, captureHeight),
+                    Bitmap.Config.ARGB_8888);
+            PixelCopy.request(window, capture, result -> {
                 if (result != PixelCopy.SUCCESS) {
+                    if (!capture.isRecycled()) {
+                        capture.recycle();
+                    }
                     handler.post(safeReady);
                     return;
                 }
-                final float density = getResources().getDisplayMetrics().density;
-                final float radius = overlayMenuBlur * density / 4f;
-                new Thread(() -> {
-                    final Bitmap blurred = blurBitmap(source, radius);
-                    handler.post(() -> {
-                        if (modeMenuOpen && !isFinishing() && !isDestroyed()) {
-                            applyMenuBackdrop(blurred);
-                        }
-                        safeReady.run();
-                    });
-                }, "KsMenuBlur").start();
+                blurCapturedBackdrop(capture, bitmapWidth, bitmapHeight,
+                        handler, safeReady);
             }, handler);
         } catch (Throwable error) {
             Log.w(TAG, "Mode menu backdrop capture failed", error);
@@ -8794,10 +8891,53 @@ public class GameHostActivity extends MainActivity {
         }
     }
 
-    private void applyMenuBackdrop(Bitmap blurred) {
-        if (blurred == null || modeMenuOverlay == null) {
+    private void blurCapturedBackdrop(Bitmap capture, int bitmapWidth,
+            int bitmapHeight, Handler handler, Runnable safeReady) {
+        if (capture == null || capture.isRecycled()) {
+            handler.post(safeReady);
             return;
         }
+        final float density = getResources().getDisplayMetrics().density;
+        final float radius = overlayMenuBlur * density / 4f;
+        new Thread(() -> {
+            Bitmap source = capture;
+            try {
+                if (capture.getWidth() != bitmapWidth
+                        || capture.getHeight() != bitmapHeight) {
+                    source = Bitmap.createScaledBitmap(
+                            capture, bitmapWidth, bitmapHeight, true);
+                    if (source != capture) {
+                        capture.recycle();
+                    }
+                }
+            } catch (Throwable error) {
+                Log.w(TAG, "Mode menu backdrop scale failed", error);
+                if (!capture.isRecycled()) {
+                    capture.recycle();
+                }
+                handler.post(safeReady);
+                return;
+            }
+            final Bitmap blurred = blurBitmap(source, radius);
+            handler.post(() -> {
+                if (modeMenuOpen && !isFinishing() && !isDestroyed()) {
+                    applyMenuBackdrop(blurred);
+                } else if (blurred != null && !blurred.isRecycled()) {
+                    blurred.recycle();
+                }
+                safeReady.run();
+            });
+        }, "KsMenuBlur").start();
+    }
+
+    private void applyMenuBackdrop(Bitmap blurred) {
+        if (blurred == null || modeMenuOverlay == null) {
+            if (blurred != null && !blurred.isRecycled()) {
+                blurred.recycle();
+            }
+            return;
+        }
+        Bitmap old = currentBackdropBitmap;
         currentBackdropBitmap = blurred;
         int rootWidth = modeMenuOverlay.getWidth();
         int rootHeight = modeMenuOverlay.getHeight();
@@ -8805,11 +8945,23 @@ public class GameHostActivity extends MainActivity {
             rootWidth = getResources().getDisplayMetrics().widthPixels;
             rootHeight = getResources().getDisplayMetrics().heightPixels;
         }
+        boolean transparent =
+                overlayMenuSurfaceStyle == OVERLAY_STYLE_TRANSPARENT;
+        if (menuBlurLayer != null) {
+            if (transparent) {
+                menuBlurLayer.setImageBitmap(blurred);
+                menuBlurLayer.setAlpha(1f);
+                menuBlurLayer.setVisibility(View.VISIBLE);
+            } else {
+                menuBlurLayer.setImageDrawable(null);
+                menuBlurLayer.setVisibility(View.GONE);
+            }
+        }
         if (modeMenuLeftBackground != null && modeMenuRightBackground != null) {
-            if (overlayMenuSurfaceStyle == OVERLAY_STYLE_TRANSPARENT) {
-                // Keep the transparent menu truly see-through so the on-screen
-                // controls and HUD remain visible behind the sidebars instead
-                // of being hidden by the blurred backdrop snapshot.
+            if (transparent) {
+                // The blurred game frame is drawn on its own layer behind the
+                // control overlay, so on-screen controls, HUD and editor
+                // toolbars stay crisp and visible through transparent panels.
                 modeMenuLeftBackground.setBackdrop(null, 0f, 0f, 1f, 1f);
                 modeMenuRightBackground.setBackdrop(null, 0f, 0f, 1f, 1f);
             } else {
@@ -8830,6 +8982,9 @@ public class GameHostActivity extends MainActivity {
             }
         }
         refreshBackdropBindings();
+        if (old != null && old != blurred && !old.isRecycled()) {
+            old.recycle();
+        }
     }
 
     private static Bitmap blurBitmap(Bitmap source, float radiusFloat) {
