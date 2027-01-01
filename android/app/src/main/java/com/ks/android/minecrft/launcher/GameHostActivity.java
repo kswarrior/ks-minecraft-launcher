@@ -6653,18 +6653,7 @@ public class GameHostActivity extends MainActivity {
         if (!runtimeStarted || failed || isGameplayPointerLocked()) {
             return;
         }
-        int width = getResources().getDisplayMetrics().widthPixels;
-        int height = getResources().getDisplayMetrics().heightPixels;
-        View decor = getWindow() != null ? getWindow().getDecorView() : null;
-        if (decor != null && decor.getWidth() > 0 && decor.getHeight() > 0) {
-            width = decor.getWidth();
-            height = decor.getHeight();
-        }
-        float x = width / 2f;
-        float y = height / 2f;
-        dispatchSyntheticMouseHover(x, y, 0f, 0f);
-        dispatchSyntheticMouseHover(x + 1f, y, 1f, 0f);
-        dispatchSyntheticMouseHover(x, y, -1f, 0f);
+        nudgeMouseInputMode();
     }
 
     private static boolean isTouchInputEvent(MotionEvent event) {
@@ -6770,12 +6759,11 @@ public class GameHostActivity extends MainActivity {
         syntheticTouchGameplay = isGameplayInputMode();
         syntheticTouchHotbar = syntheticTouchGameplay && isHotbarTouch(x, y);
         if (syntheticTouchHotbar) {
-            // The Minecraft hotbar sits at the bottom of the HUD. Interact
-            // with it using an absolute click at the touch position instead
-            // of turning it into camera movement or an attack.
-            syntheticTouchActiveButton = MotionEvent.BUTTON_PRIMARY;
-            syntheticTouchPrimaryDown = true;
-            sendSyntheticMouseButtonDown(MotionEvent.BUTTON_PRIMARY, x, y, false);
+            // The Minecraft hotbar sits at the bottom of the HUD and expects
+            // touch input to select slots. Do not turn it into camera look or
+            // an attack; a touch tap is injected when the finger lifts.
+            syntheticTouchActiveButton = 0;
+            syntheticTouchPrimaryDown = false;
         } else if (syntheticTouchGameplay) {
             // Do not press on touch down. A drag is camera look; only an
             // intentional long hold presses the configured tap button.
@@ -6790,6 +6778,66 @@ public class GameHostActivity extends MainActivity {
             syntheticTouchActiveButton = MotionEvent.BUTTON_PRIMARY;
             sendSyntheticMouseButtonDown(MotionEvent.BUTTON_PRIMARY, x, y, false);
         }
+    }
+
+    private void sendSyntheticTouchTap(float x, float y) {
+        if (!runtimeStarted || failed) {
+            return;
+        }
+        long now = SystemClock.uptimeMillis();
+        MotionEvent.PointerProperties[] properties =
+                new MotionEvent.PointerProperties[1];
+        properties[0] = new MotionEvent.PointerProperties();
+        properties[0].id = 0;
+        properties[0].toolType = MotionEvent.TOOL_TYPE_FINGER;
+        MotionEvent.PointerCoords[] coords =
+                new MotionEvent.PointerCoords[1];
+        coords[0] = new MotionEvent.PointerCoords();
+        coords[0].x = x;
+        coords[0].y = y;
+        coords[0].size = 1f;
+        MotionEvent down = null;
+        MotionEvent up = null;
+        try {
+            coords[0].pressure = 1f;
+            down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN,
+                    1, properties, coords, 0, 0, 1f, 1f, 0, 0,
+                    InputDevice.SOURCE_TOUCHSCREEN, 0);
+            coords[0].pressure = 0f;
+            up = MotionEvent.obtain(now, now + 1L, MotionEvent.ACTION_UP,
+                    1, properties, coords, 0, 0, 1f, 1f, 0, 0,
+                    InputDevice.SOURCE_TOUCHSCREEN, 0);
+            super.processMotionEvent(down);
+            super.processMotionEvent(up);
+        } catch (Throwable error) {
+            Log.w(TAG, "Failed to dispatch hotbar touch", error);
+        } finally {
+            if (down != null) {
+                down.recycle();
+            }
+            if (up != null) {
+                up.recycle();
+            }
+        }
+        nudgeMouseInputMode();
+    }
+
+    private void nudgeMouseInputMode() {
+        if (!runtimeStarted || failed) {
+            return;
+        }
+        int width = getResources().getDisplayMetrics().widthPixels;
+        int height = getResources().getDisplayMetrics().heightPixels;
+        View decor = getWindow() != null ? getWindow().getDecorView() : null;
+        if (decor != null && decor.getWidth() > 0 && decor.getHeight() > 0) {
+            width = decor.getWidth();
+            height = decor.getHeight();
+        }
+        float x = width / 2f;
+        float y = height / 2f;
+        dispatchSyntheticMouseHover(x, y, 0f, 0f);
+        dispatchSyntheticMouseHover(x + 1f, y, 1f, 0f);
+        dispatchSyntheticMouseHover(x, y, -1f, 0f);
     }
 
     private boolean isHotbarTouch(float x, float y) {
@@ -6825,6 +6873,9 @@ public class GameHostActivity extends MainActivity {
             if (index >= 0) {
                 syntheticTouchLastX = event.getX(index);
                 syntheticTouchLastY = event.getY(index);
+            }
+            if (!cancelled && allowTap && !syntheticTouchMoved) {
+                sendSyntheticTouchTap(syntheticTouchLastX, syntheticTouchLastY);
             }
             releaseSyntheticTouchMouse();
             return;
@@ -6880,7 +6931,11 @@ public class GameHostActivity extends MainActivity {
                 syntheticTouchLastX = x;
                 syntheticTouchLastY = y;
                 if (syntheticTouchHotbar) {
-                    sendSyntheticMouseButtonMove(x, y, dx, dy);
+                    if (Math.hypot(x - syntheticTouchDownX,
+                            y - syntheticTouchDownY) > ViewConfiguration.get(this)
+                            .getScaledTouchSlop()) {
+                        syntheticTouchMoved = true;
+                    }
                 } else if (syntheticTouchGameplay) {
                     syntheticTouchAccumX += dx;
                     syntheticTouchAccumY += dy;
