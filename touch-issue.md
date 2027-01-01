@@ -30,6 +30,41 @@ Interpretation followed in this work:
 - Dragging before hold threshold = look only, no primary button down.
 - Inventory/menu drag = absolute mouse button drag so item moving continues working.
 
+## Current implementation status (after touch fix)
+
+Implemented in `GameHostActivity.java`:
+
+- Added dedicated `syntheticTouchHandler` + `syntheticTouchHoldRunnable` (separate from `controlClickHandler`).
+- Added `GAMEPLAY_TOUCH_HOLD_MS = 350L`.
+- Added hold state fields: `syntheticTouchHoldArmed`, `syntheticTouchHoldTriggered`.
+- `nativeCursorLocked` is now `volatile`.
+- Added `isHudScreenActive()` using `MC_GetActiveScreen()` (safe try/catch; recognizes `hud`, `hud_screen`, `hudscreen*` names) and `isGameplayInputMode() = isGameplayPointerLocked() || isHudScreenActive()`.
+  - NOTE: exact native screen string is still unverified on device; if it is not HUD-like, pointer lock remains the primary signal.
+- `sendSyntheticMouseButtonDown(...)` default and `sendControlMouseScroll(...)` now use `isGameplayInputMode()`.
+- `beginGameMouseTouch()`:
+  - gameplay: does NOT press primary on down; schedules 350 ms hold runnable.
+  - non-gameplay/inventory: still presses absolute primary immediately to preserve item drag.
+- `triggerSyntheticTouchHold()`: if still down, not moved, and gameplay, sends relative primary down and marks `syntheticTouchPrimaryDown`.
+- Drag beyond slop in gameplay cancels hold and sends relative look moves with NO primary button before hold threshold.
+- Hold firing then dragging sends relative look move with primary held (like real mouse hold+look).
+- `finishGameMouseTouch(...)`:
+  - gameplay quick tap (no move, no hold, not cancelled): emits full relative primary down+up click.
+  - gameplay hold: release sends primary up.
+  - drag without hold: no click.
+  - non-gameplay: absolute up/release.
+- Multi-pointer up now iterates all pointers to select remaining pointer, finishes old gesture, then begins new gesture on remaining pointer instead of hard-coded index 0/1.
+- `ACTION_CANCEL` finishes without click and releases held buttons.
+
+Build/verification done after edit:
+
+- `JAVA_HOME=/usr/lib/jvm/temurin-17-jdk-amd64 ./gradlew :app:compileReleaseJavaWithJavac -x cargoBuild` -> BUILD SUCCESSFUL.
+- `JAVA_HOME=/usr/lib/jvm/temurin-17-jdk-amd64 ./gradlew :app:assembleRelease -x cargoBuild` -> BUILD SUCCESSFUL.
+- Important build note: default `JAVA_HOME` in this environment is Temurin 25, and Gradle 8.13 fails with cryptic `25.0.5.1`; use Temurin 17 (`JAVA_HOME=/usr/lib/jvm/temurin-17-jdk-amd64`) for Gradle.
+- Rust `cargoBuild` fails in this environment because target toolchain/`core` for `aarch64-linux-android` is unavailable; `-x cargoBuild` works. If `target/aarch64-linux-android/release/libks_mcl.so` is missing, extract existing `lib/arm64-v8a/libks_mcl.so` from previous `release/KS-MCL-1.0.0-release.apk` into that path before assembling, otherwise APK will be missing `libks_mcl.so`. This was done and confirmed in final APK.
+- Release APK rebuilt and copied to `release/KS-MCL-1.0.0-release.apk`.
+- New release SHA-256: `8a520403d6734a26aeac215ed8ef8f02229884a07e400988edc4ccc1e094351c`.
+- Still requires on-device testing with real Minecraft APK; no device/runtime available here.
+
 ## Environment / repo facts
 
 - Repo root: `/home/runner/work/ks-minecraft-launcher/ks-minecraft-launcher`
