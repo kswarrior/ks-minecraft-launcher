@@ -400,6 +400,8 @@ public class GameHostActivity extends MainActivity {
         int backgroundColor = 0xDD242A32;
         int textColor = 0xFFFFFFFF;
         int borderColor = 0x99FFFFFF;
+        float blur = 0f;
+        float opacity = 100f;
         float cornerRadius = 10f;
         int borderSides = 15;
         float width = 78f;
@@ -491,6 +493,8 @@ public class GameHostActivity extends MainActivity {
         int backgroundColor = 0xB3000000;
         int textColor = 0xFFFFFFFF;
         int borderColor = 0x66FFFFFF;
+        float blur = 0f;
+        float opacity = 100f;
         float cornerRadius = 6f;
         int borderSides = 15;
         TextView view;
@@ -3714,6 +3718,10 @@ public class GameHostActivity extends MainActivity {
                                         "textColor", 0xFFFFFFFFL);
                                 item.borderColor = (int) itemJson.optLong(
                                         "borderColor", 0x99FFFFFFL);
+                                item.blur = clampRange((float) itemJson.optDouble(
+                                        "blur", 0.0), 0f, 40f);
+                                item.opacity = clampRange((float) itemJson.optDouble(
+                                        "opacity", 100.0), 0f, 100f);
                                 item.cornerRadius = clampRange((float) itemJson.optDouble(
                                         "cornerRadius", 10.0), 0f, 60f);
                                 item.borderSides = itemJson.optInt(
@@ -3840,6 +3848,8 @@ public class GameHostActivity extends MainActivity {
                     itemJson.put("backgroundColor", item.backgroundColor);
                     itemJson.put("textColor", item.textColor);
                     itemJson.put("borderColor", item.borderColor);
+                    itemJson.put("blur", item.blur);
+                    itemJson.put("opacity", item.opacity);
                     itemJson.put("cornerRadius", item.cornerRadius);
                     itemJson.put("borderSides", item.borderSides);
                     itemJson.put("width", item.width);
@@ -4136,6 +4146,10 @@ public class GameHostActivity extends MainActivity {
             item.textColor = prefs.getInt("text_" + item.id, item.textColor);
             item.borderColor = prefs.getInt("border_" + item.id,
                     item.borderColor);
+            item.blur = clampRange(prefs.getFloat("blur_" + item.id,
+                    0f), 0f, 40f);
+            item.opacity = clampRange(prefs.getFloat("opacity_" + item.id,
+                    100f), 0f, 100f);
             item.cornerRadius = clampRange(prefs.getFloat("radius_" + item.id,
                     item.cornerRadius), 0f, 60f);
             item.borderSides = prefs.getInt("sides_" + item.id,
@@ -4153,6 +4167,10 @@ public class GameHostActivity extends MainActivity {
             editor.putInt("bg_" + item.id, item.backgroundColor);
             editor.putInt("text_" + item.id, item.textColor);
             editor.putInt("border_" + item.id, item.borderColor);
+            editor.putFloat("blur_" + item.id,
+                    clampRange(item.blur, 0f, 40f));
+            editor.putFloat("opacity_" + item.id,
+                    clampRange(item.opacity, 0f, 100f));
             editor.putFloat("radius_" + item.id,
                     clampRange(item.cornerRadius, 0f, 60f));
             editor.putInt("sides_" + item.id,
@@ -5429,6 +5447,8 @@ public class GameHostActivity extends MainActivity {
             cloned.backgroundColor = item.backgroundColor;
             cloned.textColor = item.textColor;
             cloned.borderColor = item.borderColor;
+            cloned.blur = item.blur;
+            cloned.opacity = item.opacity;
             cloned.cornerRadius = item.cornerRadius;
             cloned.borderSides = item.borderSides;
             cloned.width = item.width;
