@@ -339,6 +339,10 @@ public class GameHostActivity extends MainActivity {
         void onColor(int color);
     }
 
+    private interface ControlToggleCallback {
+        boolean onToggle(boolean next);
+    }
+
     private static final class ConfigSliderRow {
         LinearLayout view;
         SeekBar seekBar;
@@ -5664,10 +5668,6 @@ public class GameHostActivity extends MainActivity {
     }
 
     private void showControlConfigDialog(ControlItem item, TextView view) {
-        if ("joystick".equals(item.type)) {
-            showToast("Joystick uses W/A/S/D movement");
-            return;
-        }
         openControlConfigPage(item);
     }
 
@@ -5876,8 +5876,9 @@ public class GameHostActivity extends MainActivity {
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(this);
+        boolean joystickItem = "joystick".equals(item.type);
         String controlLabel = item.label == null || item.label.trim().isEmpty()
-                ? "Button" : item.label;
+                ? (joystickItem ? "Joystick" : "Button") : item.label;
         title.setText(controlLabel + " Config");
         title.setTextColor(0xFFF2F4F7);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
@@ -5907,15 +5908,17 @@ public class GameHostActivity extends MainActivity {
         column.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        if (!joystickItem) {
         configKeyButton = menuActionButton(configKeyButtonLabel(item),
                 v -> openConfigKeyPage(item, page));
         content.addView(configKeyButton, configButtonParams(0));
 
         content.addView(configSectionLabel("Action"), configSectionLabelParams(dp(16)));
-        String[] modeLabels = {"Single", "Hold", "Clicking", "Double click"};
+        String[] modeLabels = {"Single", "Hold", "Clicking", "Auto (hold / click)",
+                "Double click"};
         int[] modeBits = {
                 CONTROL_ACTION_SINGLE, CONTROL_ACTION_HOLD,
-                CONTROL_ACTION_CLICK, CONTROL_ACTION_DOUBLE
+                CONTROL_ACTION_CLICK, CONTROL_ACTION_AUTO, CONTROL_ACTION_DOUBLE
         };
         final int actionAccent = overlayAccent | 0xFF000000;
         for (int i = 0; i < modeLabels.length; i++) {
@@ -5954,10 +5957,14 @@ public class GameHostActivity extends MainActivity {
                 int current = normalizeControlActionModes(item.actionModes);
                 if (bit == CONTROL_ACTION_SINGLE) {
                     item.actionModes = CONTROL_ACTION_SINGLE;
+                } else if (bit == CONTROL_ACTION_AUTO) {
+                    item.actionModes = (current & CONTROL_ACTION_AUTO) != 0
+                            ? CONTROL_ACTION_SINGLE : CONTROL_ACTION_AUTO;
                 } else if ((current & bit) != 0) {
                     item.actionModes = normalizeControlActionModes(current & ~bit);
                 } else {
-                    item.actionModes = (current & ~CONTROL_ACTION_SINGLE) | bit;
+                    item.actionModes = (current
+                            & ~CONTROL_ACTION_SINGLE & ~CONTROL_ACTION_AUTO) | bit;
                 }
                 updateConfigModeToggles();
             });
@@ -5969,7 +5976,8 @@ public class GameHostActivity extends MainActivity {
         }
         TextView actionHint = new TextView(this);
         actionHint.setText("Single: one press per click. Hold: tap to hold/unhold. "
-                + "Clicking: repeats while held. Clicking + Hold: tap to toggle repeat.");
+                + "Clicking: repeats while held. Auto: hold holds, tap clicks. "
+                + "Clicking + Hold: tap to toggle repeat.");
         actionHint.setTextColor(0xFF8B93A1);
         actionHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         LinearLayout.LayoutParams actionHintParams = new LinearLayout.LayoutParams(
@@ -6038,6 +6046,13 @@ public class GameHostActivity extends MainActivity {
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         durationRowParams.topMargin = dp(10);
         content.addView(durationRow, durationRowParams);
+        } else {
+            TextView joystickInfo = new TextView(this);
+            joystickInfo.setText("Joystick movement uses W/A/S/D.");
+            joystickInfo.setTextColor(0xFFB0B7C3);
+            joystickInfo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            content.addView(joystickInfo, configButtonParams(0));
+        }
 
         content.addView(configSectionLabel("Colours"), configSectionLabelParams(dp(16)));
         LinearLayout colorRow = new LinearLayout(this);
@@ -6177,6 +6192,8 @@ public class GameHostActivity extends MainActivity {
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         positionHintParams.topMargin = dp(6);
         content.addView(positionHint, positionHintParams);
+
+        addControlVisibilitySection(content, item);
 
         updateConfigKeyChips();
         updateConfigModeToggles();
@@ -6320,6 +6337,81 @@ public class GameHostActivity extends MainActivity {
                 dp(1)));
     }
 
+    private Switch addConfigToggleRow(LinearLayout content, String label, boolean checked,
+            int topMarginPx, ControlToggleCallback callback) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), 0, dp(8), 0);
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setBackground(pressableBackground(
+                overlayElementFill(overlayToggleStyle, 0xFF242A32), dp(10),
+                overlayElementBorder(overlayToggleStyle), dp(1)));
+
+        TextView labelView = new TextView(this);
+        labelView.setText(label);
+        labelView.setTextColor(0xFFF2F4F7);
+        labelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        labelView.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        labelView.setSingleLine(true);
+        labelView.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(labelView, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final Switch toggle = new Switch(this);
+        toggle.setShowText(false);
+        toggle.setClickable(false);
+        toggle.setFocusable(false);
+        applyToggleSwitchTheme(toggle);
+        toggle.setChecked(checked);
+        row.addView(toggle, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.setOnClickListener(v -> {
+            boolean next = !toggle.isChecked();
+            boolean accepted = callback.onToggle(next);
+            toggle.setChecked(accepted);
+        });
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+        rowParams.topMargin = topMarginPx;
+        content.addView(row, rowParams);
+        return toggle;
+    }
+
+    private void addControlVisibilitySection(LinearLayout content, ControlItem item) {
+        content.addView(configSectionLabel("Visibility"), configSectionLabelParams(dp(16)));
+        addConfigToggleRow(content, "In-game", item.showInGame, dp(6), next -> {
+            if (!next && !item.showOutGame) {
+                showToast("Select at least one visibility mode");
+                return item.showInGame;
+            }
+            item.showInGame = next;
+            refreshControlItemViews(item);
+            return next;
+        });
+        addConfigToggleRow(content, "Out-game", item.showOutGame, dp(4), next -> {
+            if (!next && !item.showInGame) {
+                showToast("Select at least one visibility mode");
+                return item.showOutGame;
+            }
+            item.showOutGame = next;
+            refreshControlItemViews(item);
+            return next;
+        });
+        TextView hint = new TextView(this);
+        hint.setText("In-game: visible only in world. Out-game: visible everywhere "
+                + "except in world. Select both to always show this control.");
+        hint.setTextColor(0xFF8B93A1);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        hintParams.topMargin = dp(4);
+        content.addView(hint, hintParams);
+    }
+
     private void updateConfigKeyChips() {
         if (configControlItem == null) {
             return;
@@ -6337,7 +6429,7 @@ public class GameHostActivity extends MainActivity {
         }
         int[] modeBits = {
                 CONTROL_ACTION_SINGLE, CONTROL_ACTION_HOLD,
-                CONTROL_ACTION_CLICK, CONTROL_ACTION_DOUBLE
+                CONTROL_ACTION_CLICK, CONTROL_ACTION_AUTO, CONTROL_ACTION_DOUBLE
         };
         int modes = normalizeControlActionModes(configControlItem.actionModes);
         for (int i = 0; i < configModeToggles.size() && i < modeBits.length; i++) {
@@ -7027,6 +7119,8 @@ public class GameHostActivity extends MainActivity {
         }
         root.requestApplyInsets();
         renderControlOverlay();
+        controlVisibilityHandler.removeCallbacks(controlVisibilityRunnable);
+        controlVisibilityHandler.post(controlVisibilityRunnable);
         preloadPluginScripts();
         root.postDelayed(this::forceKeyboardMouseInputMode, 600);
         root.postDelayed(this::forceKeyboardMouseInputMode, 2000);
@@ -7637,6 +7731,7 @@ public class GameHostActivity extends MainActivity {
 
     @Override
     protected void onDestroy() {
+        controlVisibilityHandler.removeCallbacks(controlVisibilityRunnable);
         try {
             setLeviKeepRunningInBackground(false);
         } catch (Throwable ignored) {
