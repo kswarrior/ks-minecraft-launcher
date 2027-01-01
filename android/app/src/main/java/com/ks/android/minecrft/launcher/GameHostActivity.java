@@ -6085,6 +6085,683 @@ public class GameHostActivity extends MainActivity {
         }
     }
 
+    private static final class SvgShape {
+        final Path path;
+        final int fillColor;
+        final int strokeColor;
+        final float strokeWidth;
+        final Paint.Cap cap;
+        final Paint.Join join;
+
+        SvgShape(Path path, int fillColor, int strokeColor, float strokeWidth,
+                Paint.Cap cap, Paint.Join join) {
+            this.path = path;
+            this.fillColor = fillColor;
+            this.strokeColor = strokeColor;
+            this.strokeWidth = strokeWidth;
+            this.cap = cap;
+            this.join = join;
+        }
+    }
+
+    private static final class SvgVector {
+        final float minX;
+        final float minY;
+        final float width;
+        final float height;
+        final ArrayList<SvgShape> shapes;
+
+        SvgVector(float minX, float minY, float width, float height,
+                ArrayList<SvgShape> shapes) {
+            this.minX = minX;
+            this.minY = minY;
+            this.width = Math.max(1f, width);
+            this.height = Math.max(1f, height);
+            this.shapes = shapes;
+        }
+    }
+
+    private static final class SvgStyle {
+        int fillColor = 0xFF000000;
+        int strokeColor = 0x00000000;
+        float strokeWidth = 1f;
+        Paint.Cap cap = Paint.Cap.BUTT;
+        Paint.Join join = Paint.Join.MITER;
+
+        SvgStyle() {
+        }
+
+        SvgStyle(SvgStyle other) {
+            if (other != null) {
+                fillColor = other.fillColor;
+                strokeColor = other.strokeColor;
+                strokeWidth = other.strokeWidth;
+                cap = other.cap;
+                join = other.join;
+            }
+        }
+
+        void apply(XmlPullParser parser, Map<String, String> style) {
+            String fill = svgAttr(parser, style, "fill");
+            if (fill != null) {
+                fillColor = parseSvgColor(fill);
+            }
+            String stroke = svgAttr(parser, style, "stroke");
+            if (stroke != null) {
+                strokeColor = parseSvgColor(stroke);
+            }
+            String width = svgAttr(parser, style, "stroke-width");
+            if (width != null) {
+                float parsed = parseSvgLength(width, Float.NaN);
+                if (!Float.isNaN(parsed) && parsed >= 0f) {
+                    strokeWidth = parsed;
+                }
+            }
+            String lineCap = svgAttr(parser, style, "stroke-linecap");
+            if (lineCap != null) {
+                String value = lineCap.toLowerCase(Locale.ROOT);
+                cap = value.equals("round") ? Paint.Cap.ROUND
+                        : value.equals("square") ? Paint.Cap.SQUARE : Paint.Cap.BUTT;
+            }
+            String lineJoin = svgAttr(parser, style, "stroke-linejoin");
+            if (lineJoin != null) {
+                String value = lineJoin.toLowerCase(Locale.ROOT);
+                join = value.equals("round") ? Paint.Join.ROUND
+                        : value.equals("bevel") ? Paint.Join.BEVEL : Paint.Join.MITER;
+            }
+            String opacity = svgAttr(parser, style, "opacity");
+            if (opacity != null) {
+                float value = parseSvgLength(opacity, 1f);
+                int alpha = Math.max(0, Math.min(255, Math.round(value * 255f)));
+                if (fillColor != 0 && fillColor != SVG_COLOR_CURRENT) {
+                    fillColor = (fillColor & 0x00FFFFFF) | (alpha << 24);
+                }
+                if (strokeColor != 0 && strokeColor != SVG_COLOR_CURRENT) {
+                    strokeColor = (strokeColor & 0x00FFFFFF) | (alpha << 24);
+                }
+            }
+        }
+    }
+
+    private static final class SvgReplacementSpan extends ReplacementSpan {
+        private final SvgVector vector;
+        private final int tintColor;
+
+        SvgReplacementSpan(SvgVector vector, int tintColor) {
+            this.vector = vector;
+            this.tintColor = tintColor;
+        }
+
+        @Override
+        public int getSize(Paint paint, CharSequence text, int start, int end,
+                Paint.FontMetricsInt fm) {
+            int textSize = Math.max(1, Math.round(paint.getTextSize()));
+            int size = Math.max(1, Math.round(textSize * 1.35f));
+            if (fm != null) {
+                fm.ascent = Math.min(fm.ascent, -Math.round(size * 0.82f));
+                fm.descent = Math.max(fm.descent, Math.round(size * 0.18f));
+            }
+            return size + Math.max(2, Math.round(textSize * 0.15f));
+        }
+
+        @Override
+        public void draw(Canvas canvas, CharSequence text, int start, int end,
+                float x, int top, int y, int bottom, Paint paint) {
+            int textSize = Math.max(1, Math.round(paint.getTextSize()));
+            int size = Math.max(1, Math.round(textSize * 1.35f));
+            float centerY = y + (paint.ascent() + paint.descent()) / 2f;
+            RectF bounds = new RectF(x, centerY - size * 0.5f,
+                    x + size, centerY + size * 0.5f);
+            drawSvgVector(canvas, vector, bounds, tintColor);
+        }
+    }
+
+    private static final class SvgDrawable extends Drawable {
+        private final SvgVector vector;
+        private final int tintColor;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        SvgDrawable(SvgVector vector, int tintColor) {
+            this.vector = vector;
+            this.tintColor = tintColor;
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            drawSvgVector(canvas, vector, new RectF(getBounds()), tintColor);
+        }
+
+        @Override
+        public int getIntrinsicWidth() {
+            return 24;
+        }
+
+        @Override
+        public int getIntrinsicHeight() {
+            return 24;
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            paint.setAlpha(alpha);
+            invalidateSelf();
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter colorFilter) {
+            paint.setColorFilter(colorFilter);
+            invalidateSelf();
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    private void loadBuiltInControlSvgs() {
+        if (controlSvgsLoaded) {
+            return;
+        }
+        controlSvgsLoaded = true;
+        try {
+            AssetManager assets = getApplicationContext().getAssets();
+            String[] files = assets.list("control_svgs");
+            if (files == null) {
+                return;
+            }
+            ArrayList<String> sorted = new ArrayList<>(Arrays.asList(files));
+            Collections.sort(sorted);
+            for (String file : sorted) {
+                if (file == null || !file.toLowerCase(Locale.ROOT).endsWith(".svg")) {
+                    continue;
+                }
+                String name = file.substring(0, file.length() - 4)
+                        .toLowerCase(Locale.ROOT);
+                try (InputStream input = assets.open("control_svgs/" + file)) {
+                    ByteArrayOutputStream output = new ByteArrayOutputStream();
+                    byte[] buffer = new byte[4096];
+                    int read;
+                    while ((read = input.read(buffer)) != -1) {
+                        output.write(buffer, 0, read);
+                    }
+                    controlSvgMarkup.put(name,
+                            new String(output.toByteArray(), StandardCharsets.UTF_8));
+                    controlSvgNames.add(name);
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable error) {
+            Log.w(TAG, "Unable to load control SVG assets", error);
+        }
+    }
+
+    private ArrayList<String> getBuiltInControlSvgNames() {
+        loadBuiltInControlSvgs();
+        return controlSvgNames;
+    }
+
+    private String getBuiltInControlSvgMarkup(String name) {
+        if (name == null) {
+            return null;
+        }
+        loadBuiltInControlSvgs();
+        return controlSvgMarkup.get(name.trim().toLowerCase(Locale.ROOT));
+    }
+
+    private static SvgVector getSvgVector(String markup) {
+        if (markup == null) {
+            return null;
+        }
+        String key = markup.trim();
+        if (key.isEmpty()) {
+            return null;
+        }
+        SvgVector cached = svgVectorCache.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        SvgVector parsed = parseSvg(key);
+        if (parsed != null) {
+            if (svgVectorCache.size() > 128) {
+                svgVectorCache.clear();
+            }
+            svgVectorCache.put(key, parsed);
+        }
+        return parsed;
+    }
+
+    private static String svgAttr(XmlPullParser parser, Map<String, String> style,
+            String name) {
+        String value = parser.getAttributeValue(null, name);
+        if (value == null) {
+            value = parser.getAttributeValue(null, name.toLowerCase(Locale.ROOT));
+        }
+        if (value == null && style != null) {
+            value = style.get(name.toLowerCase(Locale.ROOT));
+        }
+        return value == null ? null : value.trim();
+    }
+
+    private static Map<String, String> parseSvgStyleMap(XmlPullParser parser) {
+        String raw = parser.getAttributeValue(null, "style");
+        if (raw == null || raw.trim().isEmpty()) {
+            return null;
+        }
+        HashMap<String, String> map = new HashMap<>();
+        String[] declarations = raw.split(";");
+        for (String declaration : declarations) {
+            int colon = declaration.indexOf(':');
+            if (colon <= 0) {
+                continue;
+            }
+            String key = declaration.substring(0, colon).trim().toLowerCase(Locale.ROOT);
+            String value = declaration.substring(colon + 1).trim();
+            if (!key.isEmpty() && !value.isEmpty()) {
+                map.put(key, value);
+            }
+        }
+        return map.isEmpty() ? null : map;
+    }
+
+    private static float parseSvgLength(String raw, float fallback) {
+        if (raw == null) {
+            return fallback;
+        }
+        Matcher matcher = Pattern.compile(
+                "[-+]?(?:\\d*\\.\\d+|\\d+\\.?)(?:[eE][-+]?\\d+)?")
+                .matcher(raw);
+        if (!matcher.find()) {
+            return fallback;
+        }
+        try {
+            return Float.parseFloat(matcher.group());
+        } catch (Throwable ignored) {
+            return fallback;
+        }
+    }
+
+    private static float[] parseSvgNumbers(String raw, int expectedMin) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        String[] parts = trimmed.split("[\\s,]+");
+        ArrayList<Float> values = new ArrayList<>();
+        for (String part : parts) {
+            try {
+                values.add(Float.parseFloat(part));
+            } catch (Throwable ignored) {
+            }
+        }
+        if (values.isEmpty() || (expectedMin > 0 && values.size() < expectedMin)) {
+            return null;
+        }
+        float[] result = new float[values.size()];
+        for (int i = 0; i < result.length; i++) {
+            result[i] = values.get(i);
+        }
+        return result;
+    }
+
+    private static int parseSvgColor(String raw) {
+        if (raw == null) {
+            return 0x00000000;
+        }
+        String value = raw.trim().toLowerCase(Locale.ROOT);
+        if (value.isEmpty() || value.equals("none") || value.equals("transparent")) {
+            return 0x00000000;
+        }
+        if (value.equals("currentcolor")) {
+            return SVG_COLOR_CURRENT;
+        }
+        if (value.startsWith("#")) {
+            String hex = value.substring(1);
+            try {
+                if (hex.length() == 3) {
+                    int r = Integer.parseInt(hex.substring(0, 1), 16) * 17;
+                    int g = Integer.parseInt(hex.substring(1, 2), 16) * 17;
+                    int b = Integer.parseInt(hex.substring(2, 3), 16) * 17;
+                    return 0xFF000000 | (r << 16) | (g << 8) | b;
+                }
+                if (hex.length() == 4) {
+                    int r = Integer.parseInt(hex.substring(0, 1), 16) * 17;
+                    int g = Integer.parseInt(hex.substring(1, 2), 16) * 17;
+                    int b = Integer.parseInt(hex.substring(2, 3), 16) * 17;
+                    int a = Integer.parseInt(hex.substring(3, 4), 16) * 17;
+                    return (a << 24) | (r << 16) | (g << 8) | b;
+                }
+                if (hex.length() == 6) {
+                    return 0xFF000000 | Integer.parseInt(hex, 16);
+                }
+                if (hex.length() == 8) {
+                    long parsed = Long.parseLong(hex, 16);
+                    int r = (int) ((parsed >> 24) & 0xFF);
+                    int g = (int) ((parsed >> 16) & 0xFF);
+                    int b = (int) ((parsed >> 8) & 0xFF);
+                    int a = (int) (parsed & 0xFF);
+                    return (a << 24) | (r << 16) | (g << 8) | b;
+                }
+            } catch (Throwable ignored) {
+            }
+            return 0xFF000000;
+        }
+        if (value.startsWith("rgb")) {
+            int open = value.indexOf('(');
+            int close = value.lastIndexOf(')');
+            if (open > 0 && close > open) {
+                String[] parts = value.substring(open + 1, close).split(",");
+                try {
+                    int r = Math.max(0, Math.min(255,
+                            Math.round(Float.parseFloat(parts[0].trim()) * (
+                                    parts[0].contains("%") ? 2.55f : 1f))));
+                    int g = Math.max(0, Math.min(255,
+                            Math.round(Float.parseFloat(parts[1].trim()) * (
+                                    parts[1].contains("%") ? 2.55f : 1f))));
+                    int b = Math.max(0, Math.min(255,
+                            Math.round(Float.parseFloat(parts[2].trim()) * (
+                                    parts[2].contains("%") ? 2.55f : 1f))));
+                    int a = 255;
+                    if (parts.length >= 4) {
+                        String alphaPart = parts[3].trim();
+                        float alpha = Float.parseFloat(alphaPart);
+                        if (alphaPart.contains("%")) {
+                            alpha /= 100f;
+                        }
+                        a = Math.max(0, Math.min(255, Math.round(alpha * 255f)));
+                    }
+                    return (a << 24) | (r << 16) | (g << 8) | b;
+                } catch (Throwable ignored) {
+                }
+            }
+            return 0xFF000000;
+        }
+        if (value.equals("white")) return 0xFFFFFFFF;
+        if (value.equals("black")) return 0xFF000000;
+        if (value.equals("red")) return 0xFFFF0000;
+        if (value.equals("green")) return 0xFF008000;
+        if (value.equals("blue")) return 0xFF0000FF;
+        if (value.equals("yellow")) return 0xFFFFFF00;
+        if (value.equals("orange")) return 0xFFFFA500;
+        if (value.equals("purple")) return 0xFF800080;
+        if (value.equals("cyan") || value.equals("aqua")) return 0xFF00FFFF;
+        if (value.equals("magenta") || value.equals("fuchsia")) return 0xFFFF00FF;
+        if (value.equals("gray") || value.equals("grey")) return 0xFF808080;
+        return 0xFF000000;
+    }
+
+    private static Path buildSvgShapePath(String tag, XmlPullParser parser,
+            Map<String, String> style) {
+        try {
+            if (tag.equals("path")) {
+                String d = svgAttr(parser, style, "d");
+                if (d == null || d.trim().isEmpty()) {
+                    return null;
+                }
+                return PathParser.createPathFromPathData(d);
+            }
+            if (tag.equals("circle")) {
+                float cx = parseSvgLength(svgAttr(parser, style, "cx"), 0f);
+                float cy = parseSvgLength(svgAttr(parser, style, "cy"), 0f);
+                float r = parseSvgLength(svgAttr(parser, style, "r"), 0f);
+                if (r <= 0f) {
+                    return null;
+                }
+                Path path = new Path();
+                path.addCircle(cx, cy, r, Path.Direction.CW);
+                return path;
+            }
+            if (tag.equals("ellipse")) {
+                float cx = parseSvgLength(svgAttr(parser, style, "cx"), 0f);
+                float cy = parseSvgLength(svgAttr(parser, style, "cy"), 0f);
+                float rx = parseSvgLength(svgAttr(parser, style, "rx"), 0f);
+                float ry = parseSvgLength(svgAttr(parser, style, "ry"), 0f);
+                if (rx <= 0f || ry <= 0f) {
+                    return null;
+                }
+                Path path = new Path();
+                path.addOval(new RectF(cx - rx, cy - ry, cx + rx, cy + ry),
+                        Path.Direction.CW);
+                return path;
+            }
+            if (tag.equals("rect")) {
+                float x = parseSvgLength(svgAttr(parser, style, "x"), 0f);
+                float y = parseSvgLength(svgAttr(parser, style, "y"), 0f);
+                float width = parseSvgLength(svgAttr(parser, style, "width"), 0f);
+                float height = parseSvgLength(svgAttr(parser, style, "height"), 0f);
+                if (width <= 0f || height <= 0f) {
+                    return null;
+                }
+                float rx = parseSvgLength(svgAttr(parser, style, "rx"), 0f);
+                float ry = parseSvgLength(svgAttr(parser, style, "ry"), rx);
+                if (rx <= 0f && ry > 0f) {
+                    rx = ry;
+                }
+                Path path = new Path();
+                if (rx > 0f || ry > 0f) {
+                    path.addRoundRect(new RectF(x, y, x + width, y + height),
+                            Math.max(0f, rx), Math.max(0f, ry), Path.Direction.CW);
+                } else {
+                    path.addRect(x, y, x + width, y + height, Path.Direction.CW);
+                }
+                return path;
+            }
+            if (tag.equals("line")) {
+                float x1 = parseSvgLength(svgAttr(parser, style, "x1"), 0f);
+                float y1 = parseSvgLength(svgAttr(parser, style, "y1"), 0f);
+                float x2 = parseSvgLength(svgAttr(parser, style, "x2"), 0f);
+                float y2 = parseSvgLength(svgAttr(parser, style, "y2"), 0f);
+                Path path = new Path();
+                path.moveTo(x1, y1);
+                path.lineTo(x2, y2);
+                return path;
+            }
+            if (tag.equals("polyline") || tag.equals("polygon")) {
+                String pointsRaw = svgAttr(parser, style, "points");
+                if (pointsRaw == null) {
+                    return null;
+                }
+                float[] points = parseSvgNumbers(pointsRaw, 4);
+                if (points == null || points.length < 4) {
+                    return null;
+                }
+                Path path = new Path();
+                path.moveTo(points[0], points[1]);
+                for (int i = 2; i + 1 < points.length; i += 2) {
+                    path.lineTo(points[i], points[i + 1]);
+                }
+                if (tag.equals("polygon")) {
+                    path.close();
+                }
+                return path;
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private static void applySvgTransform(Matrix matrix, String transform) {
+        if (matrix == null || transform == null) {
+            return;
+        }
+        Matcher matcher = SVG_TRANSFORM_PATTERN.matcher(transform);
+        while (matcher.find()) {
+            String type = matcher.group(1).toLowerCase(Locale.ROOT);
+            float[] values = parseSvgNumbers(matcher.group(2), 1);
+            if (values == null) {
+                continue;
+            }
+            if (type.equals("translate")) {
+                matrix.preTranslate(values[0], values.length > 1 ? values[1] : 0f);
+            } else if (type.equals("scale")) {
+                matrix.preScale(values[0], values.length > 1 ? values[1] : values[0]);
+            } else if (type.equals("rotate")) {
+                if (values.length >= 3) {
+                    matrix.preRotate(values[0], values[1], values[2]);
+                } else {
+                    matrix.preRotate(values[0]);
+                }
+            } else if (type.equals("skewx") || type.equals("skewy")) {
+                // Skew is rare in control icons; keep the transform simple.
+            }
+        }
+    }
+
+    private static SvgVector parseSvg(String markup) {
+        try {
+            XmlPullParser parser = Xml.newPullParser();
+            parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false);
+            parser.setInput(new StringReader(markup));
+            ArrayList<SvgShape> shapes = new ArrayList<>();
+            ArrayList<SvgStyle> styleStack = new ArrayList<>();
+            ArrayList<Matrix> matrixStack = new ArrayList<>();
+            SvgStyle currentStyle = new SvgStyle();
+            Matrix currentMatrix = new Matrix();
+            float minX = 0f;
+            float minY = 0f;
+            float viewWidth = 24f;
+            float viewHeight = 24f;
+            int skipDepth = 0;
+            int event = parser.getEventType();
+            while (event != XmlPullParser.END_DOCUMENT) {
+                if (event == XmlPullParser.START_TAG) {
+                    String tag = parser.getName() == null ? ""
+                            : parser.getName().toLowerCase(Locale.ROOT);
+                    if (skipDepth > 0) {
+                        skipDepth++;
+                        event = parser.next();
+                        continue;
+                    }
+                    if (tag.equals("defs") || tag.equals("lineargradient")
+                            || tag.equals("radialgradient") || tag.equals("clippath")
+                            || tag.equals("mask") || tag.equals("style")) {
+                        skipDepth = 1;
+                        event = parser.next();
+                        continue;
+                    }
+                    if (tag.equals("svg")) {
+                        String viewBox = svgAttr(parser, null, "viewBox");
+                        float[] box = parseSvgNumbers(viewBox, 4);
+                        if (box != null && box[2] > 0f && box[3] > 0f) {
+                            minX = box[0];
+                            minY = box[1];
+                            viewWidth = box[2];
+                            viewHeight = box[3];
+                        } else {
+                            float width = parseSvgLength(
+                                    svgAttr(parser, null, "width"), 0f);
+                            float height = parseSvgLength(
+                                    svgAttr(parser, null, "height"), 0f);
+                            if (width > 0f && height > 0f) {
+                                viewWidth = width;
+                                viewHeight = height;
+                            }
+                        }
+                    } else if (tag.equals("g")) {
+                        styleStack.add(new SvgStyle(currentStyle));
+                        matrixStack.add(new Matrix(currentMatrix));
+                        Map<String, String> styleMap = parseSvgStyleMap(parser);
+                        currentStyle.apply(parser, styleMap);
+                        String transform = svgAttr(parser, styleMap, "transform");
+                        if (transform != null) {
+                            applySvgTransform(currentMatrix, transform);
+                        }
+                    } else if (tag.equals("path") || tag.equals("circle")
+                            || tag.equals("ellipse") || tag.equals("rect")
+                            || tag.equals("line") || tag.equals("polyline")
+                            || tag.equals("polygon")) {
+                        Map<String, String> styleMap = parseSvgStyleMap(parser);
+                        SvgStyle shapeStyle = new SvgStyle(currentStyle);
+                        shapeStyle.apply(parser, styleMap);
+                        Path path = buildSvgShapePath(tag, parser, styleMap);
+                        if (path != null) {
+                            String transform = svgAttr(parser, styleMap, "transform");
+                            Matrix matrix = new Matrix(currentMatrix);
+                            if (transform != null) {
+                                applySvgTransform(matrix, transform);
+                            }
+                            path.transform(matrix);
+                            shapes.add(new SvgShape(path, shapeStyle.fillColor,
+                                    shapeStyle.strokeColor, shapeStyle.strokeWidth,
+                                    shapeStyle.cap, shapeStyle.join));
+                        }
+                    }
+                } else if (event == XmlPullParser.END_TAG) {
+                    String tag = parser.getName() == null ? ""
+                            : parser.getName().toLowerCase(Locale.ROOT);
+                    if (skipDepth > 0) {
+                        skipDepth--;
+                        event = parser.next();
+                        continue;
+                    }
+                    if (tag.equals("g") && !styleStack.isEmpty()) {
+                        currentStyle = styleStack.remove(styleStack.size() - 1);
+                        currentMatrix = matrixStack.remove(matrixStack.size() - 1);
+                    }
+                }
+                event = parser.next();
+            }
+            if (shapes.isEmpty()) {
+                return null;
+            }
+            return new SvgVector(minX, minY, viewWidth, viewHeight, shapes);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static void drawSvgVector(Canvas canvas, SvgVector vector, RectF bounds,
+            int tintColor) {
+        if (canvas == null || vector == null || bounds == null
+                || bounds.width() <= 0f || bounds.height() <= 0f) {
+            return;
+        }
+        float scale = Math.min(bounds.width() / vector.width,
+                bounds.height() / vector.height);
+        if (scale <= 0f) {
+            return;
+        }
+        float drawWidth = vector.width * scale;
+        float drawHeight = vector.height * scale;
+        float left = bounds.left + (bounds.width() - drawWidth) * 0.5f;
+        float top = bounds.top + (bounds.height() - drawHeight) * 0.5f;
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        canvas.save();
+        canvas.translate(left, top);
+        canvas.scale(scale, scale);
+        canvas.translate(-vector.minX, -vector.minY);
+        for (SvgShape shape : vector.shapes) {
+            if (shape.path == null) {
+                continue;
+            }
+            int fill = shape.fillColor == SVG_COLOR_CURRENT
+                    ? tintColor : shape.fillColor;
+            int stroke = shape.strokeColor == SVG_COLOR_CURRENT
+                    ? tintColor : shape.strokeColor;
+            if (Color.alpha(fill) != 0) {
+                paint.reset();
+                paint.setAntiAlias(true);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(fill);
+                canvas.drawPath(shape.path, paint);
+            }
+            if (Color.alpha(stroke) != 0 && shape.strokeWidth > 0f) {
+                paint.reset();
+                paint.setAntiAlias(true);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setColor(stroke);
+                paint.setStrokeWidth(shape.strokeWidth);
+                paint.setStrokeCap(shape.cap);
+                paint.setStrokeJoin(shape.join);
+                canvas.drawPath(shape.path, paint);
+            }
+        }
+        canvas.restore();
+    }
+
     private View.OnTouchListener createControlTouchListener(ControlItem item, View view) {
         final int touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
         return new View.OnTouchListener() {
@@ -7187,6 +7864,191 @@ public class GameHostActivity extends MainActivity {
         }
     }
 
+    private void addControlNameSection(LinearLayout content, ControlItem item,
+            TextView title, boolean joystickItem) {
+        content.addView(configSectionLabel("Name"), configSectionLabelParams(dp(2)));
+        EditText input = new EditText(this);
+        input.setHint("Enter name or SVG, e.g. Jump <svg>...</svg>");
+        input.setText(item.label == null ? "" : item.label);
+        input.setSelection(input.getText() == null ? 0 : input.getText().length());
+        input.setSingleLine(false);
+        input.setMaxLines(4);
+        input.setHorizontallyScrolling(false);
+        input.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        styleConfigInput(input);
+        configNameInput = input;
+        final String fallbackType = joystickItem ? "Joystick" : "Button";
+        input.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count,
+                    int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before,
+                    int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                item.label = s == null ? "" : s.toString();
+                refreshControlItemViews(item);
+                if (title != null) {
+                    title.setText(plainControlLabel(item.label, fallbackType)
+                            + " Config");
+                }
+            }
+        });
+        LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        inputParams.topMargin = dp(6);
+        content.addView(input, inputParams);
+
+        configNamePreview = new TextView(this);
+        configNamePreview.setGravity(Gravity.CENTER);
+        configNamePreview.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        configNamePreview.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        configNamePreview.setIncludeFontPadding(false);
+        configNamePreview.setPadding(dp(8), dp(8), dp(8), dp(8));
+        LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        previewParams.topMargin = dp(8);
+        content.addView(configNamePreview, previewParams);
+        updateConfigNamePreview(item);
+
+        TextView nameHint = new TextView(this);
+        nameHint.setText("The control shows only this text. You can mix text and "
+                + "SVG in any order, or paste raw <svg>...</svg> markup.");
+        nameHint.setTextColor(0xFF8B93A1);
+        nameHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        hintParams.topMargin = dp(4);
+        content.addView(nameHint, hintParams);
+
+        addControlSvgPicker(content, input, item);
+    }
+
+    private void addControlSvgPicker(LinearLayout content, EditText input,
+            ControlItem item) {
+        ArrayList<String> names = getBuiltInControlSvgNames();
+        if (names.isEmpty()) {
+            return;
+        }
+        content.addView(configSectionLabel("SVG Icons"),
+                configSectionLabelParams(dp(16)));
+        HorizontalScrollView iconScroll = new HorizontalScrollView(this);
+        iconScroll.setHorizontalScrollBarEnabled(false);
+        iconScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout iconRow = new LinearLayout(this);
+        iconRow.setOrientation(LinearLayout.HORIZONTAL);
+        iconRow.setGravity(Gravity.CENTER_VERTICAL);
+        int iconTint = item.textColor == 0 ? 0xFFD0D5DD : item.textColor;
+        if (Color.alpha(iconTint) < 80) {
+            iconTint = 0xFFD0D5DD;
+        }
+        int added = 0;
+        for (String name : names) {
+            String markup = getBuiltInControlSvgMarkup(name);
+            SvgVector vector = getSvgVector(markup);
+            if (vector == null) {
+                continue;
+            }
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER);
+            cell.setClickable(true);
+            cell.setFocusable(true);
+            cell.setPadding(dp(4), dp(4), dp(4), dp(4));
+            cell.setBackground(pressableBackground(
+                    overlayElementFill(overlayButtonStyle, 0xFF242A32), dp(9),
+                    overlayElementBorder(overlayButtonStyle), dp(1)));
+
+            ImageView icon = new ImageView(this);
+            icon.setImageDrawable(new SvgDrawable(vector, iconTint));
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(
+                    dp(28), dp(28));
+            iconParams.gravity = Gravity.CENTER_HORIZONTAL;
+            cell.addView(icon, iconParams);
+
+            TextView iconLabel = new TextView(this);
+            iconLabel.setText(name);
+            iconLabel.setTextColor(0xFFB0B7C3);
+            iconLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+            iconLabel.setGravity(Gravity.CENTER);
+            iconLabel.setSingleLine(true);
+            cell.addView(iconLabel, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            cell.setOnClickListener(v -> insertSvgTokenInNameInput(input,
+                    "[svg:" + name + "]"));
+            LinearLayout.LayoutParams cellParams = new LinearLayout.LayoutParams(
+                    dp(58), dp(60));
+            if (added > 0) {
+                cellParams.leftMargin = dp(6);
+            }
+            iconRow.addView(cell, cellParams);
+            added++;
+        }
+        if (added == 0) {
+            return;
+        }
+        iconScroll.addView(iconRow, new HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams scrollParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        scrollParams.topMargin = dp(6);
+        content.addView(iconScroll, scrollParams);
+
+        TextView svgHint = new TextView(this);
+        svgHint.setText("Tap an icon to insert it at the cursor. Selected icon tokens "
+                + "look like [svg:name].");
+        svgHint.setTextColor(0xFF8B93A1);
+        svgHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        LinearLayout.LayoutParams svgHintParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        svgHintParams.topMargin = dp(4);
+        content.addView(svgHint, svgHintParams);
+    }
+
+    private void insertSvgTokenInNameInput(EditText input, String token) {
+        if (input == null || token == null) {
+            return;
+        }
+        Editable editable = input.getText();
+        if (editable == null) {
+            input.setText(token);
+            input.setSelection(token.length());
+            return;
+        }
+        int start = input.getSelectionStart();
+        int end = input.getSelectionEnd();
+        if (start < 0 || start > editable.length()) {
+            start = editable.length();
+        }
+        if (end < 0 || end > editable.length()) {
+            end = editable.length();
+        }
+        if (start > end) {
+            int temp = start;
+            start = end;
+            end = temp;
+        }
+        editable.replace(start, end, token);
+        input.setSelection(Math.min(editable.length(), start + token.length()));
+    }
+
     private void closeConfigKeyPage() {
         removeConfigPageFromOverlay(configKeyPage);
         configKeyPage = null;
@@ -7361,8 +8223,8 @@ public class GameHostActivity extends MainActivity {
         header.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(this);
         boolean joystickItem = "joystick".equals(item.type);
-        String controlLabel = item.label == null || item.label.trim().isEmpty()
-                ? (joystickItem ? "Joystick" : "Button") : item.label;
+        String controlLabel = plainControlLabel(item.label,
+                joystickItem ? "Joystick" : "Button");
         title.setText(controlLabel + " Config");
         title.setTextColor(0xFFF2F4F7);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
@@ -7392,6 +8254,8 @@ public class GameHostActivity extends MainActivity {
         column.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        addControlNameSection(content, item, title, joystickItem);
 
         if (!joystickItem) {
         configKeyButton = menuActionButton(configKeyButtonLabel(item),
