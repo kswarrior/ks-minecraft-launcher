@@ -32,6 +32,8 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -3298,6 +3300,7 @@ public class GameHostActivity extends MainActivity {
     }
 
     private void closeControlEditor(boolean reloadFromDisk) {
+        closeControlConfigPage();
         controlEditorActive = false;
         if (controlEditorTopBar != null) {
             controlEditorTopBar.animate().cancel();
@@ -3409,6 +3412,7 @@ public class GameHostActivity extends MainActivity {
         if (controlOverlayLayer == null) {
             return;
         }
+        closeControlConfigPage();
         releaseAllControlKeys();
         controlOverlayLayer.removeAllViews();
         if (activeControlPreset == null) {
@@ -3420,42 +3424,81 @@ public class GameHostActivity extends MainActivity {
         positionAllControlViews();
     }
 
+    private int controlWidthPx(ControlItem item) {
+        return dp(Math.max(1, Math.round(clampRange(item.width, 40f, 240f))));
+    }
+
+    private int controlHeightPx(ControlItem item) {
+        return dp(Math.max(1, Math.round(clampRange(item.height, 32f, 160f))));
+    }
+
     private View createControlView(ControlItem item) {
-        boolean joystick = item.type.equals("joystick");
         TextView view = new TextView(this);
         view.setGravity(Gravity.CENTER);
-        view.setTextColor(0xFFFFFFFF);
         view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         view.setClickable(true);
         view.setFocusable(true);
         view.setTag(item);
         updateControlView(view, item);
-        int width = joystick ? dp(92) : dp(78);
-        int height = joystick ? dp(92) : dp(52);
-        controlOverlayLayer.addView(view, new FrameLayout.LayoutParams(width, height));
+        controlOverlayLayer.addView(view, new FrameLayout.LayoutParams(
+                controlWidthPx(item), controlHeightPx(item)));
         view.post(() -> positionControlView(view, item));
         view.setOnTouchListener(createControlTouchListener(item, view));
         return view;
     }
 
     private void updateControlView(TextView view, ControlItem item) {
-        boolean joystick = item.type.equals("joystick");
+        boolean joystick = "joystick".equals(item.type);
         String label = item.label == null || item.label.trim().isEmpty()
                 ? (joystick ? "Joystick" : "Button") : item.label;
         String key = item.keyName == null || item.keyName.trim().isEmpty()
                 || item.keyName.equals("Unassigned") ? "Unassigned" : item.keyName;
         view.setText(label + "\n" + (joystick ? "WASD" : key));
-        GradientDrawable shape = new GradientDrawable();
-        shape.setShape(joystick ? GradientDrawable.OVAL : GradientDrawable.RECTANGLE);
-        shape.setColor(controlEditorActive ? 0xDD242A32 : 0xCC15181D);
-        shape.setStroke(dp(2), controlEditorActive
-                ? (overlayAccent | 0xFF000000) : 0x99FFFFFF);
-        if (!joystick) {
-            shape.setCornerRadius(dp(10));
+        view.setTextColor(item.textColor);
+        view.setBackground(new ControlShapeDrawable(
+                item.backgroundColor,
+                item.borderColor,
+                dp(Math.round(clampRange(item.cornerRadius, 0f, 60f))),
+                dp(2),
+                item.borderSides,
+                joystick));
+        view.setAlpha(1f);
+        ViewGroup.LayoutParams lp = view.getLayoutParams();
+        if (lp != null) {
+            int width = controlWidthPx(item);
+            int height = controlHeightPx(item);
+            if (lp.width != width || lp.height != height) {
+                lp.width = width;
+                lp.height = height;
+                view.setLayoutParams(lp);
+            }
         }
-        view.setBackground(shape);
-        view.setAlpha(controlEditorActive ? 1f : 0.88f);
+    }
+
+    private View findControlView(ControlItem item) {
+        if (controlOverlayLayer == null || item == null) {
+            return null;
+        }
+        for (int i = 0; i < controlOverlayLayer.getChildCount(); i++) {
+            View child = controlOverlayLayer.getChildAt(i);
+            if (child != null && child.getTag() == item) {
+                return child;
+            }
+        }
+        return null;
+    }
+
+    private void refreshControlItemViews(ControlItem item) {
+        View actual = findControlView(item);
+        if (actual instanceof TextView) {
+            updateControlView((TextView) actual, item);
+            positionControlView(actual, item);
+        }
+        if (configControlItem == item && configPreviewView != null) {
+            updateControlView(configPreviewView, item);
+            positionConfigPreview();
+        }
     }
 
     private void positionAllControlViews() {
@@ -3471,7 +3514,7 @@ public class GameHostActivity extends MainActivity {
     }
 
     private void positionControlView(View view, ControlItem item) {
-        if (controlOverlayLayer == null || view == null) {
+        if (controlOverlayLayer == null || view == null || item == null) {
             return;
         }
         int layerWidth = controlOverlayLayer.getWidth();
@@ -3482,10 +3525,128 @@ public class GameHostActivity extends MainActivity {
         if (layerHeight <= 0) {
             layerHeight = getResources().getDisplayMetrics().heightPixels;
         }
-        float maxX = Math.max(0f, layerWidth - view.getWidth());
-        float maxY = Math.max(0f, layerHeight - view.getHeight());
+        float maxX = Math.max(0f, layerWidth - controlWidthPx(item));
+        float maxY = Math.max(0f, layerHeight - controlHeightPx(item));
         view.setX(clamp01(item.x) * maxX);
         view.setY(clamp01(item.y) * maxY);
+    }
+
+    private static final class ControlShapeDrawable extends Drawable {
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final float radiusPx;
+        private final float borderWidthPx;
+        private final int borderSides;
+        private final boolean oval;
+
+        ControlShapeDrawable(int fillColor, int borderColor, float radiusPx,
+                float borderWidthPx, int borderSides, boolean oval) {
+            this.radiusPx = radiusPx;
+            this.borderWidthPx = borderWidthPx;
+            this.borderSides = borderSides & CONTROL_BORDER_ALL;
+            this.oval = oval;
+            fillPaint.setStyle(Paint.Style.FILL);
+            fillPaint.setColor(fillColor);
+            borderPaint.setStyle(Paint.Style.STROKE);
+            borderPaint.setColor(borderColor);
+            borderPaint.setStrokeWidth(borderWidthPx);
+            borderPaint.setStrokeJoin(Paint.Join.ROUND);
+            borderPaint.setStrokeCap(Paint.Cap.ROUND);
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect bounds = getBounds();
+            if (bounds.width() <= 0 || bounds.height() <= 0) {
+                return;
+            }
+            RectF rect = new RectF(bounds);
+            if (oval) {
+                canvas.drawOval(rect, fillPaint);
+                if (borderSides != 0 && borderWidthPx > 0f
+                        && Color.alpha(borderPaint.getColor()) != 0) {
+                    rect.inset(borderWidthPx / 2f, borderWidthPx / 2f);
+                    canvas.drawOval(rect, borderPaint);
+                }
+                return;
+            }
+            float radius = Math.min(radiusPx,
+                    Math.min(rect.width(), rect.height()) / 2f);
+            if (radius > 0f) {
+                canvas.drawRoundRect(rect, radius, radius, fillPaint);
+            } else {
+                canvas.drawRect(rect, fillPaint);
+            }
+            if (borderSides == 0 || borderWidthPx <= 0f
+                    || Color.alpha(borderPaint.getColor()) == 0) {
+                return;
+            }
+            rect.inset(borderWidthPx / 2f, borderWidthPx / 2f);
+            if (borderSides == CONTROL_BORDER_ALL) {
+                if (radius > 0f) {
+                    canvas.drawRoundRect(rect, radius, radius, borderPaint);
+                } else {
+                    canvas.drawRect(rect, borderPaint);
+                }
+                return;
+            }
+            float clippedRadius = Math.min(radius,
+                    Math.min(rect.width(), rect.height()) / 2f);
+            float span = clippedRadius + borderWidthPx;
+            if ((borderSides & CONTROL_BORDER_TOP) != 0) {
+                canvas.save();
+                canvas.clipRect(bounds.left, bounds.top, bounds.right,
+                        bounds.top + span);
+                drawBorderPath(canvas, rect, clippedRadius);
+                canvas.restore();
+            }
+            if ((borderSides & CONTROL_BORDER_RIGHT) != 0) {
+                canvas.save();
+                canvas.clipRect(bounds.right - span, bounds.top,
+                        bounds.right, bounds.bottom);
+                drawBorderPath(canvas, rect, clippedRadius);
+                canvas.restore();
+            }
+            if ((borderSides & CONTROL_BORDER_BOTTOM) != 0) {
+                canvas.save();
+                canvas.clipRect(bounds.left, bounds.bottom - span,
+                        bounds.right, bounds.bottom);
+                drawBorderPath(canvas, rect, clippedRadius);
+                canvas.restore();
+            }
+            if ((borderSides & CONTROL_BORDER_LEFT) != 0) {
+                canvas.save();
+                canvas.clipRect(bounds.left, bounds.top,
+                        bounds.left + span, bounds.bottom);
+                drawBorderPath(canvas, rect, clippedRadius);
+                canvas.restore();
+            }
+        }
+
+        private void drawBorderPath(Canvas canvas, RectF rect, float radius) {
+            if (radius > 0f) {
+                canvas.drawRoundRect(rect, radius, radius, borderPaint);
+            } else {
+                canvas.drawRect(rect, borderPaint);
+            }
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            fillPaint.setAlpha(alpha);
+            borderPaint.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter colorFilter) {
+            fillPaint.setColorFilter(colorFilter);
+            borderPaint.setColorFilter(colorFilter);
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
     }
 
     private View.OnTouchListener createControlTouchListener(ControlItem item, View view) {
@@ -3538,15 +3699,16 @@ public class GameHostActivity extends MainActivity {
                         }
                         if (moved) {
                             float maxX = Math.max(0f,
-                                    controlOverlayLayer.getWidth() - v.getWidth());
+                                    controlOverlayLayer.getWidth() - controlWidthPx(item));
                             float maxY = Math.max(0f,
-                                    controlOverlayLayer.getHeight() - v.getHeight());
+                                    controlOverlayLayer.getHeight() - controlHeightPx(item));
                             float nx = Math.max(0f, Math.min(maxX, startX + dx));
                             float ny = Math.max(0f, Math.min(maxY, startY + dy));
                             v.setX(nx);
                             v.setY(ny);
                             item.x = maxX > 0f ? nx / maxX : 0f;
                             item.y = maxY > 0f ? ny / maxY : 0f;
+                            syncConfigPositionFromItem(item);
                         }
                         return true;
                     }
@@ -3555,6 +3717,8 @@ public class GameHostActivity extends MainActivity {
                         updateControlView((TextView) v, item);
                         if (!moved) {
                             showControlConfigDialog(item, (TextView) v);
+                        } else {
+                            syncConfigPositionFromItem(item);
                         }
                         return true;
                     case MotionEvent.ACTION_CANCEL:
@@ -3710,28 +3874,683 @@ public class GameHostActivity extends MainActivity {
             showToast("Joystick uses W/A/S/D movement");
             return;
         }
-        int checked = -1;
-        if (item.keyCode > 0) {
-            for (int i = 0; i < CONTROL_KEY_CODES.length; i++) {
-                if (CONTROL_KEY_CODES[i] == item.keyCode) {
-                    checked = i;
-                    break;
-                }
+        openControlConfigPage(item);
+    }
+
+    private void closeControlConfigPage() {
+        if (controlConfigPage != null) {
+            ViewGroup parent = (ViewGroup) controlConfigPage.getParent();
+            if (parent != null) {
+                parent.removeView(controlConfigPage);
             }
         }
-        final String controlLabel = item.label == null || item.label.trim().isEmpty()
-                ? "Control" : item.label;
-        new AlertDialog.Builder(this)
-                .setTitle("Config - " + controlLabel)
-                .setSingleChoiceItems(CONTROL_KEY_LABELS, checked, (dialog, which) -> {
-                    item.keyName = CONTROL_KEY_LABELS[which];
-                    item.keyCode = CONTROL_KEY_CODES[which];
-                    updateControlView(view, item);
-                    showToast("Key set to " + item.keyName);
-                    dialog.dismiss();
-                })
+        controlConfigPage = null;
+        configControlItem = null;
+        configPreviewStage = null;
+        configPreviewView = null;
+        configXSlider = null;
+        configYSlider = null;
+        configBgColorButton = null;
+        configTextColorButton = null;
+        configBorderColorButton = null;
+        configKeyChips.clear();
+        configBorderChips.clear();
+        updatingConfigControls = false;
+    }
+
+    private void openControlConfigPage(ControlItem item) {
+        if (modeMenuOverlay == null || item == null || !controlEditorActive) {
+            return;
+        }
+        closeControlConfigPage();
+        configControlItem = item;
+
+        FrameLayout page = new FrameLayout(this);
+        page.setBackgroundColor(0xF2101216);
+        page.setClickable(true);
+        page.setFocusable(true);
+
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setPadding(dp(16), dp(14), dp(16), dp(12));
+        page.addView(column, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = new TextView(this);
+        String controlLabel = item.label == null || item.label.trim().isEmpty()
+                ? "Button" : item.label;
+        title.setText(controlLabel + " Config");
+        title.setTextColor(0xFFF2F4F7);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        title.setSingleLine(true);
+        header.addView(title, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView doneButton = menuActionButton("Done", v -> closeControlConfigPage());
+        LinearLayout.LayoutParams doneParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+        doneParams.leftMargin = dp(8);
+        header.addView(doneButton, doneParams);
+        column.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(0, 0, 0, dp(18));
+        scroll.addView(content, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        column.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        content.addView(configSectionLabel("Select Key"), configSectionLabelParams(0));
+        HorizontalScrollView keyScroll = new HorizontalScrollView(this);
+        keyScroll.setHorizontalScrollBarEnabled(false);
+        keyScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout keyRow = new LinearLayout(this);
+        keyRow.setOrientation(LinearLayout.HORIZONTAL);
+        keyRow.setGravity(Gravity.CENTER_VERTICAL);
+        int selectedKeyIndex = -1;
+        for (int i = 0; i < CONTROL_KEY_LABELS.length; i++) {
+            final int index = i;
+            TextView chip = createConfigChip(CONTROL_KEY_LABELS[i]);
+            if (CONTROL_KEY_CODES[i] == item.keyCode) {
+                selectedKeyIndex = i;
+            }
+            chip.setOnClickListener(v -> {
+                configControlItem = item;
+                item.keyName = CONTROL_KEY_LABELS[index];
+                item.keyCode = CONTROL_KEY_CODES[index];
+                updateConfigKeyChips();
+                refreshControlItemViews(item);
+            });
+            configKeyChips.add(chip);
+            LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
+            if (i > 0) {
+                chipParams.leftMargin = dp(6);
+            }
+            keyRow.addView(chip, chipParams);
+        }
+        keyScroll.addView(keyRow, new HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams keyScrollParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        keyScrollParams.topMargin = dp(6);
+        content.addView(keyScroll, keyScrollParams);
+
+        content.addView(configSectionLabel("Colours"), configSectionLabelParams(dp(16)));
+        configBgColorButton = menuActionButton(
+                colorButtonLabel("Background", item.backgroundColor),
+                v -> showControlColorDialog("Background Colour", item.backgroundColor,
+                        color -> {
+                            item.backgroundColor = color;
+                            configBgColorButton.setText(
+                                    colorButtonLabel("Background", color));
+                            refreshControlItemViews(item);
+                        }));
+        content.addView(configBgColorButton, configButtonParams(dp(8)));
+        configTextColorButton = menuActionButton(
+                colorButtonLabel("Text", item.textColor),
+                v -> showControlColorDialog("Text Colour", item.textColor,
+                        color -> {
+                            item.textColor = color;
+                            configTextColorButton.setText(
+                                    colorButtonLabel("Text", color));
+                            refreshControlItemViews(item);
+                        }));
+        content.addView(configTextColorButton, configButtonParams(dp(8)));
+        configBorderColorButton = menuActionButton(
+                colorButtonLabel("Border", item.borderColor),
+                v -> showControlColorDialog("Border Colour", item.borderColor,
+                        color -> {
+                            item.borderColor = color;
+                            configBorderColorButton.setText(
+                                    colorButtonLabel("Border", color));
+                            refreshControlItemViews(item);
+                        }));
+        content.addView(configBorderColorButton, configButtonParams(dp(8)));
+
+        ConfigSliderRow radiusRow = buildConfigSliderRow(
+                "Border radius", 0, 60, Math.round(item.cornerRadius), " dp",
+                value -> {
+                    item.cornerRadius = value;
+                    refreshControlItemViews(item);
+                });
+        content.addView(radiusRow.view, configSliderParams());
+
+        content.addView(configSectionLabel("Border sides"), configSectionLabelParams(dp(16)));
+        HorizontalScrollView borderScroll = new HorizontalScrollView(this);
+        borderScroll.setHorizontalScrollBarEnabled(false);
+        borderScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout borderRow = new LinearLayout(this);
+        borderRow.setOrientation(LinearLayout.HORIZONTAL);
+        borderRow.setGravity(Gravity.CENTER_VERTICAL);
+        String[] borderLabels = {"All", "Top", "Right", "Bottom", "Left"};
+        int[] borderValues = {
+                CONTROL_BORDER_ALL, CONTROL_BORDER_TOP, CONTROL_BORDER_RIGHT,
+                CONTROL_BORDER_BOTTOM, CONTROL_BORDER_LEFT
+        };
+        for (int i = 0; i < borderLabels.length; i++) {
+            final int index = i;
+            TextView chip = createConfigChip(borderLabels[i]);
+            chip.setOnClickListener(v -> {
+                configControlItem = item;
+                if (index == 0) {
+                    item.borderSides = (item.borderSides & CONTROL_BORDER_ALL)
+                            == CONTROL_BORDER_ALL ? 0 : CONTROL_BORDER_ALL;
+                } else {
+                    item.borderSides = (item.borderSides & CONTROL_BORDER_ALL)
+                            ^ borderValues[index];
+                }
+                updateConfigBorderChips();
+                refreshControlItemViews(item);
+            });
+            configBorderChips.add(chip);
+            LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
+            if (i > 0) {
+                chipParams.leftMargin = dp(6);
+            }
+            borderRow.addView(chip, chipParams);
+        }
+        borderScroll.addView(borderRow, new HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams borderScrollParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        borderScrollParams.topMargin = dp(6);
+        content.addView(borderScroll, borderScrollParams);
+
+        content.addView(configSectionLabel("Size"), configSectionLabelParams(dp(16)));
+        ConfigSliderRow widthRow = buildConfigSliderRow(
+                "Width", 40, 240, Math.round(item.width), " dp",
+                value -> {
+                    item.width = value;
+                    refreshControlItemViews(item);
+                });
+        content.addView(widthRow.view, configSliderParams());
+        ConfigSliderRow heightRow = buildConfigSliderRow(
+                "Height", 32, 160, Math.round(item.height), " dp",
+                value -> {
+                    item.height = value;
+                    refreshControlItemViews(item);
+                });
+        content.addView(heightRow.view, configSliderParams());
+
+        content.addView(configSectionLabel("Position"), configSectionLabelParams(dp(16)));
+        configXSlider = buildConfigSliderRow(
+                "X", 0, 100, Math.round(clamp01(item.x) * 100f), "%",
+                value -> {
+                    item.x = value / 100f;
+                    applyControlPositionChange(item);
+                });
+        content.addView(configXSlider.view, configSliderParams());
+        configYSlider = buildConfigSliderRow(
+                "Y", 0, 100, Math.round(clamp01(item.y) * 100f), "%",
+                value -> {
+                    item.y = value / 100f;
+                    applyControlPositionChange(item);
+                });
+        content.addView(configYSlider.view, configSliderParams());
+
+        content.addView(configSectionLabel("Preview - drag to move"),
+                configSectionLabelParams(dp(16)));
+        FrameLayout stage = new FrameLayout(this);
+        stage.setBackground(roundedBackground(0xFF12151A, dp(12), 0x40FFFFFF, dp(1)));
+        stage.setClipChildren(false);
+        configPreviewStage = stage;
+        LinearLayout.LayoutParams stageParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(180));
+        stageParams.topMargin = dp(8);
+        content.addView(stage, stageParams);
+
+        TextView preview = new TextView(this);
+        preview.setGravity(Gravity.CENTER);
+        preview.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        preview.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        preview.setClickable(true);
+        preview.setFocusable(true);
+        preview.setLayoutParams(new FrameLayout.LayoutParams(
+                controlWidthPx(item), controlHeightPx(item)));
+        configPreviewView = preview;
+        stage.addView(preview);
+        updateControlView(preview, item);
+        stage.addOnLayoutChangeListener(
+                (v, l, t, r, b, ol, ot, or, ob) -> positionConfigPreview());
+        preview.post(() -> positionConfigPreview());
+        preview.setOnTouchListener(createConfigPreviewTouchListener(item));
+
+        updateConfigKeyChips();
+        updateConfigBorderChips();
+        controlConfigPage = page;
+        modeMenuOverlay.addView(page, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        page.bringToFront();
+        if (selectedKeyIndex >= 0 && selectedKeyIndex < configKeyChips.size()) {
+            final TextView selectedChip = configKeyChips.get(selectedKeyIndex);
+            keyScroll.post(() -> keyScroll.smoothScrollTo(
+                    Math.max(0, selectedChip.getLeft() - dp(8)), 0));
+        }
+    }
+
+    private LinearLayout.LayoutParams configSectionLabelParams(int topMarginPx) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.topMargin = topMarginPx;
+        return params;
+    }
+
+    private TextView configSectionLabel(String text) {
+        TextView label = new TextView(this);
+        label.setText(text);
+        label.setTextColor(0xFFB0B7C3);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return label;
+    }
+
+    private LinearLayout.LayoutParams configButtonParams(int topMarginPx) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        params.topMargin = topMarginPx;
+        return params;
+    }
+
+    private LinearLayout.LayoutParams configSliderParams() {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.topMargin = dp(12);
+        return params;
+    }
+
+    private String colorButtonLabel(String label, int color) {
+        return label + ": " + formatControlColor(color);
+    }
+
+    private static String formatControlColor(int color) {
+        return String.format(Locale.US, "#%08X", color);
+    }
+
+    private static Integer parseControlColor(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String text = raw.trim();
+        if (text.startsWith("#")) {
+            text = text.substring(1);
+        }
+        if (text.length() == 3) {
+            StringBuilder expanded = new StringBuilder(6);
+            for (int i = 0; i < text.length(); i++) {
+                char c = text.charAt(i);
+                expanded.append(c).append(c);
+            }
+            text = expanded.toString();
+        }
+        if (text.length() == 6) {
+            text = "FF" + text;
+        }
+        if (text.length() != 8) {
+            return null;
+        }
+        try {
+            return (int) Long.parseLong(text, 16);
+        } catch (NumberFormatException error) {
+            return null;
+        }
+    }
+
+    private TextView createConfigChip(String label) {
+        TextView chip = new TextView(this);
+        chip.setText(label);
+        chip.setTextColor(0xFFB0B7C3);
+        chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        chip.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        chip.setGravity(Gravity.CENTER);
+        chip.setSingleLine(true);
+        chip.setPadding(dp(12), 0, dp(12), 0);
+        chip.setClickable(true);
+        chip.setFocusable(true);
+        chip.setBackground(pressableBackground(
+                0xFF242A32, dp(9), 0x40FFFFFF, dp(1)));
+        return chip;
+    }
+
+    private void styleConfigChip(TextView chip, boolean selected) {
+        if (chip == null) {
+            return;
+        }
+        int accent = overlayAccent | 0xFF000000;
+        chip.setTextColor(selected ? 0xFFFFFFFF : 0xFFB0B7C3);
+        chip.setBackground(pressableBackground(
+                selected ? accent : 0xFF242A32,
+                dp(9),
+                selected ? 0xCCFFFFFF : 0x40FFFFFF,
+                dp(1)));
+    }
+
+    private void updateConfigKeyChips() {
+        if (configControlItem == null) {
+            return;
+        }
+        for (int i = 0; i < configKeyChips.size()
+                && i < CONTROL_KEY_CODES.length; i++) {
+            styleConfigChip(configKeyChips.get(i),
+                    CONTROL_KEY_CODES[i] == configControlItem.keyCode);
+        }
+    }
+
+    private void updateConfigBorderChips() {
+        if (configControlItem == null) {
+            return;
+        }
+        int sides = configControlItem.borderSides & CONTROL_BORDER_ALL;
+        int[] borderValues = {
+                CONTROL_BORDER_ALL, CONTROL_BORDER_TOP, CONTROL_BORDER_RIGHT,
+                CONTROL_BORDER_BOTTOM, CONTROL_BORDER_LEFT
+        };
+        for (int i = 0; i < configBorderChips.size()
+                && i < borderValues.length; i++) {
+            boolean selected = i == 0
+                    ? sides == CONTROL_BORDER_ALL
+                    : (sides & borderValues[i]) != 0;
+            styleConfigChip(configBorderChips.get(i), selected);
+        }
+    }
+
+    private ConfigSliderRow buildConfigSliderRow(String label, int min, int max,
+            int value, String suffix, ControlProgressCallback callback) {
+        ConfigSliderRow row = new ConfigSliderRow();
+        row.min = min;
+        row.suffix = suffix;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        row.view = box;
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView name = new TextView(this);
+        name.setText(label);
+        name.setTextColor(0xFFF2F4F7);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        name.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        row.valueView = new TextView(this);
+        row.valueView.setTextColor(0xFFB0B7C3);
+        row.valueView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        row.valueView.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        header.addView(name, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        header.addView(row.valueView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        box.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        SeekBar seekBar = new SeekBar(this);
+        seekBar.setMax(Math.max(0, max - min));
+        int clamped = Math.max(min, Math.min(max, value));
+        seekBar.setProgress(clamped - min);
+        row.seekBar = seekBar;
+        row.valueView.setText(clamped + suffix);
+        seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                int actual = min + progress;
+                row.valueView.setText(actual + suffix);
+                if (fromUser && !updatingConfigControls) {
+                    callback.onValue(actual);
+                }
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar bar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar bar) {
+            }
+        });
+        box.addView(seekBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        return row;
+    }
+
+    private void positionConfigPreview() {
+        if (configPreviewStage == null || configPreviewView == null
+                || configControlItem == null) {
+            return;
+        }
+        int stageWidth = configPreviewStage.getWidth();
+        int stageHeight = configPreviewStage.getHeight();
+        if (stageWidth <= 0) {
+            stageWidth = getResources().getDisplayMetrics().widthPixels - dp(32);
+        }
+        if (stageHeight <= 0) {
+            stageHeight = dp(180);
+        }
+        float maxX = Math.max(0f, stageWidth - controlWidthPx(configControlItem));
+        float maxY = Math.max(0f, stageHeight - controlHeightPx(configControlItem));
+        configPreviewView.setX(clamp01(configControlItem.x) * maxX);
+        configPreviewView.setY(clamp01(configControlItem.y) * maxY);
+    }
+
+    private void applyControlPositionChange(ControlItem item) {
+        View actual = findControlView(item);
+        if (actual != null) {
+            positionControlView(actual, item);
+        }
+        positionConfigPreview();
+    }
+
+    private void syncConfigPositionFromItem(ControlItem item) {
+        if (configControlItem != item) {
+            return;
+        }
+        applyControlPositionChange(item);
+        if (configXSlider != null) {
+            updatingConfigControls = true;
+            configXSlider.setValueSilently(
+                    Math.round(clamp01(item.x) * 100f));
+            updatingConfigControls = false;
+        }
+        if (configYSlider != null) {
+            updatingConfigControls = true;
+            configYSlider.setValueSilently(
+                    Math.round(clamp01(item.y) * 100f));
+            updatingConfigControls = false;
+        }
+    }
+
+    private View.OnTouchListener createConfigPreviewTouchListener(ControlItem item) {
+        final int touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
+        return new View.OnTouchListener() {
+            private float downRawX;
+            private float downRawY;
+            private float startX;
+            private float startY;
+            private boolean moved;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downRawX = event.getRawX();
+                        downRawY = event.getRawY();
+                        startX = v.getX();
+                        startY = v.getY();
+                        moved = false;
+                        v.setPressed(true);
+                        v.setAlpha(0.8f);
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        float dx = event.getRawX() - downRawX;
+                        float dy = event.getRawY() - downRawY;
+                        if (!moved && Math.hypot(dx, dy) > touchSlop) {
+                            moved = true;
+                        }
+                        if (moved && configPreviewStage != null) {
+                            float maxX = Math.max(0f,
+                                    configPreviewStage.getWidth()
+                                            - controlWidthPx(item));
+                            float maxY = Math.max(0f,
+                                    configPreviewStage.getHeight()
+                                            - controlHeightPx(item));
+                            float nx = Math.max(0f, Math.min(maxX, startX + dx));
+                            float ny = Math.max(0f, Math.min(maxY, startY + dy));
+                            v.setX(nx);
+                            v.setY(ny);
+                            item.x = maxX > 0f ? nx / maxX : 0f;
+                            item.y = maxY > 0f ? ny / maxY : 0f;
+                            syncConfigPositionFromItem(item);
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        v.setPressed(false);
+                        v.setAlpha(1f);
+                        if (moved) {
+                            syncConfigPositionFromItem(item);
+                        }
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        };
+    }
+
+    private void showControlColorDialog(String title, int currentColor,
+            ControlColorCallback callback) {
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(dp(20), dp(8), dp(20), 0);
+
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("#AARRGGBB");
+        input.setText(formatControlColor(currentColor));
+        input.setSelection(input.getText().length());
+        container.addView(input, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        View preview = new View(this);
+        preview.setBackground(roundedBackground(
+                currentColor, dp(10), 0x66FFFFFF, dp(1)));
+        LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+        previewParams.topMargin = dp(8);
+        container.addView(preview, previewParams);
+
+        final int[] palette = {
+                0x00000000, 0xDD242A32, 0xFF15181D, 0xFF2D333B,
+                0xFF6B7280, 0xFFB0B7C3, 0xFFFFFFFF, 0xFF000000,
+                0xFFE53935, 0xFFFB8C00, 0xFFFDD835, 0xFF43A047,
+                0xFF00ACC1, 0xFF1E88E5, 0xFF3949AB, 0xFF8E24AA,
+                0xFFD81B60, 0xFF795548, 0xFF00C853, 0xFF006400
+        };
+        LinearLayout paletteLayout = new LinearLayout(this);
+        paletteLayout.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams paletteParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        paletteParams.topMargin = dp(12);
+        int columns = 5;
+        for (int i = 0; i < palette.length; i += columns) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int j = 0; j < columns; j++) {
+                int index = i + j;
+                if (index >= palette.length) {
+                    View spacer = new View(this);
+                    LinearLayout.LayoutParams spacerParams =
+                            new LinearLayout.LayoutParams(0, dp(36), 1f);
+                    spacerParams.leftMargin = dp(3);
+                    spacerParams.rightMargin = dp(3);
+                    spacerParams.topMargin = dp(3);
+                    spacerParams.bottomMargin = dp(3);
+                    row.addView(spacer, spacerParams);
+                    continue;
+                }
+                final int color = palette[index];
+                View swatch = new View(this);
+                swatch.setBackground(roundedBackground(
+                        color, dp(6), 0x66FFFFFF, dp(1)));
+                swatch.setClickable(true);
+                swatch.setFocusable(true);
+                swatch.setOnClickListener(v -> {
+                    input.setText(formatControlColor(color));
+                    input.setSelection(input.getText().length());
+                });
+                LinearLayout.LayoutParams swatchParams =
+                        new LinearLayout.LayoutParams(0, dp(36), 1f);
+                swatchParams.leftMargin = dp(3);
+                swatchParams.rightMargin = dp(3);
+                swatchParams.topMargin = dp(3);
+                swatchParams.bottomMargin = dp(3);
+                row.addView(swatch, swatchParams);
+            }
+            paletteLayout.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        container.addView(paletteLayout, paletteParams);
+
+        input.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                Integer parsed = parseControlColor(s == null ? "" : s.toString());
+                if (parsed != null) {
+                    preview.setBackground(roundedBackground(
+                            parsed, dp(10), 0x66FFFFFF, dp(1)));
+                }
+            }
+        });
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(container)
+                .setPositiveButton("Apply", null)
                 .setNegativeButton("Cancel", null)
                 .show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            Integer parsed = parseControlColor(
+                    input.getText() == null ? "" : input.getText().toString());
+            if (parsed == null) {
+                showToast("Enter a colour like #RRGGBB or #AARRGGBB");
+                return;
+            }
+            callback.onColor(parsed);
+            dialog.dismiss();
+        });
     }
 
     private static final class BottomBorderDrawable extends Drawable {
