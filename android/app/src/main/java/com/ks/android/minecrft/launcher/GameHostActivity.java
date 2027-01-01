@@ -5158,6 +5158,37 @@ public class GameHostActivity extends MainActivity {
         dispatchSyntheticMouseHover(x, y, -1f, 0f);
     }
 
+    private static boolean isTouchInputEvent(MotionEvent event) {
+        if (event == null) {
+            return false;
+        }
+        int source = event.getSource();
+        if ((source & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) {
+            return false;
+        }
+        int toolType = event.getToolType(0);
+        if (toolType == MotionEvent.TOOL_TYPE_MOUSE) {
+            return false;
+        }
+        if ((source & InputDevice.SOURCE_TOUCHSCREEN) == InputDevice.SOURCE_TOUCHSCREEN
+                || (source & InputDevice.SOURCE_STYLUS) == InputDevice.SOURCE_STYLUS) {
+            return true;
+        }
+        return toolType == MotionEvent.TOOL_TYPE_FINGER
+                || toolType == MotionEvent.TOOL_TYPE_STYLUS;
+    }
+
+    @Override
+    protected boolean processMotionEvent(MotionEvent event) {
+        // Bedrock switches back to touch controls whenever it receives a raw
+        // touch event. Keep touch input inside the launcher overlay and feed
+        // converted mouse events to the game instead.
+        if (isTouchInputEvent(event)) {
+            return true;
+        }
+        return super.processMotionEvent(event);
+    }
+
     private boolean handleGameMouseTouch(MotionEvent event) {
         if (!runtimeStarted || failed) {
             return true;
@@ -6590,6 +6621,7 @@ public class GameHostActivity extends MainActivity {
         renderControlOverlay();
         preloadPluginScripts();
         root.postDelayed(this::forceKeyboardMouseInputMode, 600);
+        root.postDelayed(this::forceKeyboardMouseInputMode, 2000);
     }
 
     private native int nativeSetFullbright(boolean enabled);
@@ -7244,6 +7276,9 @@ public class GameHostActivity extends MainActivity {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
             SystemUi.hideSystemBars(this);
+            if (modeMenuOverlay != null) {
+                modeMenuOverlay.postDelayed(this::forceKeyboardMouseInputMode, 300);
+            }
         }
     }
 
