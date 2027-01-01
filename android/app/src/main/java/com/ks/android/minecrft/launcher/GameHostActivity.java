@@ -4523,13 +4523,38 @@ public class GameHostActivity extends MainActivity {
         modal.animate().alpha(1f).setDuration(160).start();
     }
 
-    private void closeHudConfigPage() {
-        if (hudConfigPage != null) {
-            ViewGroup parent = (ViewGroup) hudConfigPage.getParent();
-            if (parent != null) {
-                parent.removeView(hudConfigPage);
+    private void removeConfigPageFromOverlay(View page) {
+        if (page == null) {
+            return;
+        }
+        View target = page;
+        if (page.getParent() instanceof ViewGroup) {
+            ViewGroup parent = (ViewGroup) page.getParent();
+            if (parent != modeMenuOverlay) {
+                target = parent;
             }
         }
+        if (target.getParent() instanceof ViewGroup) {
+            ((ViewGroup) target.getParent()).removeView(target);
+        }
+    }
+
+    private void bringConfigPageToFront(View page) {
+        if (page == null) {
+            return;
+        }
+        if (page.getParent() instanceof ViewGroup) {
+            ViewGroup parent = (ViewGroup) page.getParent();
+            if (parent != modeMenuOverlay) {
+                parent.bringToFront();
+                return;
+            }
+        }
+        page.bringToFront();
+    }
+
+    private void closeHudConfigPage() {
+        removeConfigPageFromOverlay(hudConfigPage);
         hudConfigPage = null;
         hideSoftKeyboard();
     }
@@ -4721,7 +4746,10 @@ public class GameHostActivity extends MainActivity {
         content.addView(configSliderPair(xRow, yRow), configSliderParams());
 
         hudConfigPage = page;
-        addCenteredConfigPage(page, column, scroll);
+        addCenteredConfigPage(page, column, scroll, () -> {
+            saveHudConfig(false);
+            closeHudConfigPage();
+        });
         if (hudEditorTopBar != null) {
             hudEditorTopBar.bringToFront();
         }
@@ -7039,12 +7067,7 @@ public class GameHostActivity extends MainActivity {
 
     private void closeControlConfigPage() {
         closeConfigKeyPage();
-        if (controlConfigPage != null) {
-            ViewGroup parent = (ViewGroup) controlConfigPage.getParent();
-            if (parent != null) {
-                parent.removeView(controlConfigPage);
-            }
-        }
+        removeConfigPageFromOverlay(controlConfigPage);
         controlConfigPage = null;
         configKeyPage = null;
         configControlItem = null;
@@ -7077,18 +7100,13 @@ public class GameHostActivity extends MainActivity {
     }
 
     private void closeConfigKeyPage() {
-        if (configKeyPage != null) {
-            ViewGroup parent = (ViewGroup) configKeyPage.getParent();
-            if (parent != null) {
-                parent.removeView(configKeyPage);
-            }
-        }
+        removeConfigPageFromOverlay(configKeyPage);
         configKeyPage = null;
         configKeyChips.clear();
         configKeyChipCodes.clear();
         if (controlConfigPage != null) {
             controlConfigPage.setVisibility(View.VISIBLE);
-            controlConfigPage.bringToFront();
+            bringConfigPageToFront(controlConfigPage);
             if (controlEditorTopBar != null) {
                 controlEditorTopBar.bringToFront();
             }
@@ -7208,7 +7226,7 @@ public class GameHostActivity extends MainActivity {
         if (controlConfigPage != null) {
             controlConfigPage.setVisibility(View.INVISIBLE);
         }
-        addCenteredConfigPage(keyPage, column, keyScroll);
+        addCenteredConfigPage(keyPage, column, keyScroll, this::closeConfigKeyPage);
         if (controlEditorTopBar != null) {
             controlEditorTopBar.bringToFront();
         }
@@ -7578,14 +7596,14 @@ public class GameHostActivity extends MainActivity {
         updateConfigModeToggles();
         updateConfigBorderChips();
         controlConfigPage = page;
-        addCenteredConfigPage(page, column, scroll);
+        addCenteredConfigPage(page, column, scroll, this::closeControlConfigPage);
         if (controlEditorTopBar != null) {
             controlEditorTopBar.bringToFront();
         }
     }
 
     private void addCenteredConfigPage(FrameLayout page, LinearLayout column,
-            ScrollView scroll) {
+            ScrollView scroll, Runnable onOutsideDismiss) {
         if (modeMenuOverlay == null || page == null) {
             return;
         }
@@ -7599,10 +7617,30 @@ public class GameHostActivity extends MainActivity {
                 Math.max(dp(200), Math.round(rootWidth * 0.75f)));
         final int maxHeight = Math.min(dp(CONFIG_PAGE_MAX_HEIGHT_DP),
                 Math.max(dp(200), Math.round(rootHeight * 0.80f)));
+
+        FrameLayout container = new FrameLayout(this);
+        container.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        View scrim = new View(this);
+        scrim.setBackgroundColor(0x00000000);
+        scrim.setClickable(true);
+        scrim.setFocusable(true);
+        if (onOutsideDismiss != null) {
+            scrim.setOnClickListener(v -> onOutsideDismiss.run());
+        }
+        container.addView(scrim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 width, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-        modeMenuOverlay.addView(page, lp);
-        page.bringToFront();
+        container.addView(page, lp);
+        modeMenuOverlay.addView(container, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        container.bringToFront();
         page.post(() -> {
             if (page.getParent() == null) {
                 return;
