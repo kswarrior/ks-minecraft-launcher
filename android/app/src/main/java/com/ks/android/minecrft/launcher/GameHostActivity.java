@@ -224,6 +224,10 @@ public class GameHostActivity extends MainActivity {
     private LinearLayout controlDropdownList;
     private ValueAnimator controlDropdownAnimator;
     private boolean controlDropdownOpen;
+    private TextView screenTapLeftChip;
+    private TextView screenTapRightChip;
+    private TextView screenTapNoneChip;
+    private int screenTapAction = 1;
     private FrameLayout controlOverlayLayer;
     private FrameLayout hudOverlayLayer;
     private View controlEditorTopBar;
@@ -322,6 +326,8 @@ public class GameHostActivity extends MainActivity {
     private boolean syntheticTouchPrimaryDown;
     private boolean syntheticTouchHoldArmed;
     private boolean syntheticTouchHoldTriggered;
+    private boolean syntheticTouchHotbar;
+    private int syntheticTouchActiveButton;
     private volatile boolean nativeCursorLocked;
     private float syntheticMouseX = Float.NaN;
     private float syntheticMouseY = Float.NaN;
@@ -374,6 +380,9 @@ public class GameHostActivity extends MainActivity {
     private static final int CONTROL_ACTION_AUTO = 16;
     private static final int CONTROL_ACTION_ALL = 31;
 
+    private static final int SCREEN_TAP_NONE = 0;
+    private static final int SCREEN_TAP_LEFT = 1;
+    private static final int SCREEN_TAP_RIGHT = 2;
     private static final int CONTROL_MOUSE_LEFT = -1;
     private static final int CONTROL_MOUSE_RIGHT = -2;
     private static final int CONTROL_MOUSE_MIDDLE = -3;
@@ -3870,7 +3879,97 @@ public class GameHostActivity extends MainActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0);
         dropdownListParams.topMargin = dp(6);
         panel.addView(controlDropdownContainer, dropdownListParams);
+
+        TextView tapLabel = new TextView(this);
+        tapLabel.setText("Screen Tap");
+        tapLabel.setTextColor(0xFFB0B7C3);
+        tapLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tapLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        LinearLayout.LayoutParams tapLabelParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        tapLabelParams.topMargin = dp(16);
+        panel.addView(tapLabel, tapLabelParams);
+
+        LinearLayout tapRow = new LinearLayout(this);
+        tapRow.setOrientation(LinearLayout.HORIZONTAL);
+        tapRow.setGravity(Gravity.CENTER_VERTICAL);
+        String[] tapLabels = {"Left", "Right", "None"};
+        int[] tapValues = {SCREEN_TAP_LEFT, SCREEN_TAP_RIGHT, SCREEN_TAP_NONE};
+        TextView[] tapChips = new TextView[tapLabels.length];
+        for (int i = 0; i < tapLabels.length; i++) {
+            final int value = tapValues[i];
+            TextView chip = createConfigChip(tapLabels[i]);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            chip.setPadding(dp(4), 0, dp(4), 0);
+            chip.setOnClickListener(v -> setScreenTapAction(value));
+            tapChips[i] = chip;
+            LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
+                    0, dp(38), 1f);
+            if (i > 0) {
+                chipParams.leftMargin = dp(6);
+            }
+            tapRow.addView(chip, chipParams);
+        }
+        screenTapLeftChip = tapChips[0];
+        screenTapRightChip = tapChips[1];
+        screenTapNoneChip = tapChips[2];
+        LinearLayout.LayoutParams tapRowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tapRowParams.topMargin = dp(6);
+        panel.addView(tapRow, tapRowParams);
+
+        TextView tapHint = new TextView(this);
+        tapHint.setText("Mouse click sent when tapping the game screen. "
+                + "Drag still looks around.");
+        tapHint.setTextColor(0xFF8B93A1);
+        tapHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        LinearLayout.LayoutParams tapHintParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        tapHintParams.topMargin = dp(4);
+        panel.addView(tapHint, tapHintParams);
+        updateScreenTapChips();
         return panel;
+    }
+
+    private void loadScreenTapSetting() {
+        int saved = getSharedPreferences("ksmcl_controls", MODE_PRIVATE)
+                .getInt("screen_tap_action", SCREEN_TAP_LEFT);
+        if (saved != SCREEN_TAP_NONE && saved != SCREEN_TAP_LEFT
+                && saved != SCREEN_TAP_RIGHT) {
+            saved = SCREEN_TAP_LEFT;
+        }
+        screenTapAction = saved;
+    }
+
+    private void setScreenTapAction(int action) {
+        if (action != SCREEN_TAP_NONE && action != SCREEN_TAP_LEFT
+                && action != SCREEN_TAP_RIGHT) {
+            return;
+        }
+        screenTapAction = action;
+        getSharedPreferences("ksmcl_controls", MODE_PRIVATE).edit()
+                .putInt("screen_tap_action", action).apply();
+        updateScreenTapChips();
+        showToast("Screen tap: " + (action == SCREEN_TAP_LEFT ? "Left"
+                : action == SCREEN_TAP_RIGHT ? "Right" : "None"));
+    }
+
+    private void updateScreenTapChips() {
+        styleConfigChip(screenTapLeftChip, screenTapAction == SCREEN_TAP_LEFT);
+        styleConfigChip(screenTapRightChip, screenTapAction == SCREEN_TAP_RIGHT);
+        styleConfigChip(screenTapNoneChip, screenTapAction == SCREEN_TAP_NONE);
+    }
+
+    private int screenTapMouseButton() {
+        if (screenTapAction == SCREEN_TAP_RIGHT) {
+            return MotionEvent.BUTTON_SECONDARY;
+        }
+        if (screenTapAction == SCREEN_TAP_LEFT) {
+            return MotionEvent.BUTTON_PRIMARY;
+        }
+        return 0;
     }
 
     private void initHudItems() {
@@ -6606,22 +6705,32 @@ public class GameHostActivity extends MainActivity {
 
     private void triggerSyntheticTouchHold() {
         if (syntheticTouchPointerId < 0 || !syntheticTouchGameplay
-                || syntheticTouchMoved || syntheticTouchHoldTriggered) {
+                || syntheticTouchMoved || syntheticTouchHoldTriggered
+                || syntheticTouchHotbar) {
+            return;
+        }
+        int button = screenTapMouseButton();
+        if (button == 0) {
             return;
         }
         syntheticTouchHoldArmed = false;
         syntheticTouchHoldTriggered = true;
         syntheticTouchPrimaryDown = true;
-        sendSyntheticMouseButtonDown(MotionEvent.BUTTON_PRIMARY, 0f, 0f, true);
+        syntheticTouchActiveButton = button;
+        sendSyntheticMouseButtonDown(button, 0f, 0f, true);
     }
 
     private void releaseSyntheticTouchMouse() {
         cancelSyntheticTouchHold();
         if (syntheticTouchPrimaryDown) {
-            sendSyntheticMouseButtonUp(MotionEvent.BUTTON_PRIMARY,
+            int button = syntheticTouchActiveButton != 0
+                    ? syntheticTouchActiveButton : MotionEvent.BUTTON_PRIMARY;
+            sendSyntheticMouseButtonUp(button,
                     syntheticTouchLastX, syntheticTouchLastY);
             syntheticTouchPrimaryDown = false;
         }
+        syntheticTouchActiveButton = 0;
+        syntheticTouchHotbar = false;
         syntheticTouchHoldTriggered = false;
         syntheticTouchPointerId = -1;
         syntheticTouchMoved = false;
@@ -6659,17 +6768,44 @@ public class GameHostActivity extends MainActivity {
         syntheticTouchMoved = false;
         syntheticTouchHoldTriggered = false;
         syntheticTouchGameplay = isGameplayInputMode();
-        if (syntheticTouchGameplay) {
-            // Do not press primary on touch down. A drag is camera look; only
-            // an intentional long hold presses primary (break/attack).
-            syntheticTouchHoldArmed = true;
-            syntheticTouchHandler.postDelayed(syntheticTouchHoldRunnable,
-                    GAMEPLAY_TOUCH_HOLD_MS);
+        syntheticTouchHotbar = syntheticTouchGameplay && isHotbarTouch(x, y);
+        if (syntheticTouchHotbar) {
+            // The Minecraft hotbar sits at the bottom of the HUD. Interact
+            // with it using an absolute click at the touch position instead
+            // of turning it into camera movement or an attack.
+            syntheticTouchActiveButton = MotionEvent.BUTTON_PRIMARY;
+            syntheticTouchPrimaryDown = true;
+            sendSyntheticMouseButtonDown(MotionEvent.BUTTON_PRIMARY, x, y, false);
+        } else if (syntheticTouchGameplay) {
+            // Do not press on touch down. A drag is camera look; only an
+            // intentional long hold presses the configured tap button.
+            if (screenTapAction != SCREEN_TAP_NONE) {
+                syntheticTouchHoldArmed = true;
+                syntheticTouchHandler.postDelayed(syntheticTouchHoldRunnable,
+                        GAMEPLAY_TOUCH_HOLD_MS);
+            }
         } else {
             // Inventory/menu: press immediately so items can be dragged.
             syntheticTouchPrimaryDown = true;
+            syntheticTouchActiveButton = MotionEvent.BUTTON_PRIMARY;
             sendSyntheticMouseButtonDown(MotionEvent.BUTTON_PRIMARY, x, y, false);
         }
+    }
+
+    private boolean isHotbarTouch(float x, float y) {
+        int width = controlOverlayLayer != null && controlOverlayLayer.getWidth() > 0
+                ? controlOverlayLayer.getWidth()
+                : getResources().getDisplayMetrics().widthPixels;
+        int height = controlOverlayLayer != null && controlOverlayLayer.getHeight() > 0
+                ? controlOverlayLayer.getHeight()
+                : getResources().getDisplayMetrics().heightPixels;
+        if (width <= 0 || height <= 0) {
+            return false;
+        }
+        float top = height * 0.78f;
+        float left = width * 0.05f;
+        float right = width * 0.95f;
+        return x >= left && x <= right && y >= top && y <= height;
     }
 
     private void finishGameMouseTouch(MotionEvent event, boolean cancelled,
@@ -6684,12 +6820,24 @@ public class GameHostActivity extends MainActivity {
             releaseSyntheticTouchMouse();
             return;
         }
+        if (syntheticTouchHotbar) {
+            int index = event.findPointerIndex(syntheticTouchPointerId);
+            if (index >= 0) {
+                syntheticTouchLastX = event.getX(index);
+                syntheticTouchLastY = event.getY(index);
+            }
+            releaseSyntheticTouchMouse();
+            return;
+        }
         if (!cancelled && allowTap && !syntheticTouchMoved
                 && !syntheticTouchHoldTriggered) {
-            // Short tap/click: emit a complete mouse click.
-            sendSyntheticMouseButtonDown(
-                    MotionEvent.BUTTON_PRIMARY, 0f, 0f, true);
-            sendSyntheticMouseButtonUp(MotionEvent.BUTTON_PRIMARY, 0f, 0f);
+            // Short tap/click: emit the configured mouse click.
+            int button = screenTapMouseButton();
+            if (button != 0) {
+                syntheticTouchActiveButton = button;
+                sendSyntheticMouseButtonDown(button, 0f, 0f, true);
+                sendSyntheticMouseButtonUp(button, 0f, 0f);
+            }
             syntheticTouchPrimaryDown = false;
         }
         releaseSyntheticTouchMouse();
@@ -6731,7 +6879,9 @@ public class GameHostActivity extends MainActivity {
                 float dy = y - syntheticTouchLastY;
                 syntheticTouchLastX = x;
                 syntheticTouchLastY = y;
-                if (syntheticTouchGameplay) {
+                if (syntheticTouchHotbar) {
+                    sendSyntheticMouseButtonMove(x, y, dx, dy);
+                } else if (syntheticTouchGameplay) {
                     syntheticTouchAccumX += dx;
                     syntheticTouchAccumY += dy;
                     if (!syntheticTouchMoved) {
@@ -7983,6 +8133,7 @@ public class GameHostActivity extends MainActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
+        loadScreenTapSetting();
         loadControlPresets();
         initHudItems();
         controlOverlayLayer = new FrameLayout(this);
