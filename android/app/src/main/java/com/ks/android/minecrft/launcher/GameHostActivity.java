@@ -2,6 +2,7 @@ package com.ks.android.minecrft.launcher;
 
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
+import android.app.ActivityManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -40,6 +41,7 @@ import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.Log;
 import android.util.TypedValue;
+import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyEvent;
@@ -214,6 +216,7 @@ public class GameHostActivity extends MainActivity {
     private LinearLayout modeMenuRightList;
     private LinearLayout modeMenuLeftFeatures;
     private LinearLayout leftControlPanel;
+    private LinearLayout leftHudPanel;
     private LinearLayout leftFeaturePanel;
     private TextView controlDropdownLabel;
     private ScrollView controlDropdownContainer;
@@ -221,8 +224,52 @@ public class GameHostActivity extends MainActivity {
     private ValueAnimator controlDropdownAnimator;
     private boolean controlDropdownOpen;
     private FrameLayout controlOverlayLayer;
+    private FrameLayout hudOverlayLayer;
     private View controlEditorTopBar;
     private boolean controlEditorActive;
+    private View hudEditorTopBar;
+    private boolean hudEditorActive;
+    private final ArrayList<HudItem> hudItems = new ArrayList<>();
+    private final Handler hudStatsHandler = new Handler(Looper.getMainLooper());
+    private long hudLastCpuTotalTicks = -1L;
+    private long hudLastCpuIdleTicks = -1L;
+    private int hudLastCpuPercent = -1;
+    private final Runnable hudStatsRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (hudOverlayLayer == null || !runtimeStarted || failed) {
+                return;
+            }
+            updateHudStats();
+            hudStatsHandler.postDelayed(this, 1000L);
+        }
+    };
+    private long hudFpsFrames;
+    private long hudFpsStartedMs;
+    private int hudLastFps = -1;
+    private boolean hudFpsTracking;
+    private final Choreographer.FrameCallback hudFpsCallback =
+            new Choreographer.FrameCallback() {
+        @Override
+        public void doFrame(long frameTimeNanos) {
+            if (!hudFpsTracking) {
+                return;
+            }
+            long now = SystemClock.uptimeMillis();
+            if (hudFpsStartedMs == 0L) {
+                hudFpsStartedMs = now;
+                hudFpsFrames = 0L;
+            }
+            hudFpsFrames++;
+            long elapsed = now - hudFpsStartedMs;
+            if (elapsed >= 1000L) {
+                hudLastFps = (int) Math.round(hudFpsFrames * 1000.0 / elapsed);
+                hudFpsFrames = 0L;
+                hudFpsStartedMs = now;
+            }
+            Choreographer.getInstance().postFrameCallback(this);
+        }
+    };
     private View controlConfigPage;
     private FrameLayout configKeyPage;
     private ControlItem configControlItem;
@@ -360,6 +407,17 @@ public class GameHostActivity extends MainActivity {
     private static final class ControlPreset {
         String name = "Default";
         final ArrayList<ControlItem> items = new ArrayList<>();
+    }
+
+    private static final class HudItem {
+        String id = "";
+        String label = "";
+        float x = 0.02f;
+        float y = 0.04f;
+        boolean enabled;
+        TextView view;
+        LinearLayout toggleRow;
+        Switch toggleSwitch;
     }
 
     private interface ControlNameCallback {
