@@ -41,7 +41,6 @@ import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.Log;
 import android.util.TypedValue;
-import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyEvent;
@@ -251,35 +250,14 @@ public class GameHostActivity extends MainActivity {
                 return;
             }
             updateHudStats();
-            hudStatsHandler.postDelayed(this, 1000L);
+            hudStatsHandler.postDelayed(this, 500L);
         }
     };
-    private long hudFpsFrames;
-    private long hudFpsStartedMs;
+    private long hudFpsLastFrameCount = -1L;
+    private long hudFpsLastSampleNanos;
     private int hudLastFps = -1;
     private boolean hudFpsTracking;
-    private final Choreographer.FrameCallback hudFpsCallback =
-            new Choreographer.FrameCallback() {
-        @Override
-        public void doFrame(long frameTimeNanos) {
-            if (!hudFpsTracking) {
-                return;
-            }
-            long now = SystemClock.uptimeMillis();
-            if (hudFpsStartedMs == 0L) {
-                hudFpsStartedMs = now;
-                hudFpsFrames = 0L;
-            }
-            hudFpsFrames++;
-            long elapsed = now - hudFpsStartedMs;
-            if (elapsed >= 1000L) {
-                hudLastFps = (int) Math.round(hudFpsFrames * 1000.0 / elapsed);
-                hudFpsFrames = 0L;
-                hudFpsStartedMs = now;
-            }
-            Choreographer.getInstance().postFrameCallback(this);
-        }
-    };
+    private boolean hudFpsHookInstalled;
     private View controlConfigPage;
     private View hudConfigPage;
     private FrameLayout configKeyPage;
@@ -685,6 +663,16 @@ public class GameHostActivity extends MainActivity {
             configureMinecraftFirebase();
 
             loadMinecraftLibraries(new File(libDirPath), versionName);
+            try {
+                int fpsSlots = nativeInstallFpsHook();
+                if (fpsSlots > 0) {
+                    hudFpsHookInstalled = true;
+                    Log.i(TAG, "FPS frame hook ready on " + fpsSlots
+                            + " GOT slot(s)");
+                }
+            } catch (Throwable error) {
+                Log.w(TAG, "Unable to install FPS frame hook", error);
+            }
 
             writeStatus("launching", "Starting Minecraft...", 78);
             Log.i(TAG, "Calling MainActivity.onCreate");
@@ -4754,12 +4742,70 @@ public class GameHostActivity extends MainActivity {
     }
 
     private void updateHudStats() {
+        sampleHudFps();
         sampleHudCpu();
         hudLastGpuPercent = readHudGpuPercent();
         hudLastRamText = readHudRamText();
         for (HudItem item : hudItems) {
             updateHudItemText(item);
         }
+    }
+
+    private boolean isHudFpsNeeded() {
+        if (hudOverlayLayer == null || !runtimeStarted || failed) {
+            return false;
+        }
+        if (hudEditorActive) {
+            return true;
+        }
+        for (HudItem item : hudItems) {
+            if ("fps".equals(item.id) && item.enabled) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void ensureHudFpsHook() {
+        if (hudFpsHookInstalled) {
+            return;
+        }
+        int slots = nativeInstallFpsHook();
+        if (slots > 0) {
+            hudFpsHookInstalled = true;
+            Log.i(TAG, "FPS frame hook installed on " + slots + " GOT slot(s)");
+        }
+    }
+
+    private void sampleHudFps() {
+        if (!isHudFpsNeeded()) {
+            hudLastFps = -1;
+            return;
+        }
+        ensureHudFpsHook();
+        if (!hudFpsHookInstalled) {
+            hudLastFps = -1;
+            return;
+        }
+        long frames = nativeGetFrameCount();
+        long now = System.nanoTime();
+        if (hudFpsLastFrameCount < 0L || hudFpsLastSampleNanos <= 0L) {
+            hudFpsLastFrameCount = frames;
+            hudFpsLastSampleNanos = now;
+            return;
+        }
+        long elapsed = now - hudFpsLastSampleNanos;
+        if (elapsed < 200_000_000L) {
+            return;
+        }
+        long deltaFrames = frames - hudFpsLastFrameCount;
+        if (deltaFrames < 0L) {
+            deltaFrames = frames;
+        }
+        double fps = deltaFrames * 1_000_000_000.0 / elapsed;
+        hudLastFps = (int) Math.max(0L, Math.min(999L, Math.round(fps)));
+        hudFpsLastFrameCount = frames;
+        hudFpsLastSampleNanos = now;
     }
 
     private void sampleHudCpu() {
@@ -4871,23 +4917,17 @@ public class GameHostActivity extends MainActivity {
     }
 
     private void updateHudFpsTracking() {
-        boolean fpsEnabled = false;
-        for (HudItem item : hudItems) {
-            if ("fps".equals(item.id) && item.enabled) {
-                fpsEnabled = true;
-                break;
-            }
-        }
-        boolean need = hudOverlayLayer != null && runtimeStarted && !failed
-                && (hudEditorActive || fpsEnabled);
+        boolean need = isHudFpsNeeded();
         if (need && !hudFpsTracking) {
             hudFpsTracking = true;
-            hudFpsFrames = 0L;
-            hudFpsStartedMs = 0L;
-            Choreographer.getInstance().postFrameCallback(hudFpsCallback);
+            hudFpsLastFrameCount = -1L;
+            hudFpsLastSampleNanos = 0L;
+            hudLastFps = -1;
+            ensureHudFpsHook();
         } else if (!need && hudFpsTracking) {
             hudFpsTracking = false;
-            Choreographer.getInstance().removeFrameCallback(hudFpsCallback);
+            hudFpsLastFrameCount = -1L;
+            hudFpsLastSampleNanos = 0L;
             hudLastFps = -1;
             for (HudItem item : hudItems) {
                 if ("fps".equals(item.id)) {
@@ -8553,6 +8593,8 @@ public class GameHostActivity extends MainActivity {
     }
 
     private native int nativeSetFullbright(boolean enabled);
+    private native int nativeInstallFpsHook();
+    private native long nativeGetFrameCount();
 
     private void updateFullbrightButton() {
         if (fullbrightButton == null) {
@@ -9360,10 +9402,7 @@ public class GameHostActivity extends MainActivity {
     protected void onDestroy() {
         controlVisibilityHandler.removeCallbacks(controlVisibilityRunnable);
         hudStatsHandler.removeCallbacks(hudStatsRunnable);
-        if (hudFpsTracking) {
-            hudFpsTracking = false;
-            Choreographer.getInstance().removeFrameCallback(hudFpsCallback);
-        }
+        hudFpsTracking = false;
         try {
             setLeviKeepRunningInBackground(false);
         } catch (Throwable ignored) {
