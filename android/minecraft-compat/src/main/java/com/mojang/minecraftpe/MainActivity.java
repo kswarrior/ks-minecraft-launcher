@@ -755,16 +755,14 @@ public class MainActivity extends GameActivity implements View.OnKeyListener, Fi
     }
 
     public boolean hasHardwareKeyboard() {
-        return getResources().getConfiguration().keyboard == Configuration.KEYBOARD_QWERTY;
+        // KS MCL uses its own on-screen control overlay. Report keyboard/mouse
+        // mode so Minecraft hides its built-in touch controls by default.
+        return true;
     }
 
     synchronized boolean wasKeyboardPrimaryAtLaunch() {
-        if (mKeyboardPrimaryAtLaunch == null) {
-            mKeyboardPrimaryAtLaunch = hasHardwareKeyboard()
-                    && (!isAndroidPc() || getResources().getConfiguration().hardKeyboardHidden
-                    == Configuration.HARDKEYBOARDHIDDEN_NO);
-        }
-        return mKeyboardPrimaryAtLaunch;
+        mKeyboardPrimaryAtLaunch = Boolean.TRUE;
+        return true;
     }
 
     public void setupKeyboardViews(String str, int i, boolean z, boolean z2, boolean z3) {
