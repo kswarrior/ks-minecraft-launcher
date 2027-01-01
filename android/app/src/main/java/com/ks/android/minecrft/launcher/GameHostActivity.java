@@ -245,11 +245,14 @@ public class GameHostActivity extends MainActivity {
     private final Handler controlClickHandler = new Handler(Looper.getMainLooper());
     private int controlPulseGeneration;
     private int syntheticTouchPointerId = -1;
-    private float syntheticTouchDownX;
-    private float syntheticTouchDownY;
     private float syntheticTouchLastX;
     private float syntheticTouchLastY;
-    private boolean syntheticTouchMoved;
+    private boolean syntheticTouchPrimaryDown;
+    private float syntheticMouseX = Float.NaN;
+    private float syntheticMouseY = Float.NaN;
+    private int syntheticMouseButtonsDown;
+    private long syntheticMouseGestureDownTime;
+    private final Map<Integer, Integer> syntheticMouseButtonCounts = new HashMap<>();
     private final Handler pluginHandler = new Handler(Looper.getMainLooper());
     private final Object statusLock = new Object();
 
@@ -4995,21 +4998,11 @@ public class GameHostActivity extends MainActivity {
         if (button == 0) {
             return;
         }
-        int motionAction = down
-                ? MotionEvent.ACTION_BUTTON_PRESS
-                : MotionEvent.ACTION_BUTTON_RELEASE;
-        MotionEvent event = obtainControlMouseEvent(
-                motionAction, down ? button : 0, 0f);
-        if (event == null) {
-            return;
-        }
-        try {
-            applyMotionEventActionButton(event, button);
-            processMotionEvent(event);
-        } catch (Throwable error) {
-            Log.w(TAG, "Failed to dispatch control mouse button", error);
-        } finally {
-            event.recycle();
+        ensureSyntheticMousePosition();
+        if (down) {
+            sendSyntheticMouseButtonDown(button, syntheticMouseX, syntheticMouseY);
+        } else {
+            sendSyntheticMouseButtonUp(button, syntheticMouseX, syntheticMouseY);
         }
     }
 
@@ -5045,22 +5038,16 @@ public class GameHostActivity extends MainActivity {
     }
 
     private void sendControlMouseScroll(float vertical) {
-        MotionEvent event = obtainControlMouseEvent(
-                MotionEvent.ACTION_SCROLL, 0, vertical);
-        if (event == null) {
-            return;
-        }
-        try {
-            processMotionEvent(event);
-        } catch (Throwable error) {
-            Log.w(TAG, "Failed to dispatch control mouse scroll", error);
-        } finally {
-            event.recycle();
-        }
+        ensureSyntheticMousePosition();
+        dispatchSyntheticMouseEvent(MotionEvent.ACTION_SCROLL,
+                syntheticMouseX, syntheticMouseY, syntheticMouseButtonsDown,
+                0, vertical, 0f, 0f, 0L);
     }
 
-    private MotionEvent obtainControlMouseEvent(int motionAction,
-            int buttonState, float verticalScroll) {
+    private void ensureSyntheticMousePosition() {
+        if (!Float.isNaN(syntheticMouseX) && !Float.isNaN(syntheticMouseY)) {
+            return;
+        }
         int width = getResources().getDisplayMetrics().widthPixels;
         int height = getResources().getDisplayMetrics().heightPixels;
         View decor = getWindow() != null ? getWindow().getDecorView() : null;
@@ -5068,14 +5055,17 @@ public class GameHostActivity extends MainActivity {
             width = decor.getWidth();
             height = decor.getHeight();
         }
-        return obtainMouseEventAt(motionAction, width / 2f, height / 2f,
-                buttonState, verticalScroll, 0f, 0f);
+        syntheticMouseX = width / 2f;
+        syntheticMouseY = height / 2f;
     }
 
-    private MotionEvent obtainMouseEventAt(int motionAction, float x, float y,
-            int buttonState, float verticalScroll, float relativeX,
-            float relativeY) {
+    private MotionEvent obtainMouseEventAt(long downTime, int motionAction,
+            float x, float y, int buttonState, float verticalScroll,
+            float relativeX, float relativeY) {
         long now = SystemClock.uptimeMillis();
+        if (downTime <= 0L) {
+            downTime = now;
+        }
         MotionEvent.PointerProperties[] properties =
                 new MotionEvent.PointerProperties[1];
         properties[0] = new MotionEvent.PointerProperties();
@@ -5085,8 +5075,9 @@ public class GameHostActivity extends MainActivity {
         coords[0] = new MotionEvent.PointerCoords();
         coords[0].x = x;
         coords[0].y = y;
-        coords[0].pressure = motionAction == MotionEvent.ACTION_BUTTON_PRESS
-                || motionAction == MotionEvent.ACTION_DOWN ? 1f : 0f;
+        coords[0].pressure = buttonState != 0
+                || motionAction == MotionEvent.ACTION_DOWN
+                || motionAction == MotionEvent.ACTION_BUTTON_PRESS ? 1f : 0f;
         coords[0].size = 1f;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             if (relativeX != 0f) {
@@ -5099,45 +5090,123 @@ public class GameHostActivity extends MainActivity {
         if (verticalScroll != 0f) {
             coords[0].setAxisValue(MotionEvent.AXIS_VSCROLL, verticalScroll);
         }
-        return MotionEvent.obtain(now, now, motionAction, 1, properties, coords,
-                0, buttonState, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0);
+        return MotionEvent.obtain(downTime, now, motionAction, 1, properties,
+                coords, 0, buttonState, 1f, 1f, 0, 0,
+                InputDevice.SOURCE_MOUSE, 0);
     }
 
-    private void dispatchSyntheticMouseHover(float x, float y,
-            float relativeX, float relativeY) {
+    private void dispatchSyntheticMouseEvent(int motionAction, float x, float y,
+            int buttonState, int actionButton, float verticalScroll,
+            float relativeX, float relativeY, long downTime) {
         if (!runtimeStarted || failed) {
             return;
         }
-        MotionEvent event = obtainMouseEventAt(MotionEvent.ACTION_HOVER_MOVE,
-                x, y, 0, 0f, relativeX, relativeY);
+        MotionEvent event = obtainMouseEventAt(downTime, motionAction, x, y,
+                buttonState, verticalScroll, relativeX, relativeY);
+        if (actionButton != 0 && (motionAction == MotionEvent.ACTION_BUTTON_PRESS
+                || motionAction == MotionEvent.ACTION_BUTTON_RELEASE)) {
+            applyMotionEventActionButton(event, actionButton);
+        }
         try {
             processMotionEvent(event);
         } catch (Throwable error) {
-            Log.w(TAG, "Failed to dispatch synthetic mouse move", error);
+            Log.w(TAG, "Failed to dispatch synthetic mouse event", error);
         } finally {
             event.recycle();
         }
     }
 
-    private void dispatchSyntheticMouseClick(float x, float y) {
+    private void dispatchSyntheticMouseHover(float x, float y,
+            float relativeX, float relativeY) {
+        syntheticMouseX = x;
+        syntheticMouseY = y;
+        dispatchSyntheticMouseEvent(MotionEvent.ACTION_HOVER_MOVE, x, y, 0, 0,
+                0f, relativeX, relativeY, 0L);
+    }
+
+    private void sendSyntheticMouseButtonDown(int button, float x, float y) {
         if (!runtimeStarted || failed) {
             return;
         }
-        MotionEvent press = obtainMouseEventAt(MotionEvent.ACTION_BUTTON_PRESS,
-                x, y, MotionEvent.BUTTON_PRIMARY, 0f, 0f, 0f);
-        MotionEvent release = obtainMouseEventAt(MotionEvent.ACTION_BUTTON_RELEASE,
-                x, y, 0, 0f, 0f, 0f);
-        try {
-            applyMotionEventActionButton(press, MotionEvent.BUTTON_PRIMARY);
-            applyMotionEventActionButton(release, MotionEvent.BUTTON_PRIMARY);
-            processMotionEvent(press);
-            processMotionEvent(release);
-        } catch (Throwable error) {
-            Log.w(TAG, "Failed to dispatch synthetic mouse click", error);
-        } finally {
-            press.recycle();
-            release.recycle();
+        syntheticMouseX = x;
+        syntheticMouseY = y;
+        int count = syntheticMouseButtonCounts.getOrDefault(button, 0);
+        syntheticMouseButtonCounts.put(button, count + 1);
+        if (count > 0) {
+            return;
         }
+        int previousButtons = syntheticMouseButtonsDown;
+        int nextButtons = previousButtons | button;
+        if (previousButtons == 0) {
+            syntheticMouseGestureDownTime = SystemClock.uptimeMillis();
+            dispatchSyntheticMouseHover(x, y, 0f, 0f);
+            syntheticMouseButtonsDown = nextButtons;
+            dispatchSyntheticMouseEvent(MotionEvent.ACTION_DOWN,
+                    x, y, nextButtons, 0, 0f, 0f, 0f,
+                    syntheticMouseGestureDownTime);
+        } else {
+            syntheticMouseButtonsDown = nextButtons;
+            dispatchSyntheticMouseEvent(MotionEvent.ACTION_MOVE,
+                    x, y, nextButtons, 0, 0f, 0f, 0f,
+                    syntheticMouseGestureDownTime);
+        }
+        dispatchSyntheticMouseEvent(MotionEvent.ACTION_BUTTON_PRESS,
+                x, y, nextButtons, button, 0f, 0f, 0f,
+                syntheticMouseGestureDownTime);
+    }
+
+    private void sendSyntheticMouseButtonMove(float x, float y,
+            float dx, float dy) {
+        if (!runtimeStarted || failed) {
+            return;
+        }
+        syntheticMouseX = x;
+        syntheticMouseY = y;
+        if (syntheticMouseButtonsDown == 0) {
+            dispatchSyntheticMouseEvent(MotionEvent.ACTION_HOVER_MOVE,
+                    x, y, 0, 0, 0f, dx, dy, 0L);
+            return;
+        }
+        dispatchSyntheticMouseEvent(MotionEvent.ACTION_MOVE,
+                x, y, syntheticMouseButtonsDown, 0, 0f, dx, dy,
+                syntheticMouseGestureDownTime);
+    }
+
+    private void sendSyntheticMouseButtonUp(int button, float x, float y) {
+        int count = syntheticMouseButtonCounts.getOrDefault(button, 0);
+        if (count <= 0) {
+            return;
+        }
+        if (count > 1) {
+            syntheticMouseButtonCounts.put(button, count - 1);
+            return;
+        }
+        syntheticMouseButtonCounts.remove(button);
+        int previousButtons = syntheticMouseButtonsDown;
+        if ((previousButtons & button) == 0) {
+            return;
+        }
+        syntheticMouseX = x;
+        syntheticMouseY = y;
+        int remaining = previousButtons & ~button;
+        long downTime = syntheticMouseGestureDownTime > 0L
+                ? syntheticMouseGestureDownTime
+                : SystemClock.uptimeMillis();
+        dispatchSyntheticMouseEvent(MotionEvent.ACTION_BUTTON_RELEASE,
+                x, y, remaining, button, 0f, 0f, 0f, downTime);
+        syntheticMouseButtonsDown = remaining;
+        if (remaining == 0) {
+            dispatchSyntheticMouseEvent(MotionEvent.ACTION_UP,
+                    x, y, 0, 0, 0f, 0f, 0f, downTime);
+            syntheticMouseGestureDownTime = 0L;
+        } else {
+            dispatchSyntheticMouseEvent(MotionEvent.ACTION_MOVE,
+                    x, y, remaining, 0, 0f, 0f, 0f, downTime);
+        }
+    }
+
+    private boolean isSyntheticMouseButtonDown(int button) {
+        return (syntheticMouseButtonsDown & button) != 0;
     }
 
     private void forceKeyboardMouseInputMode() {
@@ -5189,26 +5258,34 @@ public class GameHostActivity extends MainActivity {
         return super.processMotionEvent(event);
     }
 
+    private void releaseSyntheticTouchMouse() {
+        if (syntheticTouchPrimaryDown) {
+            sendSyntheticMouseButtonUp(MotionEvent.BUTTON_PRIMARY,
+                    syntheticTouchLastX, syntheticTouchLastY);
+            syntheticTouchPrimaryDown = false;
+        }
+        syntheticTouchPointerId = -1;
+    }
+
     private boolean handleGameMouseTouch(MotionEvent event) {
         if (!runtimeStarted || failed) {
             return true;
         }
         if (controlEditorActive || modeMenuOpen) {
-            syntheticTouchPointerId = -1;
+            releaseSyntheticTouchMouse();
             return true;
         }
         int action = event.getActionMasked();
         switch (action) {
             case MotionEvent.ACTION_DOWN: {
+                releaseSyntheticTouchMouse();
                 syntheticTouchPointerId = event.getPointerId(0);
                 float x = event.getX(0);
                 float y = event.getY(0);
-                syntheticTouchDownX = x;
-                syntheticTouchDownY = y;
                 syntheticTouchLastX = x;
                 syntheticTouchLastY = y;
-                syntheticTouchMoved = false;
-                dispatchSyntheticMouseHover(x, y, 0f, 0f);
+                syntheticTouchPrimaryDown = true;
+                sendSyntheticMouseButtonDown(MotionEvent.BUTTON_PRIMARY, x, y);
                 return true;
             }
             case MotionEvent.ACTION_MOVE: {
@@ -5221,39 +5298,30 @@ public class GameHostActivity extends MainActivity {
                 float y = event.getY(index);
                 float dx = x - syntheticTouchLastX;
                 float dy = y - syntheticTouchLastY;
-                if (!syntheticTouchMoved) {
-                    float slop = ViewConfiguration.get(this).getScaledTouchSlop();
-                    syntheticTouchMoved = Math.hypot(
-                            x - syntheticTouchDownX,
-                            y - syntheticTouchDownY) > slop;
-                }
                 syntheticTouchLastX = x;
                 syntheticTouchLastY = y;
-                dispatchSyntheticMouseHover(x, y, dx, dy);
+                sendSyntheticMouseButtonMove(x, y, dx, dy);
                 return true;
             }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_POINTER_UP: {
-                int index = syntheticTouchPointerId < 0 ? -1
-                        : event.findPointerIndex(syntheticTouchPointerId);
-                if (index >= 0 && action == MotionEvent.ACTION_UP) {
-                    float x = event.getX(index);
-                    float y = event.getY(index);
-                    dispatchSyntheticMouseHover(x, y, 0f, 0f);
-                    if (!syntheticTouchMoved) {
-                        dispatchSyntheticMouseClick(x, y);
-                    }
+                if (syntheticTouchPointerId < 0) {
+                    return true;
                 }
-                if (action == MotionEvent.ACTION_UP) {
-                    syntheticTouchPointerId = -1;
-                } else if (syntheticTouchPointerId == event.getPointerId(
-                        event.getActionIndex())) {
-                    syntheticTouchPointerId = -1;
+                int actionIndex = event.getActionIndex();
+                if (syntheticTouchPointerId != event.getPointerId(actionIndex)) {
+                    return true;
                 }
+                int index = event.findPointerIndex(syntheticTouchPointerId);
+                if (index >= 0) {
+                    syntheticTouchLastX = event.getX(index);
+                    syntheticTouchLastY = event.getY(index);
+                }
+                releaseSyntheticTouchMouse();
                 return true;
             }
             case MotionEvent.ACTION_CANCEL: {
-                syntheticTouchPointerId = -1;
+                releaseSyntheticTouchMouse();
                 return true;
             }
             default:
