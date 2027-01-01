@@ -5863,7 +5863,7 @@ public class GameHostActivity extends MainActivity {
             builder.append(raw, last, raw.length());
         }
         if (builder.length() == 0) {
-            builder.append(controlDisplayLabel(null));
+            builder.append(controlDisplayLabel(item));
         }
         return builder;
     }
@@ -7870,7 +7870,6 @@ public class GameHostActivity extends MainActivity {
         EditText input = new EditText(this);
         input.setHint("Enter name or SVG, e.g. Jump <svg>...</svg>");
         input.setText(item.label == null ? "" : item.label);
-        input.setSelection(input.getText() == null ? 0 : input.getText().length());
         input.setSingleLine(false);
         input.setMaxLines(4);
         input.setHorizontallyScrolling(false);
@@ -7879,6 +7878,7 @@ public class GameHostActivity extends MainActivity {
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         styleConfigInput(input);
+        input.setSelection(input.getText() == null ? 0 : input.getText().length());
         configNameInput = input;
         final String fallbackType = joystickItem ? "Joystick" : "Button";
         input.addTextChangedListener(new TextWatcher() {
@@ -7949,10 +7949,7 @@ public class GameHostActivity extends MainActivity {
         LinearLayout iconRow = new LinearLayout(this);
         iconRow.setOrientation(LinearLayout.HORIZONTAL);
         iconRow.setGravity(Gravity.CENTER_VERTICAL);
-        int iconTint = item.textColor == 0 ? 0xFFD0D5DD : item.textColor;
-        if (Color.alpha(iconTint) < 80) {
-            iconTint = 0xFFD0D5DD;
-        }
+        int iconTint = 0xFFF2F4F7;
         int added = 0;
         for (String name : names) {
             String markup = getBuiltInControlSvgMarkup(name);
