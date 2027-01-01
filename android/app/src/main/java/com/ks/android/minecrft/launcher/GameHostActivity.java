@@ -5,6 +5,7 @@ import android.animation.ValueAnimator;
 import android.app.ActivityManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.AssetManager;
@@ -32,11 +33,13 @@ import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.provider.MediaStore;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.Spannable;
@@ -97,6 +100,7 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.io.StringReader;
 import java.lang.reflect.Method;
 import java.net.HttpURLConnection;
@@ -341,6 +345,10 @@ public class GameHostActivity extends MainActivity {
     private final Map<Integer, Integer> controlHeldKeyCounts = new HashMap<>();
     private ControlPreset activeControlPreset;
     private int controlIdCounter;
+    private static final int REQUEST_IMPORT_CONTROL_PRESET = 0x4B60;
+    private static final int REQUEST_EXPORT_CONTROL_PRESET = 0x4B61;
+    private String pendingExportControlJson;
+    private String pendingExportControlName;
     private final Handler controlClickHandler = new Handler(Looper.getMainLooper());
     private final Handler controlVisibilityHandler = new Handler(Looper.getMainLooper());
     private final Runnable controlVisibilityRunnable = new Runnable() {
@@ -3673,6 +3681,132 @@ public class GameHostActivity extends MainActivity {
         }
     }
 
+    private ControlItem parseControlItemJson(JSONObject itemJson) {
+        if (itemJson == null) {
+            return null;
+        }
+        ControlItem item = new ControlItem();
+        item.id = itemJson.optString("id", "ctrl-" + (++controlIdCounter));
+        String type = itemJson.optString("type", "button")
+                .trim().toLowerCase(Locale.ROOT);
+        item.type = type.equals("joystick") ? "joystick" : "button";
+        String loadedLabel = itemJson.optString("label",
+                item.type.equals("joystick") ? "Joystick" : "Button");
+        if (loadedLabel == null || loadedLabel.trim().isEmpty()) {
+            loadedLabel = item.type.equals("joystick")
+                    ? "Joystick" : "Button";
+        }
+        item.label = loadedLabel;
+        item.keyName = itemJson.optString("keyName", "Unassigned").trim();
+        if (item.keyName.isEmpty()) {
+            item.keyName = "Unassigned";
+        }
+        item.keyCode = itemJson.optInt("keyCode", 0);
+        JSONArray keysJson = itemJson.optJSONArray("keys");
+        if (keysJson != null) {
+            for (int k = 0; k < keysJson.length(); k++) {
+                JSONObject keyJson = keysJson.optJSONObject(k);
+                if (keyJson == null) {
+                    continue;
+                }
+                int code = keyJson.optInt("keyCode", 0);
+                if (code == 0) {
+                    continue;
+                }
+                String keyLabel = keyJson.optString("keyName", "");
+                if (keyLabel == null || keyLabel.trim().isEmpty()) {
+                    keyLabel = keyControlLabel(code);
+                }
+                item.keys.add(new ControlKeyBinding(
+                        keyLabel, code, keyJson.optInt("delayMs", 0)));
+            }
+        } else if (item.keyCode != 0) {
+            item.keys.add(new ControlKeyBinding(item.keyName, item.keyCode, 0));
+        }
+        syncLegacyControlKey(item);
+        item.x = clamp01((float) itemJson.optDouble("x", 0.35));
+        item.y = clamp01((float) itemJson.optDouble("y", 0.35));
+        item.backgroundColor = (int) itemJson.optLong("backgroundColor", 0xDD242A32L);
+        item.textColor = (int) itemJson.optLong("textColor", 0xFFFFFFFFL);
+        item.borderColor = (int) itemJson.optLong("borderColor", 0x99FFFFFFL);
+        item.blur = clampRange((float) itemJson.optDouble("blur", 0.0), 0f, 40f);
+        item.opacity = clampRange((float) itemJson.optDouble("opacity", 100.0), 0f, 100f);
+        item.cornerRadius = clampRange((float) itemJson.optDouble("cornerRadius", 10.0),
+                0f, 60f);
+        item.borderSides = itemJson.optInt("borderSides", CONTROL_BORDER_ALL)
+                & CONTROL_BORDER_ALL;
+        float defaultWidth = item.type.equals("joystick") ? 92f : 78f;
+        float defaultHeight = item.type.equals("joystick") ? 92f : 52f;
+        item.width = clampRange((float) itemJson.optDouble("width", defaultWidth),
+                40f, 240f);
+        item.height = clampRange((float) itemJson.optDouble("height", defaultHeight),
+                32f, 160f);
+        float defaultBallSize = clampRange(
+                Math.round(Math.min(item.width, item.height) * 0.43f), 12f, 120f);
+        boolean legacyJoystick = item.type.equals("joystick")
+                && !itemJson.has("ballWidth") && !itemJson.has("ballHeight");
+        item.ballWidth = clampRange((float) itemJson.optDouble(
+                "ballWidth", defaultBallSize), 12f, 120f);
+        item.ballHeight = clampRange((float) itemJson.optDouble(
+                "ballHeight", defaultBallSize), 12f, 120f);
+        item.ballRadius = clampRange((float) itemJson.optDouble("ballRadius",
+                Math.min(item.ballWidth, item.ballHeight) * 0.5f), 0f, 60f);
+        if (legacyJoystick) {
+            item.cornerRadius = clampRange(
+                    Math.max(item.cornerRadius, Math.min(item.width, item.height) * 0.5f),
+                    0f, 60f);
+        }
+        if (itemJson.has("actionModes")) {
+            item.actionModes = normalizeControlActionModes(
+                    itemJson.optInt("actionModes", CONTROL_ACTION_SINGLE));
+        } else {
+            item.actionModes = normalizeControlActionModes(
+                    legacyActionModeMask(itemJson.optString("actionMode", "single")));
+        }
+        item.clickDurationMs = Math.max(10, Math.min(5000,
+                itemJson.optInt("clickDurationMs", 100)));
+        item.showInGame = itemJson.optBoolean("showInGame", true);
+        item.showOutGame = itemJson.optBoolean("showOutGame", true);
+        return item;
+    }
+
+    private ControlPreset parseControlPresetJson(JSONObject presetJson, String fallbackName) {
+        if (presetJson == null) {
+            return null;
+        }
+        ControlPreset preset = new ControlPreset();
+        String name = presetJson.optString("name", "").trim();
+        if (name.isEmpty() && fallbackName != null) {
+            name = fallbackName.trim();
+        }
+        preset.name = name;
+        JSONArray controls = presetJson.optJSONArray("controls");
+        if (controls != null) {
+            for (int j = 0; j < controls.length(); j++) {
+                ControlItem item = parseControlItemJson(controls.optJSONObject(j));
+                if (item != null) {
+                    preset.items.add(item);
+                }
+            }
+        }
+        return preset;
+    }
+
+    private String uniqueControlPresetName(String desired) {
+        String base = desired == null ? "" : desired.trim();
+        if (base.isEmpty()) {
+            base = "Imported";
+        }
+        if (findControlPreset(base) == null) {
+            return base;
+        }
+        int index = 2;
+        while (findControlPreset(base + " (" + index + ")") != null) {
+            index++;
+        }
+        return base + " (" + index + ")";
+    }
+
     private void loadControlPresets() {
         controlPresets.clear();
         String selectedName = "Default";
@@ -3696,117 +3830,10 @@ public class GameHostActivity extends MainActivity {
                         if (name.isEmpty() || findControlPreset(name) != null) {
                             continue;
                         }
-                        ControlPreset preset = new ControlPreset();
-                        preset.name = name;
-                        JSONArray controls = presetJson.optJSONArray("controls");
-                        if (controls != null) {
-                            for (int j = 0; j < controls.length(); j++) {
-                                JSONObject itemJson = controls.optJSONObject(j);
-                                if (itemJson == null) {
-                                    continue;
-                                }
-                                ControlItem item = new ControlItem();
-                                item.id = itemJson.optString("id",
-                                        "ctrl-" + (++controlIdCounter));
-                                String type = itemJson.optString("type", "button")
-                                        .trim().toLowerCase(Locale.ROOT);
-                                item.type = type.equals("joystick") ? "joystick" : "button";
-                                String loadedLabel = itemJson.optString("label",
-                                        item.type.equals("joystick") ? "Joystick" : "Button");
-                                if (loadedLabel == null || loadedLabel.trim().isEmpty()) {
-                                    loadedLabel = item.type.equals("joystick")
-                                            ? "Joystick" : "Button";
-                                }
-                                item.label = loadedLabel;
-                                item.keyName = itemJson.optString("keyName", "Unassigned")
-                                        .trim();
-                                if (item.keyName.isEmpty()) {
-                                    item.keyName = "Unassigned";
-                                }
-                                item.keyCode = itemJson.optInt("keyCode", 0);
-                                JSONArray keysJson = itemJson.optJSONArray("keys");
-                                if (keysJson != null) {
-                                    for (int k = 0; k < keysJson.length(); k++) {
-                                        JSONObject keyJson = keysJson.optJSONObject(k);
-                                        if (keyJson == null) {
-                                            continue;
-                                        }
-                                        int code = keyJson.optInt("keyCode", 0);
-                                        if (code == 0) {
-                                            continue;
-                                        }
-                                        String keyLabel = keyJson.optString("keyName", "");
-                                        if (keyLabel == null || keyLabel.trim().isEmpty()) {
-                                            keyLabel = keyControlLabel(code);
-                                        }
-                                        item.keys.add(new ControlKeyBinding(
-                                                keyLabel, code, keyJson.optInt("delayMs", 0)));
-                                    }
-                                } else if (item.keyCode != 0) {
-                                    item.keys.add(new ControlKeyBinding(
-                                            item.keyName, item.keyCode, 0));
-                                }
-                                syncLegacyControlKey(item);
-                                item.x = clamp01((float) itemJson.optDouble("x", 0.35));
-                                item.y = clamp01((float) itemJson.optDouble("y", 0.35));
-                                item.backgroundColor = (int) itemJson.optLong(
-                                        "backgroundColor", 0xDD242A32L);
-                                item.textColor = (int) itemJson.optLong(
-                                        "textColor", 0xFFFFFFFFL);
-                                item.borderColor = (int) itemJson.optLong(
-                                        "borderColor", 0x99FFFFFFL);
-                                item.blur = clampRange((float) itemJson.optDouble(
-                                        "blur", 0.0), 0f, 40f);
-                                item.opacity = clampRange((float) itemJson.optDouble(
-                                        "opacity", 100.0), 0f, 100f);
-                                item.cornerRadius = clampRange((float) itemJson.optDouble(
-                                        "cornerRadius", 10.0), 0f, 60f);
-                                item.borderSides = itemJson.optInt(
-                                        "borderSides", CONTROL_BORDER_ALL) & CONTROL_BORDER_ALL;
-                                float defaultWidth = item.type.equals("joystick") ? 92f : 78f;
-                                float defaultHeight = item.type.equals("joystick") ? 92f : 52f;
-                                item.width = clampRange((float) itemJson.optDouble(
-                                        "width", defaultWidth), 40f, 240f);
-                                item.height = clampRange((float) itemJson.optDouble(
-                                        "height", defaultHeight), 32f, 160f);
-                                float defaultBallSize = clampRange(
-                                        Math.round(Math.min(item.width, item.height) * 0.43f),
-                                        12f, 120f);
-                                boolean legacyJoystick = item.type.equals("joystick")
-                                        && !itemJson.has("ballWidth")
-                                        && !itemJson.has("ballHeight");
-                                item.ballWidth = clampRange((float) itemJson.optDouble(
-                                        "ballWidth", defaultBallSize), 12f, 120f);
-                                item.ballHeight = clampRange((float) itemJson.optDouble(
-                                        "ballHeight", defaultBallSize), 12f, 120f);
-                                item.ballRadius = clampRange((float) itemJson.optDouble(
-                                        "ballRadius",
-                                        Math.min(item.ballWidth, item.ballHeight) * 0.5f),
-                                        0f, 60f);
-                                if (legacyJoystick) {
-                                    item.cornerRadius = clampRange(
-                                            Math.max(item.cornerRadius,
-                                                    Math.min(item.width, item.height) * 0.5f),
-                                            0f, 60f);
-                                }
-                                if (itemJson.has("actionModes")) {
-                                    item.actionModes = normalizeControlActionModes(
-                                            itemJson.optInt(
-                                                    "actionModes", CONTROL_ACTION_SINGLE));
-                                } else {
-                                    item.actionModes = normalizeControlActionModes(
-                                            legacyActionModeMask(
-                                                    itemJson.optString(
-                                                            "actionMode", "single")));
-                                }
-                                item.clickDurationMs = Math.max(10, Math.min(5000,
-                                        itemJson.optInt("clickDurationMs", 100)));
-                                item.showInGame = itemJson.optBoolean("showInGame", true);
-                                item.showOutGame = itemJson.optBoolean("showOutGame", true);
-                                preset.items.add(item);
-                            }
+                        ControlPreset preset = parseControlPresetJson(presetJson, name);
+                        if (preset != null && !preset.name.isEmpty()) {
+                            controlPresets.add(preset);
                         }
-                        controlPresets.add(preset);
                     }
                 }
             } catch (Throwable error) {
@@ -3879,6 +3906,57 @@ public class GameHostActivity extends MainActivity {
         return CONTROL_ACTION_SINGLE;
     }
 
+    private JSONObject controlItemToJson(ControlItem item) throws Exception {
+        JSONObject itemJson = new JSONObject();
+        itemJson.put("id", item.id);
+        itemJson.put("type", item.type);
+        itemJson.put("label", item.label);
+        itemJson.put("keyName", item.keyName);
+        itemJson.put("keyCode", item.keyCode);
+        JSONArray keysArray = new JSONArray();
+        for (ControlKeyBinding binding : item.keys) {
+            if (binding == null || binding.keyCode == 0) {
+                continue;
+            }
+            JSONObject keyJson = new JSONObject();
+            keyJson.put("keyName", binding.label);
+            keyJson.put("keyCode", binding.keyCode);
+            keyJson.put("delayMs", Math.max(0, Math.min(10000, binding.delayMs)));
+            keysArray.put(keyJson);
+        }
+        itemJson.put("keys", keysArray);
+        itemJson.put("x", item.x);
+        itemJson.put("y", item.y);
+        itemJson.put("backgroundColor", item.backgroundColor);
+        itemJson.put("textColor", item.textColor);
+        itemJson.put("borderColor", item.borderColor);
+        itemJson.put("blur", item.blur);
+        itemJson.put("opacity", item.opacity);
+        itemJson.put("cornerRadius", item.cornerRadius);
+        itemJson.put("ballWidth", item.ballWidth);
+        itemJson.put("ballHeight", item.ballHeight);
+        itemJson.put("ballRadius", item.ballRadius);
+        itemJson.put("borderSides", item.borderSides);
+        itemJson.put("width", item.width);
+        itemJson.put("height", item.height);
+        itemJson.put("actionModes", normalizeControlActionModes(item.actionModes));
+        itemJson.put("clickDurationMs", Math.max(10, Math.min(5000, item.clickDurationMs)));
+        itemJson.put("showInGame", item.showInGame);
+        itemJson.put("showOutGame", item.showOutGame);
+        return itemJson;
+    }
+
+    private JSONObject controlPresetToJson(ControlPreset preset) throws Exception {
+        JSONObject presetJson = new JSONObject();
+        presetJson.put("name", preset.name);
+        JSONArray controls = new JSONArray();
+        for (ControlItem item : preset.items) {
+            controls.put(controlItemToJson(item));
+        }
+        presetJson.put("controls", controls);
+        return presetJson;
+    }
+
     private boolean saveControlPresets(boolean announce) {
         if (activeControlPreset == null) {
             loadControlPresets();
@@ -3890,53 +3968,7 @@ public class GameHostActivity extends MainActivity {
                     ? activeControlPreset.name : "Default");
             JSONArray presets = new JSONArray();
             for (ControlPreset preset : controlPresets) {
-                JSONObject presetJson = new JSONObject();
-                presetJson.put("name", preset.name);
-                JSONArray controls = new JSONArray();
-                for (ControlItem item : preset.items) {
-                    JSONObject itemJson = new JSONObject();
-                    itemJson.put("id", item.id);
-                    itemJson.put("type", item.type);
-                    itemJson.put("label", item.label);
-                    itemJson.put("keyName", item.keyName);
-                    itemJson.put("keyCode", item.keyCode);
-                    JSONArray keysArray = new JSONArray();
-                    for (ControlKeyBinding binding : item.keys) {
-                        if (binding == null || binding.keyCode == 0) {
-                            continue;
-                        }
-                        JSONObject keyJson = new JSONObject();
-                        keyJson.put("keyName", binding.label);
-                        keyJson.put("keyCode", binding.keyCode);
-                        keyJson.put("delayMs", Math.max(0,
-                                Math.min(10000, binding.delayMs)));
-                        keysArray.put(keyJson);
-                    }
-                    itemJson.put("keys", keysArray);
-                    itemJson.put("x", item.x);
-                    itemJson.put("y", item.y);
-                    itemJson.put("backgroundColor", item.backgroundColor);
-                    itemJson.put("textColor", item.textColor);
-                    itemJson.put("borderColor", item.borderColor);
-                    itemJson.put("blur", item.blur);
-                    itemJson.put("opacity", item.opacity);
-                    itemJson.put("cornerRadius", item.cornerRadius);
-                    itemJson.put("ballWidth", item.ballWidth);
-                    itemJson.put("ballHeight", item.ballHeight);
-                    itemJson.put("ballRadius", item.ballRadius);
-                    itemJson.put("borderSides", item.borderSides);
-                    itemJson.put("width", item.width);
-                    itemJson.put("height", item.height);
-                    itemJson.put("actionModes",
-                            normalizeControlActionModes(item.actionModes));
-                    itemJson.put("clickDurationMs", Math.max(10,
-                            Math.min(5000, item.clickDurationMs)));
-                    itemJson.put("showInGame", item.showInGame);
-                    itemJson.put("showOutGame", item.showOutGame);
-                    controls.put(itemJson);
-                }
-                presetJson.put("controls", controls);
-                presets.put(presetJson);
+                presets.put(controlPresetToJson(preset));
             }
             root.put("presets", presets);
             File file = controlStoreFile();
@@ -3958,6 +3990,222 @@ public class GameHostActivity extends MainActivity {
                 showToast("Unable to save control");
             }
             return false;
+        }
+    }
+
+    private void deleteControlPreset(ControlPreset preset) {
+        if (preset == null || controlPresets.size() <= 1) {
+            showToast("At least one control preset is required");
+            return;
+        }
+        boolean wasActive = preset == activeControlPreset;
+        if (!controlPresets.remove(preset)) {
+            return;
+        }
+        if (wasActive) {
+            activeControlPreset = controlPresets.get(0);
+            updateControlDropdownLabel();
+            renderControlOverlay();
+        }
+        saveControlPresets(false);
+        rebuildControlDropdown();
+        if (controlDropdownOpen && controlDropdownContainer != null) {
+            int targetHeight = Math.min(
+                    Math.max(1, controlPresets.size()) * dp(40) + dp(8), dp(216));
+            ViewGroup.LayoutParams params = controlDropdownContainer.getLayoutParams();
+            params.height = targetHeight;
+            controlDropdownContainer.setLayoutParams(params);
+        }
+        showToast("Deleted control: " + preset.name);
+    }
+
+    private void downloadControlPreset(ControlPreset preset) {
+        if (preset == null) {
+            return;
+        }
+        String json;
+        String fileName;
+        try {
+            JSONObject root = new JSONObject();
+            root.put("type", "ksmcl-control-preset");
+            root.put("version", 4);
+            root.put("name", preset.name);
+            root.put("controls", controlPresetToJson(preset).getJSONArray("controls"));
+            json = root.toString(2);
+            String safeName = preset.name.replaceAll("[^A-Za-z0-9._-]+", "_");
+            if (safeName.isEmpty()) {
+                safeName = "control";
+            }
+            fileName = "ksmcl-control-" + safeName + ".json";
+        } catch (Throwable error) {
+            Log.w(TAG, "Unable to export control preset", error);
+            showToast("Unable to download control");
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            Uri uri = null;
+            try {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
+                values.put(MediaStore.Downloads.MIME_TYPE, "application/json");
+                values.put(MediaStore.Downloads.RELATIVE_PATH,
+                        Environment.DIRECTORY_DOWNLOADS + "/KS-MCL");
+                uri = getContentResolver().insert(
+                        MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) {
+                    throw new IOException("Unable to create download file");
+                }
+                try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                    if (out == null) {
+                        throw new IOException("Unable to open download file");
+                    }
+                    out.write(json.getBytes(StandardCharsets.UTF_8));
+                    out.flush();
+                }
+                showToast("Downloaded " + fileName + " to Downloads/KS-MCL");
+            } catch (Throwable error) {
+                Log.w(TAG, "Unable to save control download", error);
+                if (uri != null) {
+                    try {
+                        getContentResolver().delete(uri, null, null);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                showToast("Unable to download control");
+            }
+        } else {
+            pendingExportControlJson = json;
+            pendingExportControlName = fileName;
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("application/json");
+            intent.putExtra(Intent.EXTRA_TITLE, fileName);
+            try {
+                startActivityForResult(intent, REQUEST_EXPORT_CONTROL_PRESET);
+            } catch (Throwable error) {
+                pendingExportControlJson = null;
+                pendingExportControlName = null;
+                Log.w(TAG, "Unable to open export picker", error);
+                showToast("Unable to download control");
+            }
+        }
+    }
+
+    private void importControlPresetFromFile() {
+        setControlDropdownOpen(false);
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "application/json", "text/plain", "application/octet-stream"
+        });
+        try {
+            startActivityForResult(intent, REQUEST_IMPORT_CONTROL_PRESET);
+        } catch (Throwable error) {
+            Log.w(TAG, "Unable to open control import picker", error);
+            showToast("Unable to open file picker");
+        }
+    }
+
+    private String readTextFromUri(Uri uri) throws Exception {
+        if (uri == null) {
+            throw new IOException("No file selected");
+        }
+        try (InputStream input = getContentResolver().openInputStream(uri)) {
+            if (input == null) {
+                throw new IOException("Unable to open file");
+            }
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            int read;
+            while ((read = input.read(buffer)) != -1) {
+                output.write(buffer, 0, read);
+            }
+            return new String(output.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private void handleControlPresetImport(Uri uri) {
+        try {
+            String raw = readTextFromUri(uri).trim();
+            if (raw.isEmpty()) {
+                showToast("Selected file is empty");
+                return;
+            }
+            ArrayList<ControlPreset> imported = new ArrayList<>();
+            if (raw.startsWith("[")) {
+                JSONArray array = new JSONArray(raw);
+                for (int i = 0; i < array.length(); i++) {
+                    JSONObject object = array.optJSONObject(i);
+                    if (object == null) {
+                        continue;
+                    }
+                    if (object.has("controls") || object.has("presets")) {
+                        ControlPreset preset = parseControlPresetJson(object, "Imported");
+                        if (preset != null && !preset.items.isEmpty()) {
+                            imported.add(preset);
+                        }
+                    } else {
+                        ControlItem item = parseControlItemJson(object);
+                        if (item != null) {
+                            ControlPreset preset = new ControlPreset();
+                            preset.name = "Imported";
+                            preset.items.add(item);
+                            imported.add(preset);
+                        }
+                    }
+                }
+            } else {
+                JSONObject root = new JSONObject(raw);
+                JSONArray presets = root.optJSONArray("presets");
+                if (presets != null) {
+                    for (int i = 0; i < presets.length(); i++) {
+                        ControlPreset preset = parseControlPresetJson(
+                                presets.optJSONObject(i), "Imported");
+                        if (preset != null && !preset.items.isEmpty()) {
+                            imported.add(preset);
+                        }
+                    }
+                } else if (root.has("controls")) {
+                    ControlPreset preset = parseControlPresetJson(root, "Imported");
+                    if (preset != null) {
+                        imported.add(preset);
+                    }
+                } else {
+                    ControlItem item = parseControlItemJson(root);
+                    if (item != null) {
+                        ControlPreset preset = new ControlPreset();
+                        preset.name = "Imported";
+                        preset.items.add(item);
+                        imported.add(preset);
+                    }
+                }
+            }
+            if (imported.isEmpty()) {
+                showToast("No control preset found in file");
+                return;
+            }
+            ControlPreset last = null;
+            for (ControlPreset preset : imported) {
+                preset.name = uniqueControlPresetName(preset.name);
+                controlPresets.add(preset);
+                last = preset;
+            }
+            if (last != null) {
+                activeControlPreset = last;
+            }
+            updateControlDropdownLabel();
+            renderControlOverlay();
+            saveControlPresets(false);
+            if (controlDropdownOpen) {
+                rebuildControlDropdown();
+            }
+            showToast(imported.size() == 1
+                    ? "Imported control: " + last.name
+                    : "Imported " + imported.size() + " controls");
+        } catch (Throwable error) {
+            Log.w(TAG, "Unable to import control preset", error);
+            showToast("Unable to import control file");
         }
     }
 
@@ -4011,6 +4259,91 @@ public class GameHostActivity extends MainActivity {
         return button;
     }
 
+    private ImageView menuSvgIconButton(String svgName, String description,
+            int sizeDp, boolean enabled, View.OnClickListener listener) {
+        ImageView button = new ImageView(this);
+        String markup = getBuiltInControlSvgMarkup(svgName);
+        SvgVector vector = getSvgVector(markup);
+        int tint = enabled ? 0xFFF2F4F7 : 0x88F2F4F7;
+        if (vector != null) {
+            button.setImageDrawable(new SvgDrawable(vector, tint));
+        }
+        button.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        int padding = Math.max(4, Math.round(sizeDp * 0.24f));
+        button.setPadding(dp(padding), dp(padding), dp(padding), dp(padding));
+        button.setBackground(pressableBackground(
+                overlayElementFill(overlayButtonStyle, 0xFF242A32),
+                dp(Math.max(6, sizeDp / 4)),
+                enabled ? overlayElementBorder(overlayButtonStyle) : 0,
+                enabled ? dp(1) : 0));
+        button.setContentDescription(description);
+        button.setEnabled(enabled);
+        button.setClickable(enabled);
+        button.setFocusable(enabled);
+        if (enabled) {
+            button.setOnClickListener(listener);
+        } else {
+            button.setAlpha(0.38f);
+        }
+        return button;
+    }
+
+    private ControlItem copyControlItem(ControlItem item) {
+        if (item == null) {
+            return null;
+        }
+        ControlItem cloned = new ControlItem();
+        cloned.id = "ctrl-" + System.currentTimeMillis()
+                + "-" + (++controlIdCounter);
+        cloned.type = item.type;
+        cloned.label = item.label;
+        cloned.keyName = item.keyName;
+        cloned.keyCode = item.keyCode;
+        for (ControlKeyBinding binding : item.keys) {
+            if (binding == null) {
+                continue;
+            }
+            cloned.keys.add(new ControlKeyBinding(
+                    binding.label, binding.keyCode, binding.delayMs));
+        }
+        cloned.x = item.x;
+        cloned.y = item.y;
+        cloned.backgroundColor = item.backgroundColor;
+        cloned.textColor = item.textColor;
+        cloned.borderColor = item.borderColor;
+        cloned.blur = item.blur;
+        cloned.opacity = item.opacity;
+        cloned.cornerRadius = item.cornerRadius;
+        cloned.ballWidth = item.ballWidth;
+        cloned.ballHeight = item.ballHeight;
+        cloned.ballRadius = item.ballRadius;
+        cloned.borderSides = item.borderSides;
+        cloned.width = item.width;
+        cloned.height = item.height;
+        cloned.actionModes = item.actionModes;
+        cloned.clickDurationMs = item.clickDurationMs;
+        cloned.showInGame = item.showInGame;
+        cloned.showOutGame = item.showOutGame;
+        return cloned;
+    }
+
+    private void cloneControlItem(ControlItem source) {
+        if (source == null || activeControlPreset == null) {
+            return;
+        }
+        ControlItem cloned = copyControlItem(source);
+        if (cloned == null) {
+            return;
+        }
+        cloned.x = clamp01(source.x + 0.04f);
+        cloned.y = clamp01(source.y + 0.04f);
+        activeControlPreset.items.add(cloned);
+        renderControlOverlay();
+        saveControlPresets(false);
+        showToast("Cloned " + plainControlLabel(source.label,
+                "joystick".equals(source.type) ? "Joystick" : "Button"));
+    }
+
     private LinearLayout buildControlPanel() {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -4058,6 +4391,13 @@ public class GameHostActivity extends MainActivity {
                 dp(42), dp(42));
         createParams.leftMargin = dp(6);
         row.addView(create, createParams);
+
+        ImageView importButton = menuSvgIconButton("import", "Import control",
+                42, true, v -> importControlPresetFromFile());
+        LinearLayout.LayoutParams importParams = new LinearLayout.LayoutParams(
+                dp(42), dp(42));
+        importParams.leftMargin = dp(6);
+        row.addView(importButton, importParams);
 
         LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -5247,18 +5587,24 @@ public class GameHostActivity extends MainActivity {
             return;
         }
         controlDropdownList.removeAllViews();
+        boolean canDelete = controlPresets.size() > 1;
         for (int i = 0; i < controlPresets.size(); i++) {
             final ControlPreset preset = controlPresets.get(i);
             boolean selected = preset == activeControlPreset;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+
             TextView item = new TextView(this);
             item.setText(preset.name);
             item.setTextColor(selected ? 0xFFFFFFFF : 0xFFD0D5DD);
             item.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            item.setTypeface(Typeface.DEFAULT, selected ? Typeface.BOLD : Typeface.NORMAL);
+            item.setTypeface(Typeface.DEFAULT,
+                    selected ? Typeface.BOLD : Typeface.NORMAL);
             item.setGravity(Gravity.CENTER_VERTICAL);
             item.setSingleLine(true);
             item.setEllipsize(TextUtils.TruncateAt.END);
-            item.setPadding(dp(12), 0, dp(12), 0);
+            item.setPadding(dp(12), 0, dp(8), 0);
             item.setBackground(pressableBackground(
                     selected ? ((overlayAccent & 0x00FFFFFF) | 0x33000000) : 0x00000000,
                     dp(8), 0, 0));
@@ -5268,7 +5614,30 @@ public class GameHostActivity extends MainActivity {
                 selectControlPreset(preset);
                 setControlDropdownOpen(false);
             });
-            controlDropdownList.addView(item, new LinearLayout.LayoutParams(
+            row.addView(item, new LinearLayout.LayoutParams(
+                    0, dp(40), 1f));
+
+            ImageView downloadButton = menuSvgIconButton("download",
+                    "Download " + preset.name + " control", 32, true,
+                    v -> {
+                        setControlDropdownOpen(false);
+                        downloadControlPreset(preset);
+                    });
+            LinearLayout.LayoutParams downloadParams = new LinearLayout.LayoutParams(
+                    dp(32), dp(32));
+            downloadParams.leftMargin = dp(2);
+            downloadParams.rightMargin = dp(2);
+            row.addView(downloadButton, downloadParams);
+
+            ImageView deleteButton = menuSvgIconButton("delete",
+                    "Delete " + preset.name + " control", 32, canDelete,
+                    v -> deleteControlPreset(preset));
+            LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(
+                    dp(32), dp(32));
+            deleteParams.rightMargin = dp(2);
+            row.addView(deleteButton, deleteParams);
+
+            controlDropdownList.addView(row, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
         }
     }
@@ -5547,38 +5916,14 @@ public class GameHostActivity extends MainActivity {
     private ControlPreset cloneControlPreset(ControlPreset source, String newName) {
         ControlPreset copy = new ControlPreset();
         copy.name = newName;
+        if (source == null) {
+            return copy;
+        }
         for (ControlItem item : source.items) {
-            ControlItem cloned = new ControlItem();
-            cloned.id = "ctrl-" + System.currentTimeMillis()
-                    + "-" + (++controlIdCounter);
-            cloned.type = item.type;
-            cloned.label = item.label;
-            cloned.keyName = item.keyName;
-            cloned.keyCode = item.keyCode;
-            for (ControlKeyBinding binding : item.keys) {
-                if (binding == null) {
-                    continue;
-                }
-                cloned.keys.add(new ControlKeyBinding(
-                        binding.label, binding.keyCode, binding.delayMs));
+            ControlItem cloned = copyControlItem(item);
+            if (cloned != null) {
+                copy.items.add(cloned);
             }
-            cloned.x = item.x;
-            cloned.y = item.y;
-            cloned.backgroundColor = item.backgroundColor;
-            cloned.textColor = item.textColor;
-            cloned.borderColor = item.borderColor;
-            cloned.blur = item.blur;
-            cloned.opacity = item.opacity;
-            cloned.cornerRadius = item.cornerRadius;
-            cloned.ballWidth = item.ballWidth;
-            cloned.ballHeight = item.ballHeight;
-            cloned.ballRadius = item.ballRadius;
-            cloned.borderSides = item.borderSides;
-            cloned.width = item.width;
-            cloned.height = item.height;
-            cloned.actionModes = item.actionModes;
-            cloned.clickDurationMs = item.clickDurationMs;
-            copy.items.add(cloned);
         }
         return copy;
     }
@@ -9302,6 +9647,11 @@ public class GameHostActivity extends MainActivity {
 
         content.addView(configSectionLabel("Manage"),
                 configSectionLabelParams(dp(16)));
+        if (!joystickItem) {
+            TextView cloneButton = menuActionButton("Clone Button",
+                    v -> cloneControlItem(item));
+            content.addView(cloneButton, configButtonParams(dp(6)));
+        }
         TextView removeButton = dangerActionButton("Remove Control",
                 v -> removeControlItem(item));
         content.addView(removeButton, configButtonParams(dp(6)));
@@ -11757,6 +12107,39 @@ public class GameHostActivity extends MainActivity {
                     writeStatus("closed", "Minecraft closed", 100);
                 } else {
                     writeStatus("error", "Minecraft closed before it finished starting", 0);
+                }
+            }
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_IMPORT_CONTROL_PRESET) {
+            if (resultCode == android.app.Activity.RESULT_OK
+                    && data != null && data.getData() != null) {
+                handleControlPresetImport(data.getData());
+            }
+            return;
+        }
+        if (requestCode == REQUEST_EXPORT_CONTROL_PRESET) {
+            String json = pendingExportControlJson;
+            String name = pendingExportControlName;
+            pendingExportControlJson = null;
+            pendingExportControlName = null;
+            if (resultCode == android.app.Activity.RESULT_OK
+                    && data != null && data.getData() != null && json != null) {
+                try (OutputStream out = getContentResolver()
+                        .openOutputStream(data.getData())) {
+                    if (out == null) {
+                        throw new IOException("Unable to open export file");
+                    }
+                    out.write(json.getBytes(StandardCharsets.UTF_8));
+                    out.flush();
+                    showToast("Downloaded " + (name == null ? "control" : name));
+                } catch (Throwable error) {
+                    Log.w(TAG, "Unable to write exported control", error);
+                    showToast("Unable to download control");
                 }
             }
         }
