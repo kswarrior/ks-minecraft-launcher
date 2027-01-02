@@ -1043,32 +1043,32 @@ fn load_theme_settings(ui: &AppWindow, files_root: &Path) {
     if let Some(radius) = props.get("button_radius").and_then(|v| v.parse::<f32>().ok()) {
         ui.set_button_radius(radius.clamp(0.0, 30.0));
     }
-    let load_theme_color = |ui: &AppWindow, key: &str| {
+    let load_theme_color = |key: &str| {
         props
             .get(key)
             .and_then(|value| parse_hex_color(value))
     };
-    if let Some(color) = load_theme_color(ui, "theme_border_color") {
+    if let Some(color) = load_theme_color("theme_border_color") {
         ui.set_theme_border_color(color);
         ui.set_theme_border_hex(SharedString::from(color_to_hex(color).as_str()));
     }
-    if let Some(color) = load_theme_color(ui, "heading1_color") {
+    if let Some(color) = load_theme_color("heading1_color") {
         ui.set_heading1_color(color);
         ui.set_heading1_hex(SharedString::from(color_to_hex(color).as_str()));
     }
-    if let Some(color) = load_theme_color(ui, "heading2_color") {
+    if let Some(color) = load_theme_color("heading2_color") {
         ui.set_heading2_color(color);
         ui.set_heading2_hex(SharedString::from(color_to_hex(color).as_str()));
     }
-    if let Some(color) = load_theme_color(ui, "heading3_color") {
+    if let Some(color) = load_theme_color("heading3_color") {
         ui.set_heading3_color(color);
         ui.set_heading3_hex(SharedString::from(color_to_hex(color).as_str()));
     }
-    if let Some(color) = load_theme_color(ui, "body_color") {
+    if let Some(color) = load_theme_color("body_color") {
         ui.set_body_color(color);
         ui.set_body_hex(SharedString::from(color_to_hex(color).as_str()));
     }
-    if let Some(color) = load_theme_color(ui, "caption_color") {
+    if let Some(color) = load_theme_color("caption_color") {
         ui.set_caption_color(color);
         ui.set_caption_hex(SharedString::from(color_to_hex(color).as_str()));
     }
