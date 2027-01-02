@@ -905,16 +905,37 @@ export component AppWindow inherits Window {
                         Rectangle {
                             horizontal-stretch: 1;
                             background: version-ta.pressed ? #bbbbbb : (version-ta.has-hover ? #e0e0e0 : root.theme-color);
+                            Image {
+                                x: 9px;
+                                y: (parent.height - self.height) / 2;
+                                width: 28px;
+                                height: 28px;
+                                source: @image-url("minecraft_logo.png");
+                                image-fit: contain;
+                            }
                             Text {
-                                text: root.selected-title == "" ? "Version" : root.selected-title;
-                                x: 0;
-                                y: 0;
-                                width: parent.width;
-                                height: parent.height;
+                                x: 43px;
+                                y: 6px;
+                                width: parent.width - 49px;
+                                height: 23px;
+                                text: "Minecraft";
                                 color: black;
-                                font-size: 16px;
+                                font-size: 15px;
+                                font-weight: 700;
+                                horizontal-alignment: left;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            Text {
+                                x: 43px;
+                                y: 26px;
+                                width: parent.width - 49px;
+                                height: 21px;
+                                text: root.selected-title == "" ? "No version" : root.selected-title;
+                                color: #222222;
+                                font-size: 11px;
                                 font-weight: 600;
-                                horizontal-alignment: center;
+                                horizontal-alignment: left;
                                 vertical-alignment: center;
                                 overflow: elide;
                             }
@@ -928,7 +949,7 @@ export component AppWindow inherits Window {
                             background: root.theme-color;
                         }
                         Rectangle {
-                            width: 130px;
+                            width: 100px;
                             background: !root.busy && root.selected-index >= 0
                                 ? (launch-ta.pressed ? #bbbbbb : (launch-ta.has-hover ? #e0e0e0 : root.theme-color))
                                 : #333333;
