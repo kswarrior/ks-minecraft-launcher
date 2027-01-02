@@ -685,7 +685,7 @@ export component AppWindow inherits Window {
             HorizontalLayout {
                 height: 44px;
                 spacing: 10px;
-                Rectangle {
+                if root.accounts.length > 0 : Rectangle {
                     width: 220px;
                     height: 44px;
                     border-width: 1px;
@@ -734,6 +734,38 @@ export component AppWindow inherits Window {
                     }
                     account-ta := TouchArea {
                         clicked => { root.accounts-requested(); }
+                    }
+                }
+                if root.accounts.length == 0 : Rectangle {
+                    width: 160px;
+                    height: 44px;
+                    border-width: 1px;
+                    border-color: root.theme-color;
+                    border-radius: root.button-radius * 1px;
+                    backdrop-blur: root.button-bar-blur * 1px;
+                    background: signin-ta.pressed ? #bbbbbb : (signin-ta.has-hover ? #e0e0e0 : root.theme-color);
+                    Image {
+                        x: 14px;
+                        y: (parent.height - self.height) / 2;
+                        width: 23px;
+                        height: 23px;
+                        source: @image-url("account.svg");
+                        colorize: black;
+                    }
+                    Text {
+                        x: 45px;
+                        y: 0;
+                        width: parent.width - 55px;
+                        height: parent.height;
+                        text: "Sign In";
+                        color: black;
+                        font-size: 16px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        horizontal-alignment: left;
+                    }
+                    signin-ta := TouchArea {
+                        clicked => { root.add-account-requested(); }
                     }
                 }
                 Rectangle {
@@ -849,20 +881,32 @@ export component AppWindow inherits Window {
             HorizontalLayout {
                 spacing: 10px;
                 Rectangle {
-                    width: 54px;
+                    width: 126px;
                     height: 54px;
                     border-width: 1px;
                     border-color: root.theme-color;
                     border-radius: root.button-radius * 1px;
                     backdrop-blur: root.button-bar-blur * 1px;
-                    background: library-ta.pressed ? #ffffff26 : (library-ta.has-hover ? #ffffff1f : #00000099);
+                    background: library-ta.pressed ? #bbbbbb : (library-ta.has-hover ? #e0e0e0 : root.theme-color);
                     Image {
-                        x: (parent.width - self.width) / 2;
+                        x: 16px;
                         y: (parent.height - self.height) / 2;
                         width: 24px;
                         height: 24px;
                         source: @image-url("library.svg");
-                        colorize: root.theme-color;
+                        colorize: black;
+                    }
+                    Text {
+                        x: 48px;
+                        y: 0;
+                        width: parent.width - 58px;
+                        height: parent.height;
+                        text: "Library";
+                        color: black;
+                        font-size: 18px;
+                        font-weight: 600;
+                        horizontal-alignment: left;
+                        vertical-alignment: center;
                     }
                     library-ta := TouchArea {
                         clicked => { root.library-requested(); }
@@ -969,7 +1013,7 @@ export component AppWindow inherits Window {
                 }
             }
         }
-        if root.accounts-open : Rectangle {
+        if root.accounts-open && root.accounts.length > 0 : Rectangle {
             x: 0;
             y: 0;
             width: 100%;
@@ -979,7 +1023,7 @@ export component AppWindow inherits Window {
                 clicked => { root.accounts-requested(); }
             }
         }
-        if root.accounts-open : Rectangle {
+        if root.accounts-open && root.accounts.length > 0 : Rectangle {
             x: 78px;
             y: 68px;
             width: 220px;

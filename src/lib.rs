@@ -216,8 +216,12 @@ fn refresh_accounts(ui: &AppWindow) {
             }
         })
         .collect();
+    let accounts_empty = items.is_empty();
     let model = std::rc::Rc::new(VecModel::from(items));
     ui.set_accounts(ModelRc::from(model));
+    if accounts_empty {
+        ui.set_accounts_open(false);
+    }
     ui.set_active_account_name(SharedString::from(active_name.as_str()));
     ui.set_active_account_initials(SharedString::from(active_initials.as_str()));
     ui.set_active_account_color(active_color);
