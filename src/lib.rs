@@ -1049,6 +1049,16 @@ fn load_theme_settings(ui: &AppWindow, files_root: &Path) {
     if let Some(radius) = props.get("button_radius").and_then(|v| v.parse::<f32>().ok()) {
         ui.set_button_radius(radius.clamp(0.0, 30.0));
     }
+    if let Some(radius) = props.get("border_button_radius").and_then(|v| v.parse::<f32>().ok()) {
+        ui.set_border_button_radius(radius.clamp(0.0, 30.0));
+    } else if let Some(radius) = props.get("button_radius").and_then(|v| v.parse::<f32>().ok()) {
+        ui.set_border_button_radius(radius.clamp(0.0, 30.0));
+    }
+    if let Some(radius) = props.get("transparent_button_radius").and_then(|v| v.parse::<f32>().ok()) {
+        ui.set_transparent_button_radius(radius.clamp(0.0, 30.0));
+    } else if let Some(radius) = props.get("button_radius").and_then(|v| v.parse::<f32>().ok()) {
+        ui.set_transparent_button_radius(radius.clamp(0.0, 30.0));
+    }
     if let Some(radius) = props.get("dropdown_radius").and_then(|v| v.parse::<f32>().ok()) {
         ui.set_dropdown_radius(radius.clamp(0.0, 30.0));
     }
@@ -1142,7 +1152,7 @@ fn save_theme_settings(ui: &AppWindow, files_root: &Path) {
     let body_hex = color_to_hex(ui.get_body_color());
     let caption_hex = color_to_hex(ui.get_caption_color());
     let content = format!(
-        "theme_schema=2\ntheme_color=#{:02x}{:02x}{:02x}\ntheme_index={}\ncustom_hex={}\nmenu_theme_color=#{:02x}{:02x}{:02x}\nmenu_theme_index={}\nmenu_custom_hex={}\ncard_blur={}\nbackground_blur={}\nbutton_bar_blur={}\nmenu_blur={}\nmenu_opacity={}\nmenu_card_blur={}\nmenu_card_opacity={}\nmenu_surface_style={}\nmenu_button_style={}\nmenu_dropdown_style={}\nmenu_toggle_style={}\nmenu_slider_style={}\nmenu_card_style={}\ncard_radius={}\nbutton_radius={}\ndropdown_radius={}\ninput_radius={}\ntoggle_radius={}\nslider_radius={}\nswatch_radius={}\ntheme_border_color={}\nheading1_color={}\nheading2_color={}\nheading3_color={}\nbody_color={}\ncaption_color={}\ntext_heading1_size={}\ntext_heading2_size={}\ntext_heading3_size={}\ntext_body_size={}\ntext_caption_size={}\nplayer_skin={}\nselected_emote={}\n",
+        "theme_schema=2\ntheme_color=#{:02x}{:02x}{:02x}\ntheme_index={}\ncustom_hex={}\nmenu_theme_color=#{:02x}{:02x}{:02x}\nmenu_theme_index={}\nmenu_custom_hex={}\ncard_blur={}\nbackground_blur={}\nbutton_bar_blur={}\nmenu_blur={}\nmenu_opacity={}\nmenu_card_blur={}\nmenu_card_opacity={}\nmenu_surface_style={}\nmenu_button_style={}\nmenu_dropdown_style={}\nmenu_toggle_style={}\nmenu_slider_style={}\nmenu_card_style={}\ncard_radius={}\nbutton_radius={}\nborder_button_radius={}\ntransparent_button_radius={}\ndropdown_radius={}\ninput_radius={}\ntoggle_radius={}\nslider_radius={}\nswatch_radius={}\ntheme_border_color={}\nheading1_color={}\nheading2_color={}\nheading3_color={}\nbody_color={}\ncaption_color={}\ntext_heading1_size={}\ntext_heading2_size={}\ntext_heading3_size={}\ntext_body_size={}\ntext_caption_size={}\nplayer_skin={}\nselected_emote={}\n",
         color.red(),
         color.green(),
         color.blue(),
@@ -1168,6 +1178,8 @@ fn save_theme_settings(ui: &AppWindow, files_root: &Path) {
         ui.get_menu_card_style(),
         ui.get_card_radius(),
         ui.get_button_radius(),
+        ui.get_border_button_radius(),
+        ui.get_transparent_button_radius(),
         ui.get_dropdown_radius(),
         ui.get_input_radius(),
         ui.get_toggle_radius(),

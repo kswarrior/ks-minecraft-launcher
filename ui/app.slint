@@ -743,15 +743,44 @@ export component AppWindow inherits Window {
     property <length> heading3-size: root.text-heading3-size * 1px;
     property <length> body-size: root.text-body-size * 1px;
     property <length> caption-size: root.text-caption-size * 1px;
-    property <color> theme-button-bg: root.menu-button-style == 0 ? root.theme-color : transparent;
-    property <color> theme-button-bg-hover: root.menu-button-style == 0 ? #e0e0e0 : #ffffff1a;
-    property <color> theme-button-bg-pressed: root.menu-button-style == 0 ? #bbbbbb : #ffffff26;
-    property <color> theme-button-border: root.menu-button-style == 0 ? root.theme-color : root.theme-border-color;
-    property <color> theme-button-fg: root.menu-button-style == 0 ? black : white;
-    property <color> theme-button-fg-muted: root.menu-button-style == 0 ? #222222 : #ffffffd9;
-    property <color> theme-button-icon: root.menu-button-style == 0 ? black : (root.menu-button-style == 1 ? root.theme-color : white);
-    property <length> theme-button-blur: root.menu-button-style == 2 ? 18px : root.button-bar-blur * 1px;
-    property <length> theme-button-border-width: root.menu-button-style == 2 ? 0px : 1px;
+    // Fixed button type styles: Normal (0), Border (1), Full transparent (2)
+    property <color> normal-button-bg: root.theme-color;
+    property <color> normal-button-bg-hover: #e0e0e0;
+    property <color> normal-button-bg-pressed: #bbbbbb;
+    property <color> normal-button-border: root.theme-color;
+    property <color> normal-button-fg: black;
+    property <color> normal-button-fg-muted: #222222;
+    property <color> normal-button-icon: black;
+    property <length> normal-button-blur: root.button-bar-blur * 1px;
+    property <length> normal-button-border-width: 1px;
+    property <color> border-button-bg: transparent;
+    property <color> border-button-bg-hover: #ffffff1f;
+    property <color> border-button-bg-pressed: #ffffff26;
+    property <color> border-button-border: root.theme-border-color;
+    property <color> border-button-fg: white;
+    property <color> border-button-fg-muted: #ffffffd9;
+    property <color> border-button-icon: root.theme-color;
+    property <length> border-button-blur: root.button-bar-blur * 1px;
+    property <length> border-button-border-width: 1px;
+    property <color> transparent-button-bg: transparent;
+    property <color> transparent-button-bg-hover: #ffffff1a;
+    property <color> transparent-button-bg-pressed: #ffffff26;
+    property <color> transparent-button-border: transparent;
+    property <color> transparent-button-fg: white;
+    property <color> transparent-button-fg-muted: #ffffffd9;
+    property <color> transparent-button-icon: white;
+    property <length> transparent-button-blur: 18px;
+    property <length> transparent-button-border-width: 0px;
+    // General button aliases (Normal type) kept for shared controls
+    property <color> theme-button-bg: root.normal-button-bg;
+    property <color> theme-button-bg-hover: root.normal-button-bg-hover;
+    property <color> theme-button-bg-pressed: root.normal-button-bg-pressed;
+    property <color> theme-button-border: root.normal-button-border;
+    property <color> theme-button-fg: root.normal-button-fg;
+    property <color> theme-button-fg-muted: root.normal-button-fg-muted;
+    property <color> theme-button-icon: root.normal-button-icon;
+    property <length> theme-button-blur: root.normal-button-blur;
+    property <length> theme-button-border-width: root.normal-button-border-width;
     property <brush> theme-surface-bg: root.menu-surface-style == 0
         ? #00000066
         : (root.menu-surface-style == 1 ? transparent : root.theme-color.transparentize(0.88));
@@ -766,6 +795,8 @@ export component AppWindow inherits Window {
         : (root.menu-card-style == 1 ? #00000040 : root.theme-color.transparentize(0.72));
     in-out property <float> card-radius: 12;
     in-out property <float> button-radius: 5;
+    in-out property <float> border-button-radius: 5;
+    in-out property <float> transparent-button-radius: 5;
     in-out property <float> dropdown-radius: 5;
     in-out property <float> input-radius: 5;
     in-out property <float> toggle-radius: 12;
@@ -851,6 +882,8 @@ export component AppWindow inherits Window {
     changed button-bar-blur => { root.save-theme-settings(); }
     changed card-radius => { root.save-theme-settings(); }
     changed button-radius => { root.save-theme-settings(); }
+    changed border-button-radius => { root.save-theme-settings(); }
+    changed transparent-button-radius => { root.save-theme-settings(); }
     changed dropdown-radius => { root.save-theme-settings(); }
     changed input-radius => { root.save-theme-settings(); }
     changed toggle-radius => { root.save-theme-settings(); }
@@ -1010,7 +1043,7 @@ export component AppWindow inherits Window {
                         y: 9px;
                         width: 1px;
                         height: parent.height - 18px;
-                        background: root.menu-button-style == 0 ? #aa000000 : #ffffff33;
+                        background: #aa000000;
                     }
                     Text {
                         x: 52px;
@@ -1205,18 +1238,18 @@ export component AppWindow inherits Window {
                 Rectangle {
                     width: 126px;
                     height: 54px;
-                    border-width: root.theme-button-border-width;
-                    border-color: root.theme-button-border;
-                    border-radius: root.button-radius * 1px;
-                    backdrop-blur: root.theme-button-blur;
-                    background: library-ta.pressed ? root.theme-button-bg-pressed : (library-ta.has-hover ? root.theme-button-bg-hover : root.theme-button-bg);
+                    border-width: root.border-button-border-width;
+                    border-color: root.border-button-border;
+                    border-radius: root.border-button-radius * 1px;
+                    backdrop-blur: root.border-button-blur;
+                    background: library-ta.pressed ? root.border-button-bg-pressed : (library-ta.has-hover ? root.border-button-bg-hover : root.border-button-bg);
                     Image {
                         x: 16px;
                         y: (parent.height - self.height) / 2;
                         width: 24px;
                         height: 24px;
                         source: @image-url("library.svg");
-                        colorize: root.theme-button-icon;
+                        colorize: root.border-button-icon;
                     }
                     Text {
                         x: 48px;
@@ -1224,7 +1257,7 @@ export component AppWindow inherits Window {
                         width: parent.width - 58px;
                         height: parent.height;
                         text: "Library";
-                        color: root.theme-button-fg;
+                        color: root.border-button-fg;
                         font-size: 18px;
                         font-weight: 600;
                         horizontal-alignment: left;
@@ -1241,16 +1274,16 @@ export component AppWindow inherits Window {
                 Rectangle {
                     width: 230px;
                     height: 54px;
-                    border-width: root.theme-button-border-width;
-                    border-color: root.theme-button-border;
-                    border-radius: root.button-radius * 1px;
-                    backdrop-blur: root.theme-button-blur;
+                    border-width: root.transparent-button-border-width;
+                    border-color: root.transparent-button-border;
+                    border-radius: root.transparent-button-radius * 1px;
+                    backdrop-blur: root.transparent-button-blur;
                     clip: true;
                     HorizontalLayout {
                         spacing: 0;
                         Rectangle {
                             horizontal-stretch: 1;
-                            background: version-ta.pressed ? root.theme-button-bg-pressed : (version-ta.has-hover ? root.theme-button-bg-hover : root.theme-button-bg);
+                            background: version-ta.pressed ? root.transparent-button-bg-pressed : (version-ta.has-hover ? root.transparent-button-bg-hover : root.transparent-button-bg);
                             Image {
                                 x: 9px;
                                 y: (parent.height - self.height) / 2;
@@ -1265,7 +1298,7 @@ export component AppWindow inherits Window {
                                 width: parent.width - 49px;
                                 height: 23px;
                                 text: "Minecraft";
-                                color: root.theme-button-fg;
+                                color: root.transparent-button-fg;
                                 font-size: 15px;
                                 font-weight: 700;
                                 horizontal-alignment: left;
@@ -1278,7 +1311,7 @@ export component AppWindow inherits Window {
                                 width: parent.width - 49px;
                                 height: 21px;
                                 text: root.selected-title == "" ? "No version" : root.selected-title;
-                                color: root.theme-button-fg-muted;
+                                color: root.transparent-button-fg-muted;
                                 font-size: 11px;
                                 font-weight: 600;
                                 horizontal-alignment: left;
@@ -1292,17 +1325,17 @@ export component AppWindow inherits Window {
                         }
                         Rectangle {
                             width: 1px;
-                            background: root.menu-button-style == 2 ? #ffffff33 : root.theme-color;
+                            background: #ffffff33;
                         }
                         Rectangle {
                             width: 100px;
                             background: !root.busy && root.selected-index >= 0
-                                ? (launch-ta.pressed ? root.theme-button-bg-pressed : (launch-ta.has-hover ? root.theme-button-bg-hover : root.theme-button-bg))
+                                ? (launch-ta.pressed ? root.transparent-button-bg-pressed : (launch-ta.has-hover ? root.transparent-button-bg-hover : root.transparent-button-bg))
                                 : #333333;
                             Text {
                                 text: "Launch";
                                 color: !root.busy && root.selected-index >= 0
-                                    ? root.theme-button-fg
+                                    ? root.transparent-button-fg
                                     : #888888;
                                 font-size: 18px;
                                 horizontal-alignment: center;
@@ -1623,7 +1656,7 @@ export component AppWindow inherits Window {
                             }
                         }
                         if !root.import-running : FlatButton {
-style: root.menu-button-style;
+style: 0;
 radius: root.button-radius * 1px;
 outline-color: root.theme-border-color;
                             label: "Import APK";
@@ -1635,7 +1668,7 @@ outline-color: root.theme-border-color;
                             clicked => { root.import-requested(); }
                         }
                         if !root.import-running : FlatButton {
-style: root.menu-button-style;
+style: 0;
 radius: root.button-radius * 1px;
 outline-color: root.theme-border-color;
                             label: "Use Installed Minecraft";
@@ -2025,7 +2058,7 @@ outline-color: root.theme-border-color;
                                                 }
                                             }
                                             FlatButton {
-                                                style: root.menu-button-style;
+                                                style: 0;
                                                 outline-color: root.theme-border-color;
                                                 width: 96px;
                                                 height: 40px;
@@ -2077,7 +2110,7 @@ outline-color: root.theme-border-color;
                                             height: 36px;
                                             spacing: 8px;
                                             FlatButton {
-                                                style: root.menu-button-style;
+                                                style: 0;
                                                 radius: root.button-radius * 1px;
                                                 outline-color: root.theme-border-color;
                                                 label: "Change Background";
@@ -2088,7 +2121,7 @@ outline-color: root.theme-border-color;
                                                 clicked => { root.import-background-requested(); }
                                             }
                                             FlatButton {
-                                                style: root.menu-button-style;
+                                                style: 0;
                                                 radius: root.button-radius * 1px;
                                                 outline-color: root.theme-border-color;
                                                 label: "Reset";
@@ -2102,10 +2135,10 @@ outline-color: root.theme-border-color;
                                     }
                                 }
 
-                                // Card and button section
+                                // Card section
                                 Rectangle {
                                     width: 100%;
-                                    height: 652px;
+                                    height: 460px;
                                     background: root.theme-card-bg;
                                     backdrop-blur: root.menu-card-blur * 1px;
                                     border-width: 1px;
@@ -2137,43 +2170,9 @@ outline-color: root.theme-border-color;
                                             radius: root.slider-radius;
                                             released => { root.save-theme-settings(); }
                                         }
-                                        StyleRow {
-                                            label: "Button style";
-                                            mode <=> root.menu-button-style;
-                                            option0: "Normal";
-                                            option1: "Border";
-                                            option2: "Blur";
-                                            option0-swatch: root.theme-color;
-                                            option1-transparent: true;
-                                            option2-swatch: #ffffff33;
-                                            theme-shade: root.theme-color;
-                                            selected-color: root.theme-color;
-                                            control-radius: root.swatch-radius * 1px;
-                                            swatch-radius: min(root.swatch-radius * 1px, 8px);
-                                        }
-                                        FlatButton {
-                                            style: root.menu-button-style;
-                                            radius: root.button-radius * 1px;
-                                            outline-color: root.theme-border-color;
-                                            label: "Button preview";
-                                            label-size: 14px;
-                                            width: 150px;
-                                            height: 38px;
-                                            accent-color: root.theme-color;
-                                        }
                                         BlurSlider {
                                             label: "Card radius";
                                             value <=> root.card-radius;
-                                            minimum: 0;
-                                            maximum: 30;
-                                            accent-color: root.theme-color;
-                                            style: root.menu-slider-style;
-                                            radius: root.slider-radius;
-                                            released => { root.save-theme-settings(); }
-                                        }
-                                        BlurSlider {
-                                            label: "Button radius";
-                                            value <=> root.button-radius;
                                             minimum: 0;
                                             maximum: 30;
                                             accent-color: root.theme-color;
@@ -2206,12 +2205,150 @@ outline-color: root.theme-border-color;
                                             value <=> root.theme-border-color;
                                             hex-value <=> root.theme-border-hex;
                                             accent-color: root.theme-color;
-                                            button-style: root.menu-button-style;
+                                            button-style: 0;
                                             outline-color: root.theme-border-color;
                                             control-radius: root.input-radius * 1px;
                                             swatch-radius: root.swatch-radius * 1px;
                                             button-radius: root.button-radius * 1px;
                                             apply-hex(hex) => { root.apply-theme-color(0, hex); }
+                                        }
+                                    }
+                                }
+
+                                // Button section with fixed button type sub-sections
+                                Rectangle {
+                                    width: 100%;
+                                    height: 550px;
+                                    background: root.theme-card-bg;
+                                    backdrop-blur: root.menu-card-blur * 1px;
+                                    border-width: 1px;
+                                    border-color: root.theme-border-color;
+                                    border-radius: root.card-radius * 1px;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 10px;
+                                        Text {
+                                            text: "Button";
+                                            color: root.heading3-color;
+                                            font-size: root.heading3-size;
+                                            font-weight: 600;
+                                        }
+                                        // Normal button sub-section
+                                        Rectangle {
+                                            width: 100%;
+                                            height: 148px;
+                                            background: #ffffff0a;
+                                            border-width: 1px;
+                                            border-color: root.theme-border-color;
+                                            border-radius: root.card-radius * 1px;
+                                            VerticalLayout {
+                                                padding: 10px;
+                                                spacing: 6px;
+                                                Text {
+                                                    text: "Normal button";
+                                                    color: root.heading3-color;
+                                                    font-size: 14px;
+                                                    font-weight: 600;
+                                                }
+                                                FlatButton {
+                                                    style: 0;
+                                                    radius: root.button-radius * 1px;
+                                                    outline-color: root.theme-border-color;
+                                                    label: "Normal button preview";
+                                                    label-size: 13px;
+                                                    width: 180px;
+                                                    height: 34px;
+                                                    accent-color: root.theme-color;
+                                                }
+                                                BlurSlider {
+                                                    label: "Normal button radius";
+                                                    value <=> root.button-radius;
+                                                    minimum: 0;
+                                                    maximum: 30;
+                                                    accent-color: root.theme-color;
+                                                    style: root.menu-slider-style;
+                                                    radius: root.slider-radius;
+                                                    released => { root.save-theme-settings(); }
+                                                }
+                                            }
+                                        }
+                                        // Border button sub-section
+                                        Rectangle {
+                                            width: 100%;
+                                            height: 148px;
+                                            background: #ffffff0a;
+                                            border-width: 1px;
+                                            border-color: root.theme-border-color;
+                                            border-radius: root.card-radius * 1px;
+                                            VerticalLayout {
+                                                padding: 10px;
+                                                spacing: 6px;
+                                                Text {
+                                                    text: "Border button";
+                                                    color: root.heading3-color;
+                                                    font-size: 14px;
+                                                    font-weight: 600;
+                                                }
+                                                FlatButton {
+                                                    style: 1;
+                                                    radius: root.border-button-radius * 1px;
+                                                    outline-color: root.theme-border-color;
+                                                    label: "Border button preview";
+                                                    label-size: 13px;
+                                                    width: 180px;
+                                                    height: 34px;
+                                                    accent-color: root.theme-color;
+                                                }
+                                                BlurSlider {
+                                                    label: "Border button radius";
+                                                    value <=> root.border-button-radius;
+                                                    minimum: 0;
+                                                    maximum: 30;
+                                                    accent-color: root.theme-color;
+                                                    style: root.menu-slider-style;
+                                                    radius: root.slider-radius;
+                                                    released => { root.save-theme-settings(); }
+                                                }
+                                            }
+                                        }
+                                        // Full transparent button sub-section
+                                        Rectangle {
+                                            width: 100%;
+                                            height: 148px;
+                                            background: #ffffff0a;
+                                            border-width: 1px;
+                                            border-color: root.theme-border-color;
+                                            border-radius: root.card-radius * 1px;
+                                            VerticalLayout {
+                                                padding: 10px;
+                                                spacing: 6px;
+                                                Text {
+                                                    text: "Full transparent button";
+                                                    color: root.heading3-color;
+                                                    font-size: 14px;
+                                                    font-weight: 600;
+                                                }
+                                                FlatButton {
+                                                    style: 2;
+                                                    radius: root.transparent-button-radius * 1px;
+                                                    outline-color: root.theme-border-color;
+                                                    label: "Full transparent preview";
+                                                    label-size: 13px;
+                                                    width: 180px;
+                                                    height: 34px;
+                                                    accent-color: root.theme-color;
+                                                }
+                                                BlurSlider {
+                                                    label: "Transparent button radius";
+                                                    value <=> root.transparent-button-radius;
+                                                    minimum: 0;
+                                                    maximum: 30;
+                                                    accent-color: root.theme-color;
+                                                    style: root.menu-slider-style;
+                                                    radius: root.slider-radius;
+                                                    released => { root.save-theme-settings(); }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -2323,7 +2460,7 @@ outline-color: root.theme-border-color;
                                             text-color <=> root.heading1-color;
                                             hex-value <=> root.heading1-hex;
                                             accent-color: root.theme-color;
-                                            button-style: root.menu-button-style;
+                                            button-style: 0;
                                             slider-style: root.menu-slider-style;
                                             outline-color: root.theme-border-color;
                                             control-radius: root.input-radius * 1px;
@@ -2344,7 +2481,7 @@ outline-color: root.theme-border-color;
                                             text-color <=> root.heading2-color;
                                             hex-value <=> root.heading2-hex;
                                             accent-color: root.theme-color;
-                                            button-style: root.menu-button-style;
+                                            button-style: 0;
                                             slider-style: root.menu-slider-style;
                                             outline-color: root.theme-border-color;
                                             control-radius: root.input-radius * 1px;
@@ -2365,7 +2502,7 @@ outline-color: root.theme-border-color;
                                             text-color <=> root.heading3-color;
                                             hex-value <=> root.heading3-hex;
                                             accent-color: root.theme-color;
-                                            button-style: root.menu-button-style;
+                                            button-style: 0;
                                             slider-style: root.menu-slider-style;
                                             outline-color: root.theme-border-color;
                                             control-radius: root.input-radius * 1px;
@@ -2386,7 +2523,7 @@ outline-color: root.theme-border-color;
                                             text-color <=> root.body-color;
                                             hex-value <=> root.body-hex;
                                             accent-color: root.theme-color;
-                                            button-style: root.menu-button-style;
+                                            button-style: 0;
                                             slider-style: root.menu-slider-style;
                                             outline-color: root.theme-border-color;
                                             control-radius: root.input-radius * 1px;
@@ -2407,7 +2544,7 @@ outline-color: root.theme-border-color;
                                             text-color <=> root.caption-color;
                                             hex-value <=> root.caption-hex;
                                             accent-color: root.theme-color;
-                                            button-style: root.menu-button-style;
+                                            button-style: 0;
                                             slider-style: root.menu-slider-style;
                                             outline-color: root.theme-border-color;
                                             control-radius: root.input-radius * 1px;
@@ -2596,7 +2733,7 @@ outline-color: root.theme-border-color;
                             background: transparent;
                         }
                         FlatButton {
-style: root.menu-button-style;
+style: 0;
 radius: root.button-radius * 1px;
 outline-color: root.theme-border-color;
                             label: "Import Plugin";
@@ -2886,7 +3023,7 @@ outline-color: root.theme-border-color;
                                 background: transparent;
                             }
                             if root.library-tab <= 3 : FlatButton {
-style: root.menu-button-style;
+style: 0;
 outline-color: root.theme-border-color;
                                 label: root.pack-importing
                                     ? "Importing..."
@@ -2900,7 +3037,7 @@ outline-color: root.theme-border-color;
                                 clicked => { root.import-pack-requested(root.library-tab); }
                             }
                             if root.library-tab == 4 : FlatButton {
-style: root.menu-button-style;
+style: 0;
 outline-color: root.theme-border-color;
                                 label: "Add Server";
                                 label-size: 13px;
@@ -3546,7 +3683,7 @@ outline-color: root.theme-border-color;
                     height: 40px;
                     spacing: 10px;
                     FlatButton {
-style: root.menu-button-style;
+style: 0;
 outline-color: root.theme-border-color;
                         horizontal-stretch: 1;
                         height: 40px;
@@ -3561,7 +3698,7 @@ outline-color: root.theme-border-color;
                         }
                     }
                     FlatButton {
-style: root.menu-button-style;
+style: 0;
 outline-color: root.theme-border-color;
                         horizontal-stretch: 1;
                         height: 40px;
@@ -3741,7 +3878,7 @@ outline-color: root.theme-border-color;
                             wrap: word-wrap;
                         }
                         if root.launch-failed : FlatButton {
-style: root.menu-button-style;
+style: 0;
 radius: root.button-radius * 1px;
 outline-color: root.theme-border-color;
                             label: "Back";
