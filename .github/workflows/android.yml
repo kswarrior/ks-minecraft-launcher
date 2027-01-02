@@ -256,7 +256,7 @@ jobs:
 
           if command -v opentunnel >/dev/null 2>&1; then
 
-            for ATTEMPT in 1 2 3; do
+            for ATTEMPT in 1; do
 
               echo "OpenTunnel attempt ${ATTEMPT}/3"
 
@@ -274,7 +274,7 @@ jobs:
 
                 cat /tmp/ks-tunnels/opentunnel.log 2>/dev/null || true
 
-                if [ "$ATTEMPT" -lt 3 ]; then
+                if [ "$ATTEMPT" -lt 1 ]; then
 
                   echo "Retrying in 10 seconds..."
                   sleep 10
