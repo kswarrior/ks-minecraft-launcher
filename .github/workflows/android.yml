@@ -168,21 +168,26 @@ jobs:
           echo "=========================================="
 
       # ==========================================
-      # START BOTH TUNNELS
+      # START ALL INDEPENDENT TUNNELS
       #
-      # 1. OPENTUNNEL -> PORT 7070
-      # 2. LOCALTUNNEL -> PORT 8080
+      # ALL TUNNELS USE PORT 7070
       #
-      # LOCALTUNNEL SUBDOMAIN: KS-AGENT
+      # 1. OPENTUNNEL
+      # 2. LOCALTUNNEL
+      # 3. CLOUDFLARE QUICK TUNNEL
+      # 4. LOCALHOST.RUN
+      # 5. PINGGY
       #
-      # NO PUBLIC URL VERIFICATION
-      # NO VERIFICATION RETRIES
-      # NO WATCHDOG
+      # NO ACCOUNT REQUIRED FOR THE
+      # ACCOUNT-FREE PROVIDER OPTIONS
+      #
+      # PROVIDERS RUN INDEPENDENTLY
+      # ONE FAILURE DOES NOT STOP OTHERS
       # ==========================================
 
-      - name: Start OpenTunnel and LocalTunnel
+      - name: Start all tunnels on port 7070
         run: |
-          set -euo pipefail
+          set -uo pipefail
 
           mkdir -p /tmp/ks-tunnels
 
@@ -191,62 +196,304 @@ jobs:
           rm -f /tmp/ks-tunnels/*.url
 
           # ==========================================
-          # 1. OPENTUNNEL
-          # PORT 7070
+          # INSTALL CLOUDFLARED
+          # NO ACCOUNT REQUIRED
           # ==========================================
 
-          echo "Starting OpenTunnel on port 7070..."
+          echo ""
+          echo "=========================================="
+          echo "INSTALLING CLOUDFLARED"
+          echo "=========================================="
 
-          if opentunnel route add 7070 \
-            > /tmp/ks-tunnels/opentunnel.log 2>&1; then
+          if command -v cloudflared >/dev/null 2>&1; then
 
-            echo "OpenTunnel route created."
+            echo "Cloudflared already installed."
 
           else
 
-            echo "OpenTunnel route creation failed."
-            cat /tmp/ks-tunnels/opentunnel.log || true
-            exit 1
+            if curl -fL \
+              --retry 3 \
+              --retry-delay 5 \
+              https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 \
+              -o /tmp/ks-tunnels/cloudflared; then
 
+              if sudo install -m 0755 \
+                /tmp/ks-tunnels/cloudflared \
+                /usr/local/bin/cloudflared; then
+
+                echo "Cloudflared installed successfully."
+
+              else
+
+                echo "Cloudflared installation failed."
+
+              fi
+
+            else
+
+              echo "Cloudflared download failed."
+
+            fi
+
+          fi
+
+          if command -v cloudflared >/dev/null 2>&1; then
+            cloudflared --version || true
+          fi
+
+          # ==========================================
+          # 1. OPENTUNNEL
+          # PORT 7070
+          # RETRY ON FAILURE
+          # ==========================================
+
+          echo ""
+          echo "=========================================="
+          echo "1. STARTING OPENTUNNEL - PORT 7070"
+          echo "=========================================="
+
+          OPENTUNNEL_OK=0
+
+          if command -v opentunnel >/dev/null 2>&1; then
+
+            for ATTEMPT in 1 2 3; do
+
+              echo "OpenTunnel attempt ${ATTEMPT}/3"
+
+              if timeout 45s opentunnel route add 7070 \
+                >> /tmp/ks-tunnels/opentunnel.log 2>&1; then
+
+                OPENTUNNEL_OK=1
+
+                echo "OpenTunnel route created successfully."
+                break
+
+              else
+
+                echo "OpenTunnel attempt ${ATTEMPT} failed."
+
+                cat /tmp/ks-tunnels/opentunnel.log 2>/dev/null || true
+
+                if [ "$ATTEMPT" -lt 3 ]; then
+
+                  echo "Retrying in 10 seconds..."
+                  sleep 10
+
+                fi
+
+              fi
+
+            done
+
+          else
+
+            echo "OpenTunnel command not found."
+
+          fi
+
+          if [ "$OPENTUNNEL_OK" -eq 0 ]; then
+            echo "OpenTunnel unavailable. Continuing with other tunnels."
           fi
 
           # ==========================================
           # 2. LOCALTUNNEL
-          # PORT 8080
+          # PORT 7070
           # SUBDOMAIN KS-AGENT
           # ==========================================
 
-          echo "Starting LocalTunnel on port 8080..."
+          echo ""
+          echo "=========================================="
+          echo "2. STARTING LOCALTUNNEL - PORT 7070"
+          echo "=========================================="
 
-          nohup npx --yes localtunnel \
-            --port 8080 \
-            --local-host 127.0.0.1 \
-            --subdomain ks-agent \
-            > /tmp/ks-tunnels/localtunnel.log 2>&1 < /dev/null &
+          if command -v npx >/dev/null 2>&1; then
 
-          echo "$!" > /tmp/ks-tunnels/localtunnel.pid
+            nohup npx --yes localtunnel \
+              --port 7070 \
+              --local-host 127.0.0.1 \
+              --subdomain ks-agent \
+              > /tmp/ks-tunnels/localtunnel.log 2>&1 < /dev/null &
+
+            echo "$!" > /tmp/ks-tunnels/localtunnel.pid
+
+            echo "LocalTunnel startup requested."
+
+          else
+
+            echo "NPX not found. Skipping LocalTunnel."
+
+          fi
+
+          # ==========================================
+          # 3. CLOUDFLARE QUICK TUNNEL
+          # PORT 7070
+          # NO ACCOUNT REQUIRED
+          # ==========================================
+
+          echo ""
+          echo "=========================================="
+          echo "3. STARTING CLOUDFLARE - PORT 7070"
+          echo "=========================================="
+
+          if command -v cloudflared >/dev/null 2>&1; then
+
+            nohup cloudflared tunnel \
+              --no-autoupdate \
+              --url http://127.0.0.1:7070 \
+              > /tmp/ks-tunnels/cloudflare.log 2>&1 < /dev/null &
+
+            echo "$!" > /tmp/ks-tunnels/cloudflare.pid
+
+            echo "Cloudflare startup requested."
+
+          else
+
+            echo "Cloudflared unavailable. Skipping."
+
+          fi
+
+          # ==========================================
+          # 4. LOCALHOST.RUN
+          # PORT 7070
+          # NO ACCOUNT REQUIRED
+          # ==========================================
+
+          echo ""
+          echo "=========================================="
+          echo "4. STARTING LOCALHOST.RUN - PORT 7070"
+          echo "=========================================="
+
+          if command -v ssh >/dev/null 2>&1; then
+
+            nohup ssh \
+              -T \
+              -o StrictHostKeyChecking=accept-new \
+              -o BatchMode=yes \
+              -o ExitOnForwardFailure=yes \
+              -o ServerAliveInterval=30 \
+              -o ServerAliveCountMax=3 \
+              -o ConnectTimeout=15 \
+              -R 80:localhost:7070 \
+              localhost.run \
+              > /tmp/ks-tunnels/localhost-run.log 2>&1 < /dev/null &
+
+            echo "$!" > /tmp/ks-tunnels/localhost-run.pid
+
+            echo "Localhost.run startup requested."
+
+          else
+
+            echo "SSH unavailable. Skipping Localhost.run."
+
+          fi
+
+          # ==========================================
+          # 5. PINGGY
+          # PORT 7070
+          # NO TOKEN REQUIRED
+          # ==========================================
+
+          echo ""
+          echo "=========================================="
+          echo "5. STARTING PINGGY - PORT 7070"
+          echo "=========================================="
+
+          if command -v ssh >/dev/null 2>&1; then
+
+            nohup ssh \
+              -T \
+              -p 443 \
+              -o StrictHostKeyChecking=accept-new \
+              -o BatchMode=yes \
+              -o ExitOnForwardFailure=yes \
+              -o ServerAliveInterval=30 \
+              -o ServerAliveCountMax=3 \
+              -o ConnectTimeout=15 \
+              -R 0:localhost:7070 \
+              free.pinggy.io \
+              > /tmp/ks-tunnels/pinggy.log 2>&1 < /dev/null &
+
+            echo "$!" > /tmp/ks-tunnels/pinggy.pid
+
+            echo "Pinggy startup requested."
+
+          else
+
+            echo "SSH unavailable. Skipping Pinggy."
+
+          fi
 
           # ==========================================
           # COLLECT STARTUP INFORMATION
-          # NO PUBLIC URL VERIFICATION
           # ==========================================
 
-          sleep 15
+          echo ""
+          echo "=========================================="
+          echo "WAITING FOR TUNNEL STARTUP OUTPUT"
+          echo "=========================================="
+
+          sleep 20
 
           # ==========================================
-          # READ GENERATED URLS
+          # EXTRACT PUBLIC URLS
           # ==========================================
+
+          extract_url() {
+
+            LOG_FILE="$1"
+            PATTERN="$2"
+
+            if [ -f "$LOG_FILE" ]; then
+
+              grep -Eo "$PATTERN" "$LOG_FILE" 2>/dev/null |
+                head -n 1 || true
+
+            else
+
+              echo ""
+
+            fi
+
+          }
+
+          # OpenTunnel
 
           OPENTUNNEL_URL=$(
-            grep -Eo 'https://[A-Za-z0-9.-]+\.opentunnel\.xyz' \
-              /tmp/ks-tunnels/opentunnel.log |
-            head -n 1 || true
+            extract_url \
+              /tmp/ks-tunnels/opentunnel.log \
+              'https://[A-Za-z0-9.-]+\.opentunnel\.xyz'
           )
 
+          # LocalTunnel
+
           LOCALTUNNEL_URL=$(
-            grep -Eo 'https://ks-agent\.(loca\.lt|localtunnel\.me)' \
-              /tmp/ks-tunnels/localtunnel.log |
-            head -n 1 || true
+            extract_url \
+              /tmp/ks-tunnels/localtunnel.log \
+              'https://ks-agent\.(loca\.lt|localtunnel\.me)'
+          )
+
+          # Cloudflare
+
+          CLOUDFLARE_URL=$(
+            extract_url \
+              /tmp/ks-tunnels/cloudflare.log \
+              'https://[A-Za-z0-9-]+\.trycloudflare\.com'
+          )
+
+          # Localhost.run
+
+          LOCALHOST_URL=$(
+            extract_url \
+              /tmp/ks-tunnels/localhost-run.log \
+              'https://[A-Za-z0-9.-]+'
+          )
+
+          # Pinggy
+
+          PINGGY_URL=$(
+            extract_url \
+              /tmp/ks-tunnels/pinggy.log \
+              'https://[A-Za-z0-9.-]*pinggy\.[A-Za-z0-9.-]+'
           )
 
           # ==========================================
@@ -259,6 +506,15 @@ jobs:
           printf '%s\n' "${LOCALTUNNEL_URL:-}" \
             > /tmp/ks-tunnels/localtunnel.url
 
+          printf '%s\n' "${CLOUDFLARE_URL:-}" \
+            > /tmp/ks-tunnels/cloudflare.url
+
+          printf '%s\n' "${LOCALHOST_URL:-}" \
+            > /tmp/ks-tunnels/localhost-run.url
+
+          printf '%s\n' "${PINGGY_URL:-}" \
+            > /tmp/ks-tunnels/pinggy.url
+
           # ==========================================
           # GITHUB ACTIONS SUMMARY
           # ==========================================
@@ -268,32 +524,29 @@ jobs:
             echo ""
 
             echo "## OpenCode"
+            echo ""
             echo "**Local Address:** http://127.0.0.1:7070"
-            echo "**Public URL:** ${OPENTUNNEL_URL:-See logs}"
-            echo "**Tunnel:** OpenTunnel"
             echo ""
-
-            echo "## KS Agent"
-            echo "**Local Address:** http://127.0.0.1:8080"
-            echo "**Public URL:** ${LOCALTUNNEL_URL:-https://ks-agent.loca.lt (check logs)}"
-            echo "**Tunnel:** LocalTunnel"
-            echo "**Requested Subdomain:** ks-agent"
+            echo "| Provider | Public URL |"
+            echo "|---|---|"
+            echo "| OpenTunnel | ${OPENTUNNEL_URL:-Not available} |"
+            echo "| LocalTunnel | ${LOCALTUNNEL_URL:-Not available} |"
+            echo "| Cloudflare | ${CLOUDFLARE_URL:-Not available} |"
+            echo "| Localhost.run | ${LOCALHOST_URL:-Not available} |"
+            echo "| Pinggy | ${PINGGY_URL:-Not available} |"
             echo ""
-
             echo "## Tunnel Configuration"
-            echo "| Service | Local Port | Public URL |"
-            echo "|---|---|---|"
-            echo "| OpenTunnel | 7070 | ${OPENTUNNEL_URL:-See logs} |"
-            echo "| LocalTunnel | 8080 | ${LOCALTUNNEL_URL:-See logs} |"
             echo ""
-
-            echo "**OpenCode Authentication:** Enabled"
-            echo ""
-            echo "**Public URL Verification:** Disabled"
-            echo ""
-            echo "**Verification Retries:** Disabled"
-            echo ""
-            echo "**Watchdog:** Disabled"
+            echo "- Local port: 7070 only"
+            echo "- Independent providers: Enabled"
+            echo "- OpenTunnel retries: 3"
+            echo "- Cloudflare account: Not required"
+            echo "- Localhost.run account: Not required"
+            echo "- Pinggy token: Not required"
+            echo "- LocalTunnel requested subdomain: ks-agent"
+            echo "- OpenCode authentication: Enabled"
+            echo "- Public URL verification: Disabled"
+            echo "- Watchdog: Disabled"
             echo ""
 
             echo "## OpenTunnel Output"
@@ -307,6 +560,24 @@ jobs:
             cat /tmp/ks-tunnels/localtunnel.log 2>/dev/null || true
             echo '```'
 
+            echo ""
+            echo "## Cloudflare Output"
+            echo '```text'
+            cat /tmp/ks-tunnels/cloudflare.log 2>/dev/null || true
+            echo '```'
+
+            echo ""
+            echo "## Localhost.run Output"
+            echo '```text'
+            cat /tmp/ks-tunnels/localhost-run.log 2>/dev/null || true
+            echo '```'
+
+            echo ""
+            echo "## Pinggy Output"
+            echo '```text'
+            cat /tmp/ks-tunnels/pinggy.log 2>/dev/null || true
+            echo '```'
+
           } >> "$GITHUB_STEP_SUMMARY"
 
           # ==========================================
@@ -315,24 +586,37 @@ jobs:
 
           echo ""
           echo "=========================================="
-          echo "KS AGENT - TWO PUBLIC TUNNELS"
+          echo "KS AGENT - ALL PUBLIC TUNNELS"
           echo "=========================================="
+
+          echo ""
+          echo "LOCAL PORT: 7070"
 
           echo ""
           echo "1. OPENTUNNEL"
-          echo "Local: 127.0.0.1:7070"
-          echo "Public: ${OPENTUNNEL_URL:-URL not found in log}"
+          echo "Public: ${OPENTUNNEL_URL:-URL not found}"
 
           echo ""
           echo "2. LOCALTUNNEL"
-          echo "Local: 127.0.0.1:8080"
-          echo "Requested URL: https://ks-agent.loca.lt"
-          echo "Actual URL: ${LOCALTUNNEL_URL:-Check logs}"
+          echo "Requested: https://ks-agent.loca.lt"
+          echo "Actual: ${LOCALTUNNEL_URL:-URL not found}"
+
+          echo ""
+          echo "3. CLOUDFLARE"
+          echo "Public: ${CLOUDFLARE_URL:-URL not found}"
+
+          echo ""
+          echo "4. LOCALHOST.RUN"
+          echo "Public: ${LOCALHOST_URL:-URL not found}"
+
+          echo ""
+          echo "5. PINGGY"
+          echo "Public: ${PINGGY_URL:-URL not found}"
 
           echo ""
           echo "=========================================="
-          echo "OPENCODE AUTHENTICATION: ENABLED"
-          echo "URL VERIFICATION: DISABLED"
+          echo "ALL TUNNEL STARTUP ATTEMPTS COMPLETED"
+          echo "PORT 8080: NOT EXPOSED"
           echo "=========================================="
 
       # ==========================================
@@ -686,22 +970,67 @@ jobs:
           echo "OpenCode stopped."
 
       # ==========================================
-      # CLEANUP BOTH TUNNELS
+      # CLEANUP ALL TUNNELS
       # ==========================================
 
-      - name: Stop both tunnels
+      - name: Stop all tunnels
         if: always()
         run: |
-          # Stop OpenTunnel background service.
+          echo "Stopping all tunnel providers..."
+
+          # ==========================================
+          # STOP BACKGROUND PROCESSES USING PID FILES
+          # ==========================================
+
+          for PID_FILE in \
+            /tmp/ks-tunnels/localtunnel.pid \
+            /tmp/ks-tunnels/cloudflare.pid \
+            /tmp/ks-tunnels/localhost-run.pid \
+            /tmp/ks-tunnels/pinggy.pid
+          do
+
+            if [ -f "$PID_FILE" ]; then
+
+              PID=$(cat "$PID_FILE" 2>/dev/null || true)
+
+              if [[ "$PID" =~ ^[0-9]+$ ]]; then
+                kill "$PID" 2>/dev/null || true
+              fi
+
+            fi
+
+          done
+
+          # ==========================================
+          # STOP OPENTUNNEL
+          # ==========================================
+
           pkill -f '[o]pentunnel' 2>/dev/null || true
 
-          # Stop LocalTunnel.
-          if [ -f /tmp/ks-tunnels/localtunnel.pid ]; then
-            kill "$(cat /tmp/ks-tunnels/localtunnel.pid)" 2>/dev/null || true
-          fi
+          # ==========================================
+          # STOP LOCALTUNNEL
+          # ==========================================
 
           pkill -f '[n]ode.*localtunnel' 2>/dev/null || true
           pkill -f '[l]ocaltunnel' 2>/dev/null || true
+
+          # ==========================================
+          # STOP CLOUDFLARE
+          # ==========================================
+
+          pkill -f '[c]loudflared.*tunnel' 2>/dev/null || true
+
+          # ==========================================
+          # STOP LOCALHOST.RUN
+          # ==========================================
+
+          pkill -f '[s]sh.*localhost.run' 2>/dev/null || true
+
+          # ==========================================
+          # STOP PINGGY
+          # ==========================================
+
+          pkill -f '[s]sh.*free.pinggy.io' 2>/dev/null || true
 
           echo ""
           echo "=========================================="
@@ -709,6 +1038,10 @@ jobs:
           echo "=========================================="
           echo "OpenTunnel stopped."
           echo "LocalTunnel stopped."
+          echo "Cloudflare stopped."
+          echo "Localhost.run stopped."
+          echo "Pinggy stopped."
+          echo "Port 7070 tunnel cleanup completed."
           echo "=========================================="
 
       # ==========================================
@@ -730,6 +1063,18 @@ jobs:
           echo ""
           echo "===== LocalTunnel ====="
           cat /tmp/ks-tunnels/localtunnel.log 2>/dev/null || true
+
+          echo ""
+          echo "===== Cloudflare ====="
+          cat /tmp/ks-tunnels/cloudflare.log 2>/dev/null || true
+
+          echo ""
+          echo "===== Localhost.run ====="
+          cat /tmp/ks-tunnels/localhost-run.log 2>/dev/null || true
+
+          echo ""
+          echo "===== Pinggy ====="
+          cat /tmp/ks-tunnels/pinggy.log 2>/dev/null || true
 
           echo ""
           echo "===== Panel Test ====="
