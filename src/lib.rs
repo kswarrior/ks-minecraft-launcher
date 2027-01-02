@@ -1043,6 +1043,50 @@ fn load_theme_settings(ui: &AppWindow, files_root: &Path) {
     if let Some(radius) = props.get("button_radius").and_then(|v| v.parse::<f32>().ok()) {
         ui.set_button_radius(radius.clamp(0.0, 30.0));
     }
+    let load_theme_color = |ui: &AppWindow, key: &str| {
+        props
+            .get(key)
+            .and_then(|value| parse_hex_color(value))
+    };
+    if let Some(color) = load_theme_color(ui, "theme_border_color") {
+        ui.set_theme_border_color(color);
+        ui.set_theme_border_hex(SharedString::from(color_to_hex(color).as_str()));
+    }
+    if let Some(color) = load_theme_color(ui, "heading1_color") {
+        ui.set_heading1_color(color);
+        ui.set_heading1_hex(SharedString::from(color_to_hex(color).as_str()));
+    }
+    if let Some(color) = load_theme_color(ui, "heading2_color") {
+        ui.set_heading2_color(color);
+        ui.set_heading2_hex(SharedString::from(color_to_hex(color).as_str()));
+    }
+    if let Some(color) = load_theme_color(ui, "heading3_color") {
+        ui.set_heading3_color(color);
+        ui.set_heading3_hex(SharedString::from(color_to_hex(color).as_str()));
+    }
+    if let Some(color) = load_theme_color(ui, "body_color") {
+        ui.set_body_color(color);
+        ui.set_body_hex(SharedString::from(color_to_hex(color).as_str()));
+    }
+    if let Some(color) = load_theme_color(ui, "caption_color") {
+        ui.set_caption_color(color);
+        ui.set_caption_hex(SharedString::from(color_to_hex(color).as_str()));
+    }
+    if let Some(size) = props.get("text_heading1_size").and_then(|v| v.parse::<f32>().ok()) {
+        ui.set_text_heading1_size(size.clamp(16.0, 40.0));
+    }
+    if let Some(size) = props.get("text_heading2_size").and_then(|v| v.parse::<f32>().ok()) {
+        ui.set_text_heading2_size(size.clamp(14.0, 34.0));
+    }
+    if let Some(size) = props.get("text_heading3_size").and_then(|v| v.parse::<f32>().ok()) {
+        ui.set_text_heading3_size(size.clamp(12.0, 28.0));
+    }
+    if let Some(size) = props.get("text_body_size").and_then(|v| v.parse::<f32>().ok()) {
+        ui.set_text_body_size(size.clamp(10.0, 22.0));
+    }
+    if let Some(size) = props.get("text_caption_size").and_then(|v| v.parse::<f32>().ok()) {
+        ui.set_text_caption_size(size.clamp(8.0, 18.0));
+    }
     if let Some(skin) = props.get("player_skin").and_then(|v| v.parse::<i32>().ok()) {
         if skin == 0 || (skin == 2 && ui.get_custom_skin_available()) {
             ui.set_player_skin(skin);
@@ -1070,8 +1114,14 @@ fn save_theme_settings(ui: &AppWindow, files_root: &Path) {
         .get_menu_custom_hex()
         .replace('\n', "")
         .replace('\r', "");
+    let border_hex = color_to_hex(ui.get_theme_border_color());
+    let heading1_hex = color_to_hex(ui.get_heading1_color());
+    let heading2_hex = color_to_hex(ui.get_heading2_color());
+    let heading3_hex = color_to_hex(ui.get_heading3_color());
+    let body_hex = color_to_hex(ui.get_body_color());
+    let caption_hex = color_to_hex(ui.get_caption_color());
     let content = format!(
-        "theme_schema=2\ntheme_color=#{:02x}{:02x}{:02x}\ntheme_index={}\ncustom_hex={}\nmenu_theme_color=#{:02x}{:02x}{:02x}\nmenu_theme_index={}\nmenu_custom_hex={}\ncard_blur={}\nbackground_blur={}\nbutton_bar_blur={}\nmenu_blur={}\nmenu_opacity={}\nmenu_card_blur={}\nmenu_card_opacity={}\nmenu_surface_style={}\nmenu_button_style={}\nmenu_dropdown_style={}\nmenu_toggle_style={}\nmenu_slider_style={}\nmenu_card_style={}\ncard_radius={}\nbutton_radius={}\nplayer_skin={}\nselected_emote={}\n",
+        "theme_schema=2\ntheme_color=#{:02x}{:02x}{:02x}\ntheme_index={}\ncustom_hex={}\nmenu_theme_color=#{:02x}{:02x}{:02x}\nmenu_theme_index={}\nmenu_custom_hex={}\ncard_blur={}\nbackground_blur={}\nbutton_bar_blur={}\nmenu_blur={}\nmenu_opacity={}\nmenu_card_blur={}\nmenu_card_opacity={}\nmenu_surface_style={}\nmenu_button_style={}\nmenu_dropdown_style={}\nmenu_toggle_style={}\nmenu_slider_style={}\nmenu_card_style={}\ncard_radius={}\nbutton_radius={}\ntheme_border_color={}\nheading1_color={}\nheading2_color={}\nheading3_color={}\nbody_color={}\ncaption_color={}\ntext_heading1_size={}\ntext_heading2_size={}\ntext_heading3_size={}\ntext_body_size={}\ntext_caption_size={}\nplayer_skin={}\nselected_emote={}\n",
         color.red(),
         color.green(),
         color.blue(),
@@ -1097,6 +1147,17 @@ fn save_theme_settings(ui: &AppWindow, files_root: &Path) {
         ui.get_menu_card_style(),
         ui.get_card_radius(),
         ui.get_button_radius(),
+        border_hex,
+        heading1_hex,
+        heading2_hex,
+        heading3_hex,
+        body_hex,
+        caption_hex,
+        ui.get_text_heading1_size(),
+        ui.get_text_heading2_size(),
+        ui.get_text_heading3_size(),
+        ui.get_text_body_size(),
+        ui.get_text_caption_size(),
         ui.get_player_skin(),
         ui.get_selected_emote(),
     );
@@ -1112,24 +1173,51 @@ fn current_files_root() -> Option<PathBuf> {
 
 fn parse_hex_color(input: &str) -> Option<slint::Color> {
     let hex = input.trim().trim_start_matches('#');
+    if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
     let expanded = match hex.len() {
-        3 if hex.bytes().all(|b| b.is_ascii_hexdigit()) => {
-            let mut value = String::with_capacity(6);
+        3 | 4 => {
+            let mut value = String::with_capacity(hex.len() * 2);
             for ch in hex.chars() {
                 value.push(ch);
                 value.push(ch);
             }
             value
         }
-        6 if hex.bytes().all(|b| b.is_ascii_hexdigit()) => hex.to_string(),
+        6 | 8 => hex.to_string(),
         _ => return None,
     };
     let value = u32::from_str_radix(&expanded, 16).ok()?;
-    Some(slint::Color::from_rgb_u8(
-        ((value >> 16) & 0xff) as u8,
-        ((value >> 8) & 0xff) as u8,
-        (value & 0xff) as u8,
-    ))
+    if expanded.len() == 8 {
+        Some(slint::Color::from_argb_u8(
+            (value & 0xff) as u8,
+            ((value >> 24) & 0xff) as u8,
+            ((value >> 16) & 0xff) as u8,
+            ((value >> 8) & 0xff) as u8,
+        ))
+    } else {
+        Some(slint::Color::from_rgb_u8(
+            ((value >> 16) & 0xff) as u8,
+            ((value >> 8) & 0xff) as u8,
+            (value & 0xff) as u8,
+        ))
+    }
+}
+
+fn color_to_hex(color: slint::Color) -> String {
+    let alpha = color.alpha();
+    if alpha == 255 {
+        format!("#{:02x}{:02x}{:02x}", color.red(), color.green(), color.blue())
+    } else {
+        format!(
+            "#{:02x}{:02x}{:02x}{:02x}",
+            color.red(),
+            color.green(),
+            color.blue(),
+            alpha
+        )
+    }
 }
 
 fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
@@ -1168,6 +1256,44 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
         let weak = ui.as_weak();
         ui.on_save_theme_settings(move || {
             let Some(ui) = weak.upgrade() else { return };
+            if let Some(root) = current_files_root() {
+                save_theme_settings(&ui, &root);
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_apply_theme_color(move |kind, hex| {
+            let Some(ui) = weak.upgrade() else { return };
+            let Some(color) = parse_hex_color(hex.as_str()) else { return };
+            let canonical = SharedString::from(color_to_hex(color).as_str());
+            match kind {
+                0 => {
+                    ui.set_theme_border_color(color);
+                    ui.set_theme_border_hex(canonical);
+                }
+                1 => {
+                    ui.set_heading1_color(color);
+                    ui.set_heading1_hex(canonical);
+                }
+                2 => {
+                    ui.set_heading2_color(color);
+                    ui.set_heading2_hex(canonical);
+                }
+                3 => {
+                    ui.set_heading3_color(color);
+                    ui.set_heading3_hex(canonical);
+                }
+                4 => {
+                    ui.set_body_color(color);
+                    ui.set_body_hex(canonical);
+                }
+                5 => {
+                    ui.set_caption_color(color);
+                    ui.set_caption_hex(canonical);
+                }
+                _ => return,
+            }
             if let Some(root) = current_files_root() {
                 save_theme_settings(&ui, &root);
             }
