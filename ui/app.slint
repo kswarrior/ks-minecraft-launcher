@@ -60,6 +60,7 @@ component FlatButton inherits Rectangle {
         text: root.label;
         color: !root.enabled ? #888888 : (root.style == 0 ? black : white);
         font-size: root.label-size;
+        font-weight: 600;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -157,10 +158,14 @@ component EmoteButton inherits Rectangle {
     in property <image> icon;
     in property <bool> selected: false;
     in property <color> accent-color: white;
+    in property <brush> surface: #ffffff0d;
+    in property <length> radius: 6px;
+    in property <length> blur: 0px;
     callback clicked();
 
-    border-radius: 6px;
-    background: ta.pressed ? #ffffff26 : (root.selected ? #ffffff1f : (ta.has-hover ? #ffffff18 : #ffffff0d));
+    border-radius: root.radius;
+    backdrop-blur: root.blur;
+    background: ta.pressed ? #ffffff26 : (root.selected ? #ffffff1f : (ta.has-hover ? #ffffff18 : root.surface));
     border-width: 1px;
     border-color: root.selected ? root.accent-color : (ta.has-hover ? root.accent-color : #ffffff33);
 
@@ -183,10 +188,14 @@ component SkinCard inherits Rectangle {
     in property <bool> selected: false;
     in property <color> accent-color: white;
     in property <string> label;
+    in property <brush> surface: #ffffff0d;
+    in property <length> radius: 6px;
+    in property <length> blur: 0px;
     callback clicked();
 
-    border-radius: 6px;
-    background: card-ta.pressed ? #ffffff26 : (card-ta.has-hover ? #ffffff18 : #ffffff0d);
+    border-radius: root.radius;
+    backdrop-blur: root.blur;
+    background: card-ta.pressed ? #ffffff26 : (card-ta.has-hover ? #ffffff18 : root.surface);
     border-width: 1px;
     border-color: root.selected ? root.accent-color : #ffffff26;
 
@@ -515,6 +524,20 @@ export component AppWindow inherits Window {
     in-out property <int> menu-toggle-style: 0;
     in-out property <int> menu-slider-style: 0;
     in-out property <int> menu-card-style: 0;
+    property <length> heading1-size: 26px;
+    property <length> heading2-size: 21px;
+    property <length> heading3-size: 17px;
+    property <length> body-size: 14px;
+    property <length> caption-size: 11px;
+    property <color> theme-button-bg: root.menu-button-style == 0 ? root.theme-color : transparent;
+    property <color> theme-button-bg-hover: root.menu-button-style == 0 ? #e0e0e0 : #ffffff1a;
+    property <color> theme-button-bg-pressed: root.menu-button-style == 0 ? #bbbbbb : #ffffff26;
+    property <color> theme-button-border: root.menu-button-style == 2 ? #ffffff33 : root.theme-color;
+    property <color> theme-button-fg: root.menu-button-style == 0 ? black : white;
+    property <color> theme-button-fg-muted: root.menu-button-style == 0 ? #222222 : #ffffffd9;
+    property <color> theme-button-icon: root.menu-button-style == 0 ? black : (root.menu-button-style == 1 ? root.theme-color : white);
+    property <length> theme-button-blur: root.menu-button-style == 2 ? 18px : root.button-bar-blur * 1px;
+    property <length> theme-button-border-width: root.menu-button-style == 2 ? 0px : 1px;
     property <brush> theme-surface-bg: root.menu-surface-style == 0
         ? #00000066
         : (root.menu-surface-style == 1 ? transparent : root.theme-color.transparentize(0.88));
@@ -731,11 +754,11 @@ export component AppWindow inherits Window {
                 if root.accounts.length > 0 : Rectangle {
                     width: 220px;
                     height: 44px;
-                    border-width: 1px;
-                    border-color: root.theme-color;
+                    border-width: root.theme-button-border-width;
+                    border-color: root.theme-button-border;
                     border-radius: root.button-radius * 1px;
-                    backdrop-blur: root.button-bar-blur * 1px;
-                    background: account-ta.pressed ? #bbbbbb : (account-ta.has-hover || root.accounts-open ? #e0e0e0 : root.theme-color);
+                    backdrop-blur: root.theme-button-blur;
+                    background: account-ta.pressed ? root.theme-button-bg-pressed : (account-ta.has-hover || root.accounts-open ? root.theme-button-bg-hover : root.theme-button-bg);
                     AccountAvatar {
                         x: 10px;
                         y: (parent.height - self.height) / 2;
@@ -749,7 +772,7 @@ export component AppWindow inherits Window {
                         y: 9px;
                         width: 1px;
                         height: parent.height - 18px;
-                        background: #aa000000;
+                        background: root.menu-button-style == 0 ? #aa000000 : #ffffff33;
                     }
                     Text {
                         x: 52px;
@@ -757,7 +780,7 @@ export component AppWindow inherits Window {
                         width: parent.width - 78px;
                         height: parent.height;
                         text: root.active-account-name == "" ? "Account" : root.active-account-name;
-                        color: black;
+                        color: root.theme-button-fg;
                         font-size: 16px;
                         font-weight: 600;
                         vertical-alignment: center;
@@ -770,7 +793,7 @@ export component AppWindow inherits Window {
                         width: 16px;
                         height: parent.height;
                         text: root.accounts-open ? "^" : "v";
-                        color: black;
+                        color: root.theme-button-fg;
                         font-size: 14px;
                         vertical-alignment: center;
                         horizontal-alignment: center;
@@ -782,18 +805,18 @@ export component AppWindow inherits Window {
                 if root.accounts.length == 0 : Rectangle {
                     width: 160px;
                     height: 44px;
-                    border-width: 1px;
-                    border-color: root.theme-color;
+                    border-width: root.theme-button-border-width;
+                    border-color: root.theme-button-border;
                     border-radius: root.button-radius * 1px;
-                    backdrop-blur: root.button-bar-blur * 1px;
-                    background: signin-ta.pressed ? #bbbbbb : (signin-ta.has-hover ? #e0e0e0 : root.theme-color);
+                    backdrop-blur: root.theme-button-blur;
+                    background: signin-ta.pressed ? root.theme-button-bg-pressed : (signin-ta.has-hover ? root.theme-button-bg-hover : root.theme-button-bg);
                     Image {
                         x: 14px;
                         y: (parent.height - self.height) / 2;
                         width: 23px;
                         height: 23px;
                         source: @image-url("account.svg");
-                        colorize: black;
+                        colorize: root.theme-button-icon;
                     }
                     Text {
                         x: 45px;
@@ -801,7 +824,7 @@ export component AppWindow inherits Window {
                         width: parent.width - 55px;
                         height: parent.height;
                         text: "Sign In";
-                        color: black;
+                        color: root.theme-button-fg;
                         font-size: 16px;
                         font-weight: 700;
                         vertical-alignment: center;
@@ -897,13 +920,13 @@ export component AppWindow inherits Window {
                             width: 104px;
                             height: 34px;
                             border-radius: root.button-radius * 1px;
-                            backdrop-blur: root.button-bar-blur * 1px;
-                            background: skin-btn-ta.pressed ? #ffffff26 : (skin-btn-ta.has-hover ? #ffffff1f : #00000099);
-                            border-width: 1px;
-                            border-color: root.theme-color;
+                            backdrop-blur: root.theme-button-blur;
+                            background: skin-btn-ta.pressed ? root.theme-button-bg-pressed : (skin-btn-ta.has-hover ? root.theme-button-bg-hover : root.theme-button-bg);
+                            border-width: root.theme-button-border-width;
+                            border-color: root.theme-button-border;
                             Text {
                                 text: "Skin";
-                                color: white;
+                                color: root.theme-button-fg;
                                 font-size: 13px;
                                 font-weight: 600;
                                 horizontal-alignment: center;
@@ -920,13 +943,13 @@ export component AppWindow inherits Window {
                             width: 104px;
                             height: 34px;
                             border-radius: root.button-radius * 1px;
-                            backdrop-blur: root.button-bar-blur * 1px;
-                            background: emote-btn-ta.pressed ? #ffffff26 : (emote-btn-ta.has-hover ? #ffffff1f : #00000099);
-                            border-width: 1px;
-                            border-color: #ffffff40;
+                            backdrop-blur: root.theme-button-blur;
+                            background: emote-btn-ta.pressed ? root.theme-button-bg-pressed : (emote-btn-ta.has-hover ? root.theme-button-bg-hover : root.theme-button-bg);
+                            border-width: root.theme-button-border-width;
+                            border-color: root.theme-button-border;
                             Text {
                                 text: "Emote";
-                                color: white;
+                                color: root.theme-button-fg;
                                 font-size: 13px;
                                 font-weight: 600;
                                 horizontal-alignment: center;
@@ -944,20 +967,18 @@ export component AppWindow inherits Window {
                 Rectangle {
                     width: 126px;
                     height: 54px;
-                    border-width: 1px;
-                    border-color: root.menu-button-style == 2 ? #ffffff33 : root.theme-color;
+                    border-width: root.theme-button-border-width;
+                    border-color: root.theme-button-border;
                     border-radius: root.button-radius * 1px;
-                    backdrop-blur: root.menu-button-style == 2 ? 18px : root.button-bar-blur * 1px;
-                    background: root.menu-button-style == 0
-                        ? (library-ta.pressed ? #bbbbbb : (library-ta.has-hover ? #e0e0e0 : root.theme-color))
-                        : (library-ta.pressed ? #ffffff26 : (library-ta.has-hover ? #ffffff1a : transparent));
+                    backdrop-blur: root.theme-button-blur;
+                    background: library-ta.pressed ? root.theme-button-bg-pressed : (library-ta.has-hover ? root.theme-button-bg-hover : root.theme-button-bg);
                     Image {
                         x: 16px;
                         y: (parent.height - self.height) / 2;
                         width: 24px;
                         height: 24px;
                         source: @image-url("library.svg");
-                        colorize: root.menu-button-style == 0 ? black : (root.menu-button-style == 1 ? root.theme-color : white);
+                        colorize: root.theme-button-icon;
                     }
                     Text {
                         x: 48px;
@@ -965,7 +986,7 @@ export component AppWindow inherits Window {
                         width: parent.width - 58px;
                         height: parent.height;
                         text: "Library";
-                        color: root.menu-button-style == 0 ? black : white;
+                        color: root.theme-button-fg;
                         font-size: 18px;
                         font-weight: 600;
                         horizontal-alignment: left;
@@ -982,18 +1003,16 @@ export component AppWindow inherits Window {
                 Rectangle {
                     width: 230px;
                     height: 54px;
-                    border-width: 1px;
-                    border-color: root.theme-color;
+                    border-width: root.theme-button-border-width;
+                    border-color: root.theme-button-border;
                     border-radius: root.button-radius * 1px;
-                    backdrop-blur: root.button-bar-blur * 1px;
+                    backdrop-blur: root.theme-button-blur;
                     clip: true;
                     HorizontalLayout {
                         spacing: 0;
                         Rectangle {
                             horizontal-stretch: 1;
-                            background: root.menu-button-style == 0
-                                ? (version-ta.pressed ? #bbbbbb : (version-ta.has-hover ? #e0e0e0 : root.theme-color))
-                                : (version-ta.pressed ? #ffffff26 : (version-ta.has-hover ? #ffffff1a : transparent));
+                            background: version-ta.pressed ? root.theme-button-bg-pressed : (version-ta.has-hover ? root.theme-button-bg-hover : root.theme-button-bg);
                             Image {
                                 x: 9px;
                                 y: (parent.height - self.height) / 2;
@@ -1008,7 +1027,7 @@ export component AppWindow inherits Window {
                                 width: parent.width - 49px;
                                 height: 23px;
                                 text: "Minecraft";
-                                color: root.menu-button-style == 0 ? black : white;
+                                color: root.theme-button-fg;
                                 font-size: 15px;
                                 font-weight: 700;
                                 horizontal-alignment: left;
@@ -1021,7 +1040,7 @@ export component AppWindow inherits Window {
                                 width: parent.width - 49px;
                                 height: 21px;
                                 text: root.selected-title == "" ? "No version" : root.selected-title;
-                                color: root.menu-button-style == 0 ? #222222 : #ffffffd9;
+                                color: root.theme-button-fg-muted;
                                 font-size: 11px;
                                 font-weight: 600;
                                 horizontal-alignment: left;
@@ -1040,14 +1059,12 @@ export component AppWindow inherits Window {
                         Rectangle {
                             width: 100px;
                             background: !root.busy && root.selected-index >= 0
-                                ? (root.menu-button-style == 0
-                                    ? (launch-ta.pressed ? #bbbbbb : (launch-ta.has-hover ? #e0e0e0 : root.theme-color))
-                                    : (launch-ta.pressed ? #ffffff26 : (launch-ta.has-hover ? #ffffff1a : transparent)))
+                                ? (launch-ta.pressed ? root.theme-button-bg-pressed : (launch-ta.has-hover ? root.theme-button-bg-hover : root.theme-button-bg))
                                 : #333333;
                             Text {
                                 text: "Launch";
                                 color: !root.busy && root.selected-index >= 0
-                                    ? (root.menu-button-style == 0 ? black : white)
+                                    ? root.theme-button-fg
                                     : #888888;
                                 font-size: 18px;
                                 horizontal-alignment: center;
