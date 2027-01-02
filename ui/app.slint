@@ -469,6 +469,7 @@ component ColorOption inherits VerticalLayout {
     in property <color> accent-color: white;
     in property <int> button-style: 0;
     in property <color> outline-color: #ffffff33;
+    in property <length> control-radius: 5px;
     callback apply-hex(string);
     width: 100%;
     spacing: 4px;
@@ -487,7 +488,7 @@ component ColorOption inherits VerticalLayout {
         Rectangle {
             width: 26px;
             height: 26px;
-            border-radius: 5px;
+            border-radius: root.control-radius;
             background: root.value;
             border-width: 1px;
             border-color: root.outline-color;
@@ -525,7 +526,7 @@ component ColorOption inherits VerticalLayout {
         Rectangle {
             horizontal-stretch: 1;
             height: 34px;
-            border-radius: 5px;
+            border-radius: root.control-radius;
             background: #00000066;
             border-width: 1px;
             border-color: root.outline-color;
@@ -570,6 +571,7 @@ component TextStyleControl inherits Rectangle {
     in property <int> slider-style: 0;
     in property <color> outline-color: #ffffff33;
     in property <length> radius: 8px;
+    in property <length> control-radius: 5px;
     callback apply-hex(string);
     callback size-released();
     width: 100%;
@@ -622,6 +624,7 @@ component TextStyleControl inherits Rectangle {
             accent-color: root.accent-color;
             button-style: root.button-style;
             outline-color: root.outline-color;
+            control-radius: root.control-radius;
             apply-hex(hex) => { root.apply-hex(hex); }
         }
     }
@@ -1037,7 +1040,7 @@ export component AppWindow inherits Window {
                     width: 44px;
                     height: 44px;
                     border-width: 0;
-                    border-radius: 5px;
+                    border-radius: root.button-radius * 1px;
                     background: transparent;
                     Image {
                         x: (parent.width - self.width) / 2;
@@ -1055,7 +1058,7 @@ export component AppWindow inherits Window {
                     width: 44px;
                     height: 44px;
                     border-width: 0;
-                    border-radius: 5px;
+                    border-radius: root.button-radius * 1px;
                     background: transparent;
                     Image {
                         x: (parent.width - self.width) / 2;
@@ -1367,13 +1370,13 @@ export component AppWindow inherits Window {
                     background: #ffffff08;
                     border-radius: root.button-radius * 1px;
                     border-width: 1px;
-                    border-color: #ffffff1a;
+                    border-color: root.theme-border-color;
                     Text {
                         width: 100%;
                         height: 100%;
                         text: "No accounts yet";
-                        color: #999999;
-                        font-size: 13px;
+                        color: root.body-color;
+                        font-size: root.body-size;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                     }
@@ -1394,7 +1397,7 @@ export component AppWindow inherits Window {
                                 width: 100%;
                                 border-radius: root.button-radius * 1px;
                                 border-width: 1px;
-                                border-color: account.active ? root.theme-color : #ffffff1f;
+                                border-color: account.active ? root.theme-color : root.theme-border-color;
                                 background: row-ta.pressed ? #444444cc : (account.active ? #333333cc : (row-ta.has-hover ? #ffffff14 : #ffffff08));
                                 AccountAvatar {
                                     x: 9px;
@@ -1410,8 +1413,8 @@ export component AppWindow inherits Window {
                                     width: parent.width - 62px;
                                     height: parent.height;
                                     text: account.name;
-                                    color: white;
-                                    font-size: 14px;
+                                    color: root.body-color;
+                                    font-size: root.body-size;
                                     font-weight: account.active ? 600 : 400;
                                     vertical-alignment: center;
                                     horizontal-alignment: left;
@@ -1494,8 +1497,8 @@ export component AppWindow inherits Window {
                                 width: 100%;
                                 height: 30px;
                                 text: root.import-status == "" ? "Importing..." : root.import-status;
-                                color: #bbbbbb;
-                                font-size: 12px;
+                                color: root.caption-color;
+                                font-size: root.caption-size;
                                 wrap: word-wrap;
                                 overflow: elide;
                             }
@@ -1518,8 +1521,8 @@ export component AppWindow inherits Window {
                             }
                             Text {
                                 text: round(clamp(root.import-progress, 0.0, 1.0) * 100) + "%";
-                                color: white;
-                                font-size: 13px;
+                                color: root.body-color;
+                                font-size: root.body-size;
                                 font-weight: 700;
                                 horizontal-alignment: right;
                                 vertical-alignment: center;
@@ -1624,8 +1627,8 @@ outline-color: root.theme-border-color;
                         spacing: 6px;
                         if root.message != "" : Text {
                             text: root.message;
-                            color: #cccccc;
-                            font-size: 13px;
+                            color: root.body-color;
+                            font-size: root.body-size;
                             horizontal-alignment: left;
                             overflow: elide;
                         }
@@ -1677,8 +1680,8 @@ outline-color: root.theme-border-color;
                                                 y: 7px;
                                                 width: parent.width - 54px;
                                                 text: item.title;
-                                                color: white;
-                                                font-size: 15px;
+                                                color: root.body-color;
+                                                font-size: root.body-size;
                                                 font-weight: 600;
                                                 overflow: elide;
                                             }
@@ -1882,8 +1885,8 @@ outline-color: root.theme-border-color;
                                     }
                                     Text {
                                         text: "Basic launcher appearance";
-                                        color: #ffffff80;
-                                        font-size: 12px;
+                                        color: root.caption-color;
+                                        font-size: root.caption-size;
                                         vertical-alignment: center;
                                     }
                                 }
@@ -2044,8 +2047,8 @@ outline-color: root.theme-border-color;
                                     }
                                     Text {
                                         text: "Customize the launcher look";
-                                        color: #ffffff80;
-                                        font-size: 12px;
+                                        color: root.caption-color;
+                                        font-size: root.caption-size;
                                         vertical-alignment: center;
                                     }
                                 }
@@ -2232,6 +2235,7 @@ outline-color: root.theme-border-color;
                                             accent-color: root.theme-color;
                                             button-style: root.menu-button-style;
                                             outline-color: root.theme-border-color;
+                                            control-radius: root.button-radius * 1px;
                                             apply-hex(hex) => { root.apply-theme-color(0, hex); }
                                         }
                                     }
@@ -2283,8 +2287,8 @@ outline-color: root.theme-border-color;
                                                 width: parent.width - 44px;
                                                 height: parent.height;
                                                 text: "Sample dropdown option";
-                                                color: #ffffffd9;
-                                                font-size: 13px;
+                                                color: root.body-color;
+                                                font-size: root.body-size;
                                                 vertical-alignment: center;
                                                 horizontal-alignment: left;
                                             }
@@ -2294,8 +2298,8 @@ outline-color: root.theme-border-color;
                                                 width: 16px;
                                                 height: parent.height;
                                                 text: "v";
-                                                color: #ffffff99;
-                                                font-size: 12px;
+                                                color: root.caption-color;
+                                                font-size: root.caption-size;
                                                 vertical-alignment: center;
                                                 horizontal-alignment: center;
                                             }
@@ -2334,6 +2338,7 @@ outline-color: root.theme-border-color;
                                             button-style: root.menu-button-style;
                                             slider-style: root.menu-slider-style;
                                             outline-color: root.theme-border-color;
+                                            control-radius: root.button-radius * 1px;
                                             radius: root.card-radius * 1px;
                                             apply-hex(hex) => { root.apply-theme-color(1, hex); }
                                             size-released => { root.save-theme-settings(); }
@@ -2351,6 +2356,7 @@ outline-color: root.theme-border-color;
                                             button-style: root.menu-button-style;
                                             slider-style: root.menu-slider-style;
                                             outline-color: root.theme-border-color;
+                                            control-radius: root.button-radius * 1px;
                                             radius: root.card-radius * 1px;
                                             apply-hex(hex) => { root.apply-theme-color(2, hex); }
                                             size-released => { root.save-theme-settings(); }
@@ -2368,6 +2374,7 @@ outline-color: root.theme-border-color;
                                             button-style: root.menu-button-style;
                                             slider-style: root.menu-slider-style;
                                             outline-color: root.theme-border-color;
+                                            control-radius: root.button-radius * 1px;
                                             radius: root.card-radius * 1px;
                                             apply-hex(hex) => { root.apply-theme-color(3, hex); }
                                             size-released => { root.save-theme-settings(); }
@@ -2385,6 +2392,7 @@ outline-color: root.theme-border-color;
                                             button-style: root.menu-button-style;
                                             slider-style: root.menu-slider-style;
                                             outline-color: root.theme-border-color;
+                                            control-radius: root.button-radius * 1px;
                                             radius: root.card-radius * 1px;
                                             apply-hex(hex) => { root.apply-theme-color(4, hex); }
                                             size-released => { root.save-theme-settings(); }
@@ -2402,6 +2410,7 @@ outline-color: root.theme-border-color;
                                             button-style: root.menu-button-style;
                                             slider-style: root.menu-slider-style;
                                             outline-color: root.theme-border-color;
+                                            control-radius: root.button-radius * 1px;
                                             radius: root.card-radius * 1px;
                                             apply-hex(hex) => { root.apply-theme-color(5, hex); }
                                             size-released => { root.save-theme-settings(); }
@@ -2444,8 +2453,8 @@ outline-color: root.theme-border-color;
                                             spacing: 8px;
                                             Text {
                                                 text: "Option preview";
-                                                color: #dddddd;
-                                                font-size: 13px;
+                                                color: root.body-color;
+                                                font-size: root.body-size;
                                                 vertical-alignment: center;
                                                 horizontal-stretch: 1;
                                             }
@@ -2564,8 +2573,8 @@ outline-color: root.theme-border-color;
                         spacing: 6px;
                         if root.plugin-message != "" : Text {
                             text: root.plugin-message;
-                            color: #cccccc;
-                            font-size: 13px;
+                            color: root.body-color;
+                            font-size: root.body-size;
                             horizontal-alignment: left;
                             overflow: elide;
                         }
@@ -2593,7 +2602,7 @@ outline-color: root.theme-border-color;
                                             background: root.theme-card-bg;
                                             backdrop-blur: root.menu-card-blur * 1px;
                                             border-width: 1px;
-                                            border-color: item.enabled ? root.theme-color : #ffffff26;
+                                            border-color: item.enabled ? root.theme-color : root.theme-border-color;
                                             border-radius: root.card-radius * 1px;
                                             if item.enabled : Rectangle {
                                                 x: 0;
@@ -2944,7 +2953,7 @@ outline-color: root.theme-border-color;
                                 width: parent.width - 24px;
                                 height: parent.height;
                                 text: "Search options...";
-                                color: #888888;
+                                color: root.caption-color;
                                 font-size: root.body-size;
                                 vertical-alignment: center;
                                 horizontal-alignment: left;
@@ -2993,8 +3002,8 @@ outline-color: root.theme-border-color;
                                 height: 18px;
                                 Text {
                                     text: root.pack-status == "" ? "Importing..." : root.pack-status;
-                                    color: #cccccc;
-                                    font-size: 13px;
+                                    color: root.body-color;
+                                    font-size: root.body-size;
                                     vertical-alignment: center;
                                     horizontal-alignment: left;
                                     overflow: elide;
@@ -3005,8 +3014,8 @@ outline-color: root.theme-border-color;
                                 }
                                 Text {
                                     text: round(clamp(root.pack-progress, 0.0, 1.0) * 100) + "%";
-                                    color: white;
-                                    font-size: 13px;
+                                    color: root.body-color;
+                                    font-size: root.body-size;
                                     font-weight: 700;
                                     vertical-alignment: center;
                                     horizontal-alignment: right;
@@ -3033,8 +3042,8 @@ outline-color: root.theme-border-color;
                         if (root.library-tab <= 4 || root.library-tab == 5) && !root.pack-importing && root.pack-status != "" : Text {
                             width: 100%;
                             text: root.pack-status;
-                            color: #cccccc;
-                            font-size: 13px;
+                            color: root.body-color;
+                            font-size: root.body-size;
                             horizontal-alignment: left;
                             overflow: elide;
                         }
@@ -3075,7 +3084,7 @@ outline-color: root.theme-border-color;
                                                     y: 10px;
                                                     width: 56px;
                                                     height: 56px;
-                                                    border-radius: 6px;
+                                                    border-radius: root.card-radius * 1px;
                                                     background: #ffffff12;
                                                     clip: true;
                                                     if item.has-icon : Image {
@@ -3132,8 +3141,8 @@ outline-color: root.theme-border-color;
                                                     y: 9px;
                                                     width: parent.width - 86px - (root.library-tab == 4 ? 28px : 0px);
                                                     text: item.name;
-                                                    color: white;
-                                                    font-size: 15px;
+                                                    color: root.body-color;
+                                                    font-size: root.body-size;
                                                     font-weight: 600;
                                                     overflow: elide;
                                                 }
@@ -3190,8 +3199,8 @@ outline-color: root.theme-border-color;
                                                     width: parent.width - 20px;
                                                     height: 22px;
                                                     text: item.name;
-                                                    color: white;
-                                                    font-size: 15px;
+                                                    color: root.body-color;
+                                                    font-size: root.body-size;
                                                     font-weight: 600;
                                                     vertical-alignment: center;
                                                     horizontal-alignment: left;
@@ -3206,7 +3215,7 @@ outline-color: root.theme-border-color;
                                                     background: root.theme-dropdown-bg;
                                                     backdrop-blur: root.menu-blur * 1px;
                                                     border-width: 1px;
-                                                    border-color: item.has-default ? root.theme-color : #ffffff33;
+                                                    border-color: item.has-default ? root.theme-color : root.theme-border-color;
                                                     TextInput {
                                                         x: 10px;
                                                         y: 0;
@@ -3231,7 +3240,7 @@ outline-color: root.theme-border-color;
                                                         ? (option-default-ta.pressed ? root.theme-button-bg-pressed : (option-default-ta.has-hover ? root.theme-button-bg-hover : root.theme-button-bg))
                                                         : #ffffff0d;
                                                     border-width: root.theme-button-border-width;
-                                                    border-color: item.has-default ? root.theme-button-border : #ffffff22;
+                                                    border-color: item.has-default ? root.theme-button-border : root.theme-border-color;
                                                     backdrop-blur: root.theme-button-blur;
                                                     Text {
                                                         x: 6px;
@@ -3323,8 +3332,8 @@ outline-color: root.theme-border-color;
                 Text {
                     width: 100%;
                     text: "Server Name";
-                    color: #bbbbbb;
-                    font-size: 12px;
+                    color: root.caption-color;
+                    font-size: root.caption-size;
                     font-weight: 600;
                 }
                 Rectangle {
@@ -3358,8 +3367,8 @@ outline-color: root.theme-border-color;
                 Text {
                     width: 100%;
                     text: "Server Address (host or host:port)";
-                    color: #bbbbbb;
-                    font-size: 12px;
+                    color: root.caption-color;
+                    font-size: root.caption-size;
                     font-weight: 600;
                 }
                 Rectangle {
@@ -3463,7 +3472,7 @@ outline-color: root.theme-border-color;
                     border-radius: 15px;
                     background: root.launch-failed ? #ff3b3026 : #ffffff14;
                     border-width: 1px;
-                    border-color: root.launch-failed ? #ff3b3080 : #ffffff30;
+                    border-color: root.launch-failed ? #ff3b3080 : root.theme-border-color;
                     Rectangle {
                         x: 12px;
                         y: 11px;
@@ -3478,8 +3487,8 @@ outline-color: root.theme-border-color;
                         width: parent.width - 34px;
                         height: parent.height;
                         text: root.launch-failed ? "Launch failed" : "In progress";
-                        color: root.launch-failed ? #ff8a80 : #ffffffd9;
-                        font-size: 11px;
+                        color: root.launch-failed ? #ff8a80 : root.body-color;
+                        font-size: root.caption-size;
                         font-weight: 600;
                         vertical-alignment: center;
                         overflow: elide;
@@ -3498,7 +3507,7 @@ outline-color: root.theme-border-color;
                     background: root.theme-card-bg;
                     backdrop-blur: root.menu-card-blur * 1px;
                     border-width: 1px;
-                    border-color: root.launch-failed ? #ff3b3066 : #ffffff26;
+                    border-color: root.launch-failed ? #ff3b3066 : root.theme-border-color;
                     border-radius: root.card-radius * 1px;
                     clip: true;
                     VerticalLayout {
@@ -3509,7 +3518,7 @@ outline-color: root.theme-border-color;
                         Rectangle {
                             width: root.height < 420px ? 56px : (root.height < 560px ? 84px : 112px);
                             height: root.height < 420px ? 56px : (root.height < 560px ? 84px : 112px);
-                            border-radius: 16px;
+                            border-radius: root.card-radius * 1px;
                             background: #ffffff10;
                             border-width: 1px;
                             border-color: root.theme-color;
@@ -3539,8 +3548,8 @@ outline-color: root.theme-border-color;
                             border-color: root.theme-border-color;
                             Text {
                                 text: root.selected-title;
-                                color: #ffffffd9;
-                                font-size: 13px;
+                                color: root.body-color;
+                                font-size: root.body-size;
                                 font-weight: 600;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
@@ -3566,8 +3575,8 @@ outline-color: root.theme-border-color;
                             width: 100%;
                             Text {
                                 text: round(clamp(root.progress, 0.0, 1.0) * 100) + "%";
-                                color: #ffffffd9;
-                                font-size: 12px;
+                                color: root.caption-color;
+                                font-size: root.caption-size;
                                 font-weight: 700;
                             }
                             Rectangle {
@@ -3583,8 +3592,8 @@ outline-color: root.theme-border-color;
                         }
                         Text {
                             text: root.status-text;
-                            color: #ffffffd9;
-                            font-size: 12px;
+                            color: root.body-color;
+                            font-size: root.body-size;
                             horizontal-alignment: center;
                             wrap: word-wrap;
                         }
@@ -3643,16 +3652,16 @@ outline-color: root.theme-border-color;
                                 }
                                 Text {
                                     text: "DETAILS";
-                                    color: #ffffff80;
-                                    font-size: 10px;
+                                    color: root.caption-color;
+                                    font-size: root.caption-size;
                                     font-weight: 700;
                                     vertical-alignment: center;
                                 }
                             }
                             Text {
                                 text: root.launch-info == "" ? "Waiting for launch information..." : root.launch-info;
-                                color: #ffffffbf;
-                                font-size: 10px;
+                                color: root.caption-color;
+                                font-size: root.caption-size;
                                 horizontal-alignment: left;
                                 wrap: word-wrap;
                             }
@@ -3706,8 +3715,8 @@ outline-color: root.theme-border-color;
                                 }
                                 Text {
                                     text: root.launch-failed ? "ERROR" : "LIVE";
-                                    color: root.launch-failed ? #ff8a80 : #ffffff99;
-                                    font-size: 10px;
+                                    color: root.launch-failed ? #ff8a80 : root.caption-color;
+                                    font-size: root.caption-size;
                                     font-weight: 700;
                                     vertical-alignment: center;
                                 }
@@ -3717,7 +3726,7 @@ outline-color: root.theme-border-color;
                                 background: root.theme-surface-bg;
                                 backdrop-blur: root.background-blur * 1px;
                                 border-width: 1px;
-                                border-color: #ffffff1a;
+                                border-color: root.theme-border-color;
                                 border-radius: root.button-radius * 1px;
                                 clip: true;
                                 Flickable {
@@ -3729,8 +3738,8 @@ outline-color: root.theme-border-color;
                                         padding: 8px;
                                         Text {
                                             text: root.launch-log == "" ? "Waiting for launch output..." : root.launch-log;
-                                            color: #e0e0e0;
-                                            font-size: 10px;
+                                            color: root.caption-color;
+                                            font-size: root.caption-size;
                                             font-family: "monospace";
                                             horizontal-alignment: left;
                                             wrap: word-wrap;
@@ -4049,7 +4058,7 @@ outline-color: root.theme-border-color;
                                     spacing: 1px;
                                     Text {
                                         text: "+";
-                                        color: white;
+                                        color: root.body-color;
                                         font-size: root.custom-skin-available ? 24px : 26px;
                                         font-weight: 400;
                                         horizontal-alignment: center;
@@ -4057,8 +4066,8 @@ outline-color: root.theme-border-color;
                                     }
                                     Text {
                                         text: "Import Skin";
-                                        color: #cccccc;
-                                        font-size: 11px;
+                                        color: root.caption-color;
+                                        font-size: root.caption-size;
                                         font-weight: 600;
                                         horizontal-alignment: center;
                                         vertical-alignment: center;
