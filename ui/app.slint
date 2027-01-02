@@ -783,6 +783,24 @@ export component AppWindow inherits Window {
                         y: (parent.height - self.height) / 2;
                         width: 23px;
                         height: 23px;
+                        source: @image-url("plugins.svg");
+                        colorize: root.theme-color;
+                    }
+                    plugins-top-ta := TouchArea {
+                        clicked => { root.plugins-requested(); }
+                    }
+                }
+                Rectangle {
+                    width: 44px;
+                    height: 44px;
+                    border-width: 0;
+                    border-radius: 5px;
+                    background: transparent;
+                    Image {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 23px;
+                        height: 23px;
                         source: @image-url("settings.svg");
                         colorize: root.theme-color;
                     }
@@ -910,26 +928,6 @@ export component AppWindow inherits Window {
                     }
                     library-ta := TouchArea {
                         clicked => { root.library-requested(); }
-                    }
-                }
-                Rectangle {
-                    width: 54px;
-                    height: 54px;
-                    border-width: 1px;
-                    border-color: root.theme-color;
-                    border-radius: root.button-radius * 1px;
-                    backdrop-blur: root.button-bar-blur * 1px;
-                    background: plugins-ta.pressed ? #ffffff26 : (plugins-ta.has-hover ? #ffffff1f : #00000099);
-                    Image {
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        width: 24px;
-                        height: 24px;
-                        source: @image-url("plugins.svg");
-                        colorize: root.theme-color;
-                    }
-                    plugins-ta := TouchArea {
-                        clicked => { root.plugins-requested(); }
                     }
                 }
                 Rectangle {
