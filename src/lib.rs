@@ -19,6 +19,11 @@ struct AppState {
     selected_title: String,
     files_root: PathBuf,
     options_json: String,
+    resource_json: String,
+    behavior_json: String,
+    skin_json: String,
+    worlds_json: String,
+    servers_json: String,
 }
 
 static STATE: OnceLock<Arc<Mutex<AppState>>> = OnceLock::new();
@@ -342,6 +347,13 @@ fn refresh_packs(ui: &AppWindow) {
         Err(_) => return,
     };
     if version_id.is_empty() {
+        if let Ok(mut guard) = st.lock() {
+            guard.resource_json.clear();
+            guard.behavior_json.clear();
+            guard.skin_json.clear();
+            guard.worlds_json.clear();
+            guard.servers_json.clear();
+        }
         let empty = std::rc::Rc::new(VecModel::<PackItem>::from(Vec::<PackItem>::new()));
         ui.set_resource_packs(ModelRc::from(empty.clone()));
         ui.set_behavior_packs(ModelRc::from(empty.clone()));
@@ -349,6 +361,7 @@ fn refresh_packs(ui: &AppWindow) {
         ui.set_worlds(ModelRc::from(empty.clone()));
         ui.set_servers(ModelRc::from(empty.clone()));
         ui.set_game_options(ModelRc::from(empty));
+        apply_library_search(ui, ui.get_library_search().as_str());
         return;
     }
     let resource_json = platform::host_list_packs_json(&version_id, "resource")
@@ -366,6 +379,13 @@ fn refresh_packs(ui: &AppWindow) {
     let skin_items = parse_pack_items(&skin_json);
     let world_items = parse_pack_items(&worlds_json);
     let server_items = parse_pack_items(&servers_json);
+    if let Ok(mut guard) = st.lock() {
+        guard.resource_json = resource_json;
+        guard.behavior_json = behavior_json;
+        guard.skin_json = skin_json;
+        guard.worlds_json = worlds_json;
+        guard.servers_json = servers_json;
+    }
     ui.set_resource_packs(ModelRc::from(std::rc::Rc::new(VecModel::from(
         resource_items,
     ))));
@@ -382,6 +402,33 @@ fn refresh_packs(ui: &AppWindow) {
         server_items,
     ))));
     refresh_options(ui);
+    apply_library_search(ui, ui.get_library_search().as_str());
+}
+
+fn apply_library_search(ui: &AppWindow, query: &str) {
+    let tab = ui.get_library_tab();
+    let needle = query.trim();
+    if needle.is_empty() || !(0..=4).contains(&tab) {
+        let empty = std::rc::Rc::new(VecModel::<PackItem>::from(Vec::<PackItem>::new()));
+        ui.set_library_search_results(ModelRc::from(empty));
+        return;
+    }
+    let source = state()
+        .and_then(|st| match st.lock() {
+            Ok(guard) => Some(match tab {
+                0 => guard.resource_json.clone(),
+                1 => guard.behavior_json.clone(),
+                2 => guard.worlds_json.clone(),
+                3 => guard.skin_json.clone(),
+                _ => guard.servers_json.clone(),
+            }),
+            Err(_) => None,
+        })
+        .unwrap_or_default();
+    let items = filter_option_items(parse_pack_items(&source), needle);
+    ui.set_library_search_results(ModelRc::from(std::rc::Rc::new(VecModel::from(
+        items,
+    ))));
 }
 
 fn filter_option_items(items: Vec<PackItem>, query: &str) -> Vec<PackItem> {
@@ -1272,6 +1319,11 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
         selected_title,
         files_root: files_root.clone(),
         options_json: String::new(),
+        resource_json: String::new(),
+        behavior_json: String::new(),
+        skin_json: String::new(),
+        worlds_json: String::new(),
+        servers_json: String::new(),
     }));
     let _ = STATE.set(state_arc.clone());
     {
@@ -1422,6 +1474,8 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
         ui.on_library_requested(move || {
             let Some(ui) = weak.upgrade() else { return };
             ui.set_accounts_open(false);
+            ui.set_library_search(SharedString::default());
+            ui.set_library_search_open(false);
             ui.set_library_tab(0);
             refresh_packs(&ui);
             ui.set_screen(SharedString::from("library"));
@@ -1445,6 +1499,13 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
                 })
                 .unwrap_or_default();
             apply_options_json(&ui, &options_json, query.as_str());
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_library_search_changed(move |query| {
+            let Some(ui) = weak.upgrade() else { return };
+            apply_library_search(&ui, query.as_str());
         });
     }
     {
