@@ -1931,8 +1931,8 @@ public final class KsHost {
                 JSONObject item = new JSONObject();
                 item.put("id", key);
                 item.put("name", name);
-                item.put("version", ip + ":" + port);
-                item.put("description", "External Server");
+                item.put("version", ip);
+                item.put("description", String.valueOf(port));
                 item.put("icon", "");
                 item.put("path", file.getAbsolutePath());
                 array.put(item);
@@ -1943,43 +1943,66 @@ public final class KsHost {
         return array.toString();
     }
 
+    private static String cleanServerField(String value) {
+        return cleanValue(value == null ? "" : value)
+                .replace(':', ' ')
+                .replace('\u001f', ' ');
+    }
+
+    private static String[] parseServerEndpoint(String rawAddress, String rawPort) {
+        String address = rawAddress == null ? "" : rawAddress.trim().replace(" ", "");
+        String portInput = rawPort == null ? "" : rawPort.trim();
+        if (address.isEmpty()) {
+            throw new IllegalArgumentException("Server IP is required");
+        }
+        String host = address;
+        int colon = address.lastIndexOf(':');
+        if (colon > 0 && colon < address.length() - 1) {
+            String suffix = address.substring(colon + 1);
+            if (suffix.matches("[0-9]+")) {
+                host = address.substring(0, colon);
+                if (portInput.isEmpty()) {
+                    portInput = suffix;
+                }
+            }
+        }
+        if (host.indexOf(':') >= 0) {
+            throw new IllegalArgumentException("Server IP is invalid");
+        }
+        if (portInput.isEmpty()) {
+            portInput = "19132";
+        }
+        int port;
+        try {
+            port = Integer.parseInt(portInput);
+        } catch (NumberFormatException ignored) {
+            throw new IllegalArgumentException("Invalid server port");
+        }
+        if (port < 1 || port > 65535) {
+            throw new IllegalArgumentException("Server port must be between 1 and 65535");
+        }
+        host = cleanServerField(host);
+        if (host.isEmpty()) {
+            throw new IllegalArgumentException("Server IP is required");
+        }
+        return new String[] { host, String.valueOf(port) };
+    }
+
     public static String addServer(
-            Context context, String versionId, String rawName, String rawAddress) {
+            Context context, String versionId, String rawName, String rawAddress, String rawPort) {
         try {
             if (versionId == null || versionId.trim().isEmpty()) {
                 return "Select a Minecraft version first";
             }
-            String name = rawName == null ? "" : rawName.trim();
-            String address = rawAddress == null ? "" : rawAddress.trim();
-            if (address.isEmpty()) {
-                return "Server address is required";
-            }
-            address = address.replace(" ", "");
-            String host = address;
-            int port = 19132;
-            int colon = address.lastIndexOf(':');
-            if (colon > 0 && colon < address.length() - 1) {
-                String portPart = address.substring(colon + 1);
-                try {
-                    port = Integer.parseInt(portPart);
-                } catch (NumberFormatException ignored) {
-                    return "Invalid server port";
-                }
-                host = address.substring(0, colon);
-            }
-            if (host.isEmpty()) {
-                return "Server address is required";
-            }
-            if (port < 1 || port > 65535) {
-                return "Server port must be between 1 and 65535";
-            }
+            String[] endpoint = parseServerEndpoint(rawAddress, rawPort);
+            String host = endpoint[0];
+            int port = Integer.parseInt(endpoint[1]);
+            String name = cleanServerField(rawName);
             if (name.isEmpty()) {
                 name = host;
             }
-            name = cleanValue(name.replace(':', ' '));
-            host = cleanValue(host.replace(':', ' '));
-            if (name.isEmpty() || host.isEmpty()) {
-                return "Server name or address is invalid";
+            if (name.isEmpty()) {
+                return "Server name or IP is invalid";
             }
 
             File file = serverListFile(context, versionId);
@@ -2024,8 +2047,101 @@ public final class KsHost {
             }
             writeAtomicText(file, content.toString());
             return "";
+        } catch (IllegalArgumentException validation) {
+            return validation.getMessage();
         } catch (Throwable error) {
             return "Could not add server: " + describe(error);
+        }
+    }
+
+    public static String updateServer(
+            Context context,
+            String versionId,
+            String originalKey,
+            String rawName,
+            String rawAddress,
+            String rawPort) {
+        try {
+            if (versionId == null || versionId.trim().isEmpty()) {
+                return "Select a Minecraft version first";
+            }
+            String[] keyParts = (originalKey == null ? "" : originalKey).split("\u001f", -1);
+            if (keyParts.length < 3) {
+                return "Server was not found";
+            }
+            String oldName = keyParts[0];
+            String oldIp = keyParts[1];
+            String oldPort = keyParts[2];
+            File file = serverListFile(context, versionId);
+            if (!file.isFile()) {
+                return "Server was not found";
+            }
+            String[] endpoint = parseServerEndpoint(rawAddress, rawPort);
+            String host = endpoint[0];
+            int port = Integer.parseInt(endpoint[1]);
+            String name = cleanServerField(rawName);
+            if (name.isEmpty()) {
+                name = host;
+            }
+            if (name.isEmpty()) {
+                return "Server name or IP is invalid";
+            }
+            String raw = new String(readAllBytes(file), StandardCharsets.UTF_8);
+            if (!raw.isEmpty() && raw.charAt(0) == '\ufeff') {
+                raw = raw.substring(1);
+            }
+            List<String> lines = new ArrayList<>();
+            int targetIndex = -1;
+            for (String line : raw.split("\\r?\\n")) {
+                String trimmed = line.trim();
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+                lines.add(trimmed);
+                String[] parts = trimmed.split(":");
+                if (targetIndex < 0 && parts.length >= 5
+                        && parts[1].trim().equals(oldName)
+                        && parts[2].trim().equals(oldIp)
+                        && parts[3].trim().equals(oldPort)) {
+                    targetIndex = lines.size() - 1;
+                }
+            }
+            if (targetIndex < 0) {
+                return "Server was not found";
+            }
+            for (int i = 0; i < lines.size(); i++) {
+                if (i == targetIndex) {
+                    continue;
+                }
+                String[] parts = lines.get(i).split(":");
+                if (parts.length >= 5
+                        && parts[1].trim().equals(name)
+                        && parts[2].trim().equals(host)
+                        && parts[3].trim().equals(String.valueOf(port))) {
+                    return "Server already exists";
+                }
+            }
+            String[] targetParts = lines.get(targetIndex).split(":");
+            int index = targetIndex + 1;
+            try {
+                index = Integer.parseInt(targetParts[0].trim());
+            } catch (NumberFormatException ignored) {
+            }
+            String timestamp = targetParts.length > 4 && !targetParts[4].trim().isEmpty()
+                    ? targetParts[4].trim()
+                    : String.valueOf(System.currentTimeMillis() / 1000L);
+            lines.set(targetIndex, index + ":" + name + ":" + host + ":" + port
+                    + ":" + timestamp);
+            StringBuilder content = new StringBuilder();
+            for (String line : lines) {
+                content.append(line).append('\n');
+            }
+            writeAtomicText(file, content.toString());
+            return "";
+        } catch (IllegalArgumentException validation) {
+            return validation.getMessage();
+        } catch (Throwable error) {
+            return "Could not update server: " + describe(error);
         }
     }
 
