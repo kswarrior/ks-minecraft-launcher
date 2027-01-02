@@ -4493,12 +4493,7 @@ public class GameHostActivity extends MainActivity {
         hudEditorActive = true;
         resetToolbarPosition(hudEditorTopBar);
         setModeMenuOpen(false);
-        if (modeMenuButton != null) {
-            modeMenuButton.setVisibility(View.GONE);
-        }
-        if (controlOverlayLayer != null) {
-            controlOverlayLayer.setVisibility(View.GONE);
-        }
+        syncGameplayOverlayVisibility();
         renderHudOverlay();
         if (hudEditorTopBar != null) {
             hudEditorTopBar.animate().cancel();
@@ -4521,12 +4516,7 @@ public class GameHostActivity extends MainActivity {
             hudEditorTopBar.animate().cancel();
             hudEditorTopBar.setVisibility(View.GONE);
         }
-        if (modeMenuButton != null) {
-            modeMenuButton.setVisibility(View.VISIBLE);
-        }
-        if (controlOverlayLayer != null) {
-            controlOverlayLayer.setVisibility(View.VISIBLE);
-        }
+        syncGameplayOverlayVisibility();
         renderHudOverlay();
         refreshControlVisibility(true);
         updateHudFpsTracking();
@@ -5595,9 +5585,7 @@ public class GameHostActivity extends MainActivity {
         controlEditorActive = true;
         resetToolbarPosition(controlEditorTopBar);
         setModeMenuOpen(false);
-        if (modeMenuButton != null) {
-            modeMenuButton.setVisibility(View.GONE);
-        }
+        syncGameplayOverlayVisibility();
         renderControlOverlay();
         final FrameLayout overlay = modeMenuOverlay;
         if (overlay != null && controlEditorTopBar != null) {
@@ -5624,9 +5612,7 @@ public class GameHostActivity extends MainActivity {
             controlEditorTopBar.animate().cancel();
             controlEditorTopBar.setVisibility(View.GONE);
         }
-        if (modeMenuButton != null) {
-            modeMenuButton.setVisibility(View.VISIBLE);
-        }
+        syncGameplayOverlayVisibility();
         if (reloadFromDisk) {
             loadControlPresets();
         }
@@ -10850,6 +10836,7 @@ public class GameHostActivity extends MainActivity {
                     ViewGroup.LayoutParams.MATCH_PARENT));
         }
         root.requestApplyInsets();
+        syncGameplayOverlayVisibility();
         renderControlOverlay();
         renderHudOverlay();
         controlVisibilityHandler.removeCallbacks(controlVisibilityRunnable);
@@ -10939,6 +10926,25 @@ public class GameHostActivity extends MainActivity {
         return true;
     }
 
+    private void syncGameplayOverlayVisibility() {
+        boolean menuOpen = modeMenuOpen;
+        if (controlOverlayLayer != null) {
+            boolean controlVisible = !menuOpen && !hudEditorActive;
+            controlOverlayLayer.setVisibility(
+                    controlVisible ? View.VISIBLE : View.GONE);
+        }
+        if (hudOverlayLayer != null) {
+            hudOverlayLayer.setVisibility(
+                    menuOpen ? View.GONE : View.VISIBLE);
+        }
+        if (modeMenuButton != null) {
+            boolean buttonVisible = !menuOpen
+                    && !controlEditorActive && !hudEditorActive;
+            modeMenuButton.setVisibility(
+                    buttonVisible ? View.VISIBLE : View.GONE);
+        }
+    }
+
     private void setModeMenuOpen(boolean open) {
         if (!open) {
             setControlDropdownOpen(false);
@@ -10946,6 +10952,7 @@ public class GameHostActivity extends MainActivity {
             closeAddControlMenu();
         }
         modeMenuOpen = open;
+        syncGameplayOverlayVisibility();
         if (open) {
             releaseSyntheticTouchMouse();
         }
