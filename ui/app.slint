@@ -21,6 +21,8 @@ export struct PackItem {
     description: string,
     has-icon: bool,
     icon: image,
+    default-value: string,
+    has-default: bool,
 }
 
 export struct PluginItem {
@@ -534,6 +536,11 @@ export component AppWindow inherits Window {
     callback add-server-requested(string, string);
     callback delete-server-requested(string);
     callback refresh-options-requested();
+    callback option-changed(string, string);
+    callback option-reset-requested(string);
+    callback options-reset-all-requested();
+    callback options-import-requested();
+    callback options-export-requested();
     callback launch-requested();
     callback delete-requested();
     callback back-requested();
@@ -1815,14 +1822,79 @@ export component AppWindow inherits Window {
                                     root.server-form-open = true;
                                 }
                             }
-                            if root.library-tab == 5 : FlatButton {
-                                label: "Refresh";
-                                label-size: 13px;
-                                width: 110px;
+                            if root.library-tab == 5 : HorizontalLayout {
                                 height: 34px;
-                                radius: root.button-radius * 1px;
-                                accent-color: root.theme-color;
-                                clicked => { root.refresh-options-requested(); }
+                                spacing: 8px;
+                                Rectangle {
+                                    width: 34px;
+                                    height: 34px;
+                                    border-radius: root.button-radius * 1px;
+                                    background: option-import-ta.pressed ? #ffffff33 : (option-import-ta.has-hover ? #ffffff26 : #ffffff12);
+                                    border-width: 1px;
+                                    border-color: #ffffff33;
+                                    Image {
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        width: 18px;
+                                        height: 18px;
+                                        source: @image-url("upload.svg");
+                                        colorize: white;
+                                    }
+                                    option-import-ta := TouchArea {
+                                        clicked => { root.options-import-requested(); }
+                                    }
+                                }
+                                Rectangle {
+                                    width: 34px;
+                                    height: 34px;
+                                    border-radius: root.button-radius * 1px;
+                                    background: option-export-ta.pressed ? #ffffff33 : (option-export-ta.has-hover ? #ffffff26 : #ffffff12);
+                                    border-width: 1px;
+                                    border-color: #ffffff33;
+                                    Image {
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        width: 18px;
+                                        height: 18px;
+                                        source: @image-url("download.svg");
+                                        colorize: white;
+                                    }
+                                    option-export-ta := TouchArea {
+                                        clicked => { root.options-export-requested(); }
+                                    }
+                                }
+                                Rectangle {
+                                    width: 136px;
+                                    height: 34px;
+                                    border-radius: root.button-radius * 1px;
+                                    background: option-reset-ta.pressed ? #bbbbbb : (option-reset-ta.has-hover ? #e0e0e0 : root.theme-color);
+                                    border-width: 1px;
+                                    border-color: root.theme-color;
+                                    Image {
+                                        x: 10px;
+                                        y: (parent.height - 16px) / 2;
+                                        width: 16px;
+                                        height: 16px;
+                                        source: @image-url("reset.svg");
+                                        colorize: black;
+                                    }
+                                    Text {
+                                        x: 32px;
+                                        y: 0;
+                                        width: parent.width - 40px;
+                                        height: parent.height;
+                                        text: "Reset All";
+                                        color: black;
+                                        font-size: 13px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: center;
+                                        overflow: elide;
+                                    }
+                                    option-reset-ta := TouchArea {
+                                        clicked => { root.options-reset-all-requested(); }
+                                    }
+                                }
                             }
                         }
                         if root.library-tab <= 4 && root.pack-importing : VerticalLayout {
@@ -1870,7 +1942,7 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
-                        if root.library-tab <= 4 && !root.pack-importing && root.pack-status != "" : Text {
+                        if (root.library-tab <= 4 || root.library-tab == 5) && !root.pack-importing && root.pack-status != "" : Text {
                             width: 100%;
                             text: root.pack-status;
                             color: #cccccc;
@@ -1895,7 +1967,7 @@ export component AppWindow inherits Window {
                                         width: 100%;
                                         spacing: 8px;
                                         for item[idx] in root.visible-packs : Rectangle {
-                                            height: 76px;
+                                            height: root.library-tab == 5 ? 88px : 76px;
                                             col: Math.mod(idx, 2);
                                             row: Math.floor(idx / 2);
                                             horizontal-stretch: 1;
@@ -1903,125 +1975,195 @@ export component AppWindow inherits Window {
                                             background: #00000080;
                                             border-width: 1px;
                                             border-color: #ffffff26;
-                                            Rectangle {
-                                                x: 10px;
-                                                y: 10px;
-                                                width: 56px;
-                                                height: 56px;
-                                                border-radius: 6px;
-                                                background: #ffffff12;
-                                                clip: true;
-                                                if item.has-icon : Image {
-                                                    x: 4px;
-                                                    y: 4px;
-                                                    width: parent.width - 8px;
-                                                    height: parent.height - 8px;
-                                                    source: item.icon;
-                                                    image-fit: contain;
-                                                }
-                                                if !item.has-icon && root.library-tab == 0 : Image {
+                                            if root.library-tab < 5 : Rectangle {
+                                                x: 0;
+                                                y: 0;
+                                                width: 100%;
+                                                height: 100%;
+                                                background: transparent;
+                                                Rectangle {
                                                     x: 10px;
                                                     y: 10px;
-                                                    width: parent.width - 20px;
-                                                    height: parent.height - 20px;
-                                                    source: @image-url("resource_pack.svg");
-                                                    image-fit: contain;
+                                                    width: 56px;
+                                                    height: 56px;
+                                                    border-radius: 6px;
+                                                    background: #ffffff12;
+                                                    clip: true;
+                                                    if item.has-icon : Image {
+                                                        x: 4px;
+                                                        y: 4px;
+                                                        width: parent.width - 8px;
+                                                        height: parent.height - 8px;
+                                                        source: item.icon;
+                                                        image-fit: contain;
+                                                    }
+                                                    if !item.has-icon && root.library-tab == 0 : Image {
+                                                        x: 10px;
+                                                        y: 10px;
+                                                        width: parent.width - 20px;
+                                                        height: parent.height - 20px;
+                                                        source: @image-url("resource_pack.svg");
+                                                        image-fit: contain;
+                                                    }
+                                                    if !item.has-icon && root.library-tab == 1 : Image {
+                                                        x: 10px;
+                                                        y: 10px;
+                                                        width: parent.width - 20px;
+                                                        height: parent.height - 20px;
+                                                        source: @image-url("behavior_pack.svg");
+                                                        image-fit: contain;
+                                                    }
+                                                    if !item.has-icon && root.library-tab == 2 : Image {
+                                                        x: 10px;
+                                                        y: 10px;
+                                                        width: parent.width - 20px;
+                                                        height: parent.height - 20px;
+                                                        source: @image-url("world.svg");
+                                                        image-fit: contain;
+                                                    }
+                                                    if !item.has-icon && root.library-tab == 3 : Image {
+                                                        x: 10px;
+                                                        y: 10px;
+                                                        width: parent.width - 20px;
+                                                        height: parent.height - 20px;
+                                                        source: @image-url("skin_pack.svg");
+                                                        image-fit: contain;
+                                                    }
+                                                    if !item.has-icon && root.library-tab == 4 : Image {
+                                                        x: 10px;
+                                                        y: 10px;
+                                                        width: parent.width - 20px;
+                                                        height: parent.height - 20px;
+                                                        source: @image-url("server.svg");
+                                                        image-fit: contain;
+                                                    }
                                                 }
-                                                if !item.has-icon && root.library-tab == 1 : Image {
-                                                    x: 10px;
-                                                    y: 10px;
-                                                    width: parent.width - 20px;
-                                                    height: parent.height - 20px;
-                                                    source: @image-url("behavior_pack.svg");
-                                                    image-fit: contain;
+                                                Text {
+                                                    x: 76px;
+                                                    y: 9px;
+                                                    width: parent.width - 86px - (root.library-tab == 4 ? 28px : 0px);
+                                                    text: item.name;
+                                                    color: white;
+                                                    font-size: 15px;
+                                                    font-weight: 600;
+                                                    overflow: elide;
                                                 }
-                                                if !item.has-icon && root.library-tab == 2 : Image {
-                                                    x: 10px;
-                                                    y: 10px;
-                                                    width: parent.width - 20px;
-                                                    height: parent.height - 20px;
-                                                    source: @image-url("world.svg");
-                                                    image-fit: contain;
+                                                Text {
+                                                    x: 76px;
+                                                    y: 31px;
+                                                    width: parent.width - 86px - (root.library-tab == 4 ? 28px : 0px);
+                                                    text: root.library-tab == 4
+                                                        ? item.version
+                                                        : (item.version == "" ? "Version -" : "Version " + item.version);
+                                                    color: root.theme-color;
+                                                    font-size: 12px;
+                                                    font-weight: 600;
+                                                    overflow: elide;
                                                 }
-                                                if !item.has-icon && root.library-tab == 3 : Image {
-                                                    x: 10px;
-                                                    y: 10px;
-                                                    width: parent.width - 20px;
-                                                    height: parent.height - 20px;
-                                                    source: @image-url("skin_pack.svg");
-                                                    image-fit: contain;
+                                                Text {
+                                                    x: 76px;
+                                                    y: 50px;
+                                                    width: parent.width - 86px - (root.library-tab == 4 ? 28px : 0px);
+                                                    text: item.description;
+                                                    color: #bbbbbb;
+                                                    font-size: 11px;
+                                                    overflow: elide;
                                                 }
-                                                if !item.has-icon && root.library-tab == 4 : Image {
-                                                    x: 10px;
-                                                    y: 10px;
-                                                    width: parent.width - 20px;
-                                                    height: parent.height - 20px;
-                                                    source: @image-url("server.svg");
-                                                    image-fit: contain;
-                                                }
-                                                if !item.has-icon && root.library-tab == 5 : Image {
-                                                    x: 10px;
-                                                    y: 10px;
-                                                    width: parent.width - 20px;
-                                                    height: parent.height - 20px;
-                                                    source: @image-url("settings.svg");
-                                                    colorize: root.theme-color;
-                                                    image-fit: contain;
+                                                if root.library-tab == 4 : Rectangle {
+                                                    x: parent.width - 34px;
+                                                    y: 8px;
+                                                    width: 26px;
+                                                    height: 26px;
+                                                    border-radius: 5px;
+                                                    background: server-del-ta.pressed ? #ffffff26 : (server-del-ta.has-hover ? #ffffff1f : transparent);
+                                                    Image {
+                                                        x: (parent.width - self.width) / 2;
+                                                        y: (parent.height - self.height) / 2;
+                                                        width: 16px;
+                                                        height: 16px;
+                                                        source: @image-url("delete.svg");
+                                                        colorize: #bbbbbb;
+                                                    }
+                                                    server-del-ta := TouchArea {
+                                                        clicked => { root.delete-server-requested(item.id); }
+                                                    }
                                                 }
                                             }
-                                            Text {
-                                                x: 76px;
-                                                y: 9px;
-                                                width: parent.width - 86px - (root.library-tab == 4 ? 28px : 0px);
-                                                text: item.name;
-                                                color: white;
-                                                font-size: 15px;
-                                                font-weight: 600;
-                                                overflow: elide;
-                                            }
-                                            Text {
-                                                x: 76px;
-                                                y: 31px;
-                                                width: parent.width - 86px - (root.library-tab == 4 ? 28px : 0px);
-                                                text: root.library-tab == 4
-                                                    ? item.version
-                                                    : (item.version == "" ? "Version -" : "Version " + item.version);
-                                                color: root.theme-color;
-                                                font-size: 12px;
-                                                font-weight: 600;
-                                                overflow: elide;
-                                            }
-                                            Text {
-                                                x: 76px;
-                                                y: 50px;
-                                                width: parent.width - 86px - (root.library-tab == 4 ? 28px : 0px);
-                                                text: item.description;
-                                                color: #bbbbbb;
-                                                font-size: 11px;
-                                                overflow: elide;
-                                            }
-                                            if root.library-tab == 4 : Rectangle {
-                                                x: parent.width - 34px;
-                                                y: 8px;
-                                                width: 26px;
-                                                height: 26px;
-                                                border-radius: 5px;
-                                                background: server-del-ta.pressed ? #ffffff26 : (server-del-ta.has-hover ? #ffffff1f : transparent);
-                                                Image {
-                                                    x: (parent.width - self.width) / 2;
-                                                    y: (parent.height - self.height) / 2;
-                                                    width: 16px;
-                                                    height: 16px;
-                                                    source: @image-url("delete.svg");
-                                                    colorize: #bbbbbb;
+                                            if root.library-tab == 5 : Rectangle {
+                                                x: 0;
+                                                y: 0;
+                                                width: 100%;
+                                                height: 100%;
+                                                background: transparent;
+                                                Text {
+                                                    x: 10px;
+                                                    y: 8px;
+                                                    width: parent.width - 20px;
+                                                    height: 22px;
+                                                    text: item.name;
+                                                    color: white;
+                                                    font-size: 15px;
+                                                    font-weight: 600;
+                                                    vertical-alignment: center;
+                                                    horizontal-alignment: left;
+                                                    overflow: elide;
                                                 }
-                                                server-del-ta := TouchArea {
-                                                    clicked => { root.delete-server-requested(item.id); }
+                                                Rectangle {
+                                                    x: 10px;
+                                                    y: 36px;
+                                                    width: parent.width - 106px;
+                                                    height: 38px;
+                                                    border-radius: 4px;
+                                                    background: #ffffff12;
+                                                    border-width: 1px;
+                                                    border-color: item.has-default ? root.theme-color : #ffffff33;
+                                                    TextInput {
+                                                        x: 10px;
+                                                        y: 0;
+                                                        width: parent.width - 20px;
+                                                        height: parent.height;
+                                                        text: item.version;
+                                                        color: white;
+                                                        font-size: 14px;
+                                                        vertical-alignment: center;
+                                                        horizontal-alignment: left;
+                                                        single-line: true;
+                                                        edited => { root.option-changed(item.id, self.text); }
+                                                    }
+                                                }
+                                                Rectangle {
+                                                    x: parent.width - 90px;
+                                                    y: 36px;
+                                                    width: 80px;
+                                                    height: 38px;
+                                                    border-radius: 4px;
+                                                    background: item.has-default
+                                                        ? (option-default-ta.pressed ? #ffffff33 : (option-default-ta.has-hover ? #ffffff26 : #ffffff1a))
+                                                        : #ffffff0d;
+                                                    border-width: 1px;
+                                                    border-color: item.has-default ? root.theme-color : #ffffff22;
+                                                    Text {
+                                                        x: 6px;
+                                                        y: 0;
+                                                        width: parent.width - 12px;
+                                                        height: parent.height;
+                                                        text: item.has-default ? item.default-value : "—";
+                                                        color: item.has-default ? white : #777777;
+                                                        font-size: 13px;
+                                                        font-weight: 600;
+                                                        horizontal-alignment: center;
+                                                        vertical-alignment: center;
+                                                        overflow: elide;
+                                                    }
+                                                    option-default-ta := TouchArea {
+                                                        enabled: item.has-default;
+                                                        clicked => { root.option-reset-requested(item.id); }
+                                                    }
                                                 }
                                             }
                                         }
                                         if Math.mod(root.visible-packs.length, 2) == 1 : Rectangle {
-                                            height: 76px;
+                                            height: root.library-tab == 5 ? 88px : 76px;
                                             col: 1;
                                             row: Math.floor(root.visible-packs.length / 2);
                                             horizontal-stretch: 1;
@@ -2034,7 +2176,7 @@ export component AppWindow inherits Window {
                                 text: root.pack-importing
                                     ? "Importing..."
                                     : (root.library-tab == 5
-                                        ? "No Minecraft options found.\nLaunch Minecraft once or tap Refresh."
+                                        ? "No Minecraft options found.\nLaunch Minecraft once to create options.txt."
                                         : (root.library-tab == 4
                                             ? "No servers added in Minecraft yet.\nTap Add Server to add one."
                                             : "No items added in Minecraft yet.\nUse Import to add one."));

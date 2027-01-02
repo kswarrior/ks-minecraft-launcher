@@ -728,6 +728,13 @@ pub fn handle_host_event(kind: i32, message: String) {
                 ui.set_plugin_message(SharedString::from(result_text.as_str()));
             });
         }
+        15 => {
+            // Options file imported or exported.
+            let _ = ui_weak.upgrade_in_event_loop(move |ui| {
+                refresh_options(&ui);
+                ui.set_pack_status(SharedString::from(message.as_str()));
+            });
+        }
         6 => {
             // Account sign-in could not be opened
             let _ = ui_weak.upgrade_in_event_loop(move |ui| {
@@ -1224,6 +1231,110 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
         ui.on_refresh_options_requested(move || {
             let Some(ui) = weak.upgrade() else { return };
             refresh_options(&ui);
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_option_changed(move |id, value| {
+            let Some(ui) = weak.upgrade() else { return };
+            let version_id = state()
+                .and_then(|st| match st.lock() {
+                    Ok(guard) => Some(guard.selected_id.clone()),
+                    Err(_) => None,
+                })
+                .unwrap_or_default();
+            if version_id.is_empty() {
+                return;
+            }
+            match platform::host_set_game_option(&version_id, id.as_str(), value.as_str()) {
+                Ok(()) => ui.set_pack_status(SharedString::default()),
+                Err(error) => ui.set_pack_status(SharedString::from(error.as_str())),
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_option_reset_requested(move |id| {
+            let Some(ui) = weak.upgrade() else { return };
+            let version_id = state()
+                .and_then(|st| match st.lock() {
+                    Ok(guard) => Some(guard.selected_id.clone()),
+                    Err(_) => None,
+                })
+                .unwrap_or_default();
+            if version_id.is_empty() {
+                return;
+            }
+            match platform::host_restore_default_game_option(&version_id, id.as_str()) {
+                Ok(()) => {
+                    refresh_options(&ui);
+                    ui.set_pack_status(SharedString::from("Restored default value"));
+                }
+                Err(error) => ui.set_pack_status(SharedString::from(error.as_str())),
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_options_reset_all_requested(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let version_id = state()
+                .and_then(|st| match st.lock() {
+                    Ok(guard) => Some(guard.selected_id.clone()),
+                    Err(_) => None,
+                })
+                .unwrap_or_default();
+            if version_id.is_empty() {
+                ui.set_pack_status(SharedString::from("Select a Minecraft version first"));
+                return;
+            }
+            match platform::host_reset_all_game_options(&version_id) {
+                Ok(()) => {
+                    refresh_options(&ui);
+                    ui.set_pack_status(SharedString::from("Restored all defaults"));
+                }
+                Err(error) => ui.set_pack_status(SharedString::from(error.as_str())),
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_options_import_requested(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let version_id = state()
+                .and_then(|st| match st.lock() {
+                    Ok(guard) => Some(guard.selected_id.clone()),
+                    Err(_) => None,
+                })
+                .unwrap_or_default();
+            if version_id.is_empty() {
+                ui.set_pack_status(SharedString::from("Select a Minecraft version first"));
+                return;
+            }
+            ui.set_pack_status(SharedString::from("Choose an options.txt file..."));
+            if let Err(error) = platform::host_open_options_import_picker(&version_id) {
+                ui.set_pack_status(SharedString::from(error.as_str()));
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_options_export_requested(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let version_id = state()
+                .and_then(|st| match st.lock() {
+                    Ok(guard) => Some(guard.selected_id.clone()),
+                    Err(_) => None,
+                })
+                .unwrap_or_default();
+            if version_id.is_empty() {
+                ui.set_pack_status(SharedString::from("Select a Minecraft version first"));
+                return;
+            }
+            ui.set_pack_status(SharedString::from("Choose where to save options.txt..."));
+            if let Err(error) = platform::host_open_options_export_picker(&version_id) {
+                ui.set_pack_status(SharedString::from(error.as_str()));
+            }
         });
     }
     {
