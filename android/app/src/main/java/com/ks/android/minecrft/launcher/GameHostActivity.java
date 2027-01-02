@@ -756,6 +756,7 @@ public class GameHostActivity extends MainActivity {
                     launchIntent.getStringExtra(EXTRA_EXTERNAL_FILES_DIR), "external files");
             gameObbDir = requireDir(launchIntent.getStringExtra(EXTRA_OBB_DIR), "obb");
             ArrayList<String> splitApks = launchIntent.getStringArrayListExtra(EXTRA_SPLIT_APKS);
+            applyDefaultGameOptions();
 
             writeStatus("launching", "Loading game resources...", 15);
             gameAssets = createGameAssets(baseApk, splitApks);
@@ -11701,6 +11702,80 @@ public class GameHostActivity extends MainActivity {
             Log.i(TAG, "Installed Conscrypt security provider");
         } catch (Throwable error) {
             Log.w(TAG, "Conscrypt provider setup failed", error);
+        }
+    }
+
+    private void applyDefaultGameOptions() {
+        try {
+            ArrayList<File> candidates = new ArrayList<>();
+            for (File base : new File[] { gameExternalDir, gameFilesDir }) {
+                if (base == null) {
+                    continue;
+                }
+                File mojang = new File(base, "com.mojang");
+                candidates.add(new File(new File(new File(new File(base, "games"),
+                        "com.mojang"), "minecraftpe"), "options.txt"));
+                candidates.add(new File(new File(base, "minecraftpe"),
+                        "options.txt"));
+                candidates.add(new File(new File(mojang, "minecraftpe"),
+                        "options.txt"));
+            }
+            File target = null;
+            for (File candidate : candidates) {
+                if (candidate.isFile()) {
+                    target = candidate;
+                    break;
+                }
+            }
+            if (target == null) {
+                target = candidates.get(0);
+            }
+            String content = target.isFile()
+                    ? new String(Files.readAllBytes(target.toPath()),
+                            StandardCharsets.UTF_8)
+                    : "";
+            String newline = content.contains("\r\n") ? "\r\n" : "\n";
+            ArrayList<String> lines = new ArrayList<>();
+            boolean sawUiProfile = false;
+            for (String line : content.split("\r?\n", -1)) {
+                if (line.startsWith("gfx_ui_profile:")) {
+                    if (!sawUiProfile) {
+                        lines.add("gfx_ui_profile:0");
+                        sawUiProfile = true;
+                    }
+                    continue;
+                }
+                lines.add(line);
+            }
+            while (!lines.isEmpty() && lines.get(lines.size() - 1).isEmpty()) {
+                lines.remove(lines.size() - 1);
+            }
+            if (!sawUiProfile) {
+                lines.add("gfx_ui_profile:0");
+            }
+            StringBuilder out = new StringBuilder();
+            for (String line : lines) {
+                if (out.length() > 0) {
+                    out.append(newline);
+                }
+                out.append(line);
+            }
+            out.append(newline);
+            String updated = out.toString();
+            if (updated.equals(content)) {
+                return;
+            }
+            File parent = target.getParentFile();
+            if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+                throw new IOException("Could not create options directory");
+            }
+            try (FileOutputStream stream = new FileOutputStream(target)) {
+                stream.write(updated.getBytes(StandardCharsets.UTF_8));
+            }
+            Log.i(TAG, "Applied default Minecraft options (Classic UI profile) to "
+                    + target.getAbsolutePath());
+        } catch (Throwable error) {
+            Log.w(TAG, "Unable to apply default Minecraft options", error);
         }
     }
 
