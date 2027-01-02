@@ -751,7 +751,7 @@ export component AppWindow inherits Window {
     in-out property <image> custom-skin-preview;
     in-out property <string> skin-status: "";
     in-out property <bool> add-menu-open: false;
-    in-out property <int> settings-tab: 1;
+    in-out property <int> settings-tab: 2;
     in-out property <int> library-tab: 0;
     property <float> doll-scale: root.height < 420px ? 0.55 : (root.height < 560px ? 0.72 : (root.width < 640px ? 0.82 : 0.95));
     property <[string]> library-tabs: [
@@ -1786,35 +1786,6 @@ outline-color: root.theme-border-color;
                             height: 44px;
                             border-radius: 0;
                             background: transparent;
-                            if root.settings-tab == 1 : Rectangle {
-                                x: 0;
-                                y: 0;
-                                width: 3px;
-                                height: 100%;
-                                border-radius: 0;
-                                background: root.theme-color;
-                            }
-                            Text {
-                                x: 14px;
-                                y: 0;
-                                width: parent.width - 28px;
-                                height: parent.height;
-                                text: "General";
-                                color: root.settings-tab == 1 ? white : #bbbbbb;
-                                font-size: 16px;
-                                font-weight: 600;
-                                vertical-alignment: center;
-                                horizontal-alignment: left;
-                            }
-                            general-tab-ta := TouchArea {
-                                clicked => { root.settings-tab = 1; }
-                            }
-                        }
-                        Rectangle {
-                            width: 100%;
-                            height: 44px;
-                            border-radius: 0;
-                            background: transparent;
                             if root.settings-tab == 2 : Rectangle {
                                 x: 0;
                                 y: 0;
@@ -1859,7 +1830,7 @@ outline-color: root.theme-border-color;
                             width: 100%;
                             padding: 4px;
                             spacing: 10px;
-                            if root.settings-tab == 1 : VerticalLayout {
+                            if root.settings-tab == 2 : VerticalLayout {
                                 width: 100%;
                                 spacing: 10px;
 
@@ -1873,7 +1844,7 @@ outline-color: root.theme-border-color;
                                         background: root.theme-color;
                                     }
                                     Text {
-                                        text: "General";
+                                        text: "Theme";
                                         color: root.heading2-color;
                                         font-size: root.heading2-size;
                                         font-weight: 700;
@@ -1884,7 +1855,7 @@ outline-color: root.theme-border-color;
                                         background: transparent;
                                     }
                                     Text {
-                                        text: "Basic launcher appearance";
+                                        text: "Customize the launcher look";
                                         color: root.caption-color;
                                         font-size: root.caption-size;
                                         vertical-alignment: center;
@@ -2020,39 +1991,6 @@ outline-color: root.theme-border-color;
                                         }
                                     }
                                 }
-                            }
-                            if root.settings-tab == 2 : VerticalLayout {
-                                width: 100%;
-                                spacing: 10px;
-
-                                HorizontalLayout {
-                                    height: 34px;
-                                    spacing: 8px;
-                                    Rectangle {
-                                        width: 4px;
-                                        height: 22px;
-                                        border-radius: 2px;
-                                        background: root.theme-color;
-                                    }
-                                    Text {
-                                        text: "Theme";
-                                        color: root.heading2-color;
-                                        font-size: root.heading2-size;
-                                        font-weight: 700;
-                                        vertical-alignment: center;
-                                    }
-                                    Rectangle {
-                                        horizontal-stretch: 1;
-                                        background: transparent;
-                                    }
-                                    Text {
-                                        text: "Customize the launcher look";
-                                        color: root.caption-color;
-                                        font-size: root.caption-size;
-                                        vertical-alignment: center;
-                                    }
-                                }
-
                                 // Background section
                                 Rectangle {
                                     width: 100%;
@@ -2114,53 +2052,10 @@ outline-color: root.theme-border-color;
                                     }
                                 }
 
-                                // Button section
+                                // Card and button section
                                 Rectangle {
                                     width: 100%;
-                                    height: 176px;
-                                    background: root.theme-card-bg;
-                                    backdrop-blur: root.menu-card-blur * 1px;
-                                    border-width: 1px;
-                                    border-color: root.theme-border-color;
-                                    border-radius: root.card-radius * 1px;
-                                    VerticalLayout {
-                                        padding: 14px;
-                                        spacing: 8px;
-                                        Text {
-                                            text: "Button";
-                                            color: root.heading3-color;
-                                            font-size: root.heading3-size;
-                                            font-weight: 600;
-                                        }
-                                        StyleRow {
-                                            label: "Button style";
-                                            mode <=> root.menu-button-style;
-                                            option0: "Normal";
-                                            option1: "Border";
-                                            option2: "Blur";
-                                            option0-swatch: root.theme-color;
-                                            option1-transparent: true;
-                                            option2-swatch: #ffffff33;
-                                            theme-shade: root.theme-color;
-                                            selected-color: root.theme-color;
-                                        }
-                                        FlatButton {
-                                            style: root.menu-button-style;
-                                            radius: root.button-radius * 1px;
-                                            outline-color: root.theme-border-color;
-                                            label: "Button preview";
-                                            label-size: 14px;
-                                            width: 150px;
-                                            height: 38px;
-                                            accent-color: root.theme-color;
-                                        }
-                                    }
-                                }
-
-                                // Card section
-                                Rectangle {
-                                    width: 100%;
-                                    height: 194px;
+                                    height: 520px;
                                     background: root.theme-card-bg;
                                     backdrop-blur: root.menu-card-blur * 1px;
                                     border-width: 1px;
@@ -2189,26 +2084,27 @@ outline-color: root.theme-border-color;
                                             style: root.menu-slider-style;
                                             released => { root.save-theme-settings(); }
                                         }
-                                    }
-                                }
-
-                                // Border and radius section
-                                Rectangle {
-                                    width: 100%;
-                                    height: 254px;
-                                    background: root.theme-card-bg;
-                                    backdrop-blur: root.menu-card-blur * 1px;
-                                    border-width: 1px;
-                                    border-color: root.theme-border-color;
-                                    border-radius: root.card-radius * 1px;
-                                    VerticalLayout {
-                                        padding: 14px;
-                                        spacing: 8px;
-                                        Text {
-                                            text: "Border & Radius";
-                                            color: root.heading3-color;
-                                            font-size: root.heading3-size;
-                                            font-weight: 600;
+                                        StyleRow {
+                                            label: "Button style";
+                                            mode <=> root.menu-button-style;
+                                            option0: "Normal";
+                                            option1: "Border";
+                                            option2: "Blur";
+                                            option0-swatch: root.theme-color;
+                                            option1-transparent: true;
+                                            option2-swatch: #ffffff33;
+                                            theme-shade: root.theme-color;
+                                            selected-color: root.theme-color;
+                                        }
+                                        FlatButton {
+                                            style: root.menu-button-style;
+                                            radius: root.button-radius * 1px;
+                                            outline-color: root.theme-border-color;
+                                            label: "Button preview";
+                                            label-size: 14px;
+                                            width: 150px;
+                                            height: 38px;
+                                            accent-color: root.theme-color;
                                         }
                                         BlurSlider {
                                             label: "Card radius";
