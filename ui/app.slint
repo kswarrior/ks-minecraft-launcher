@@ -444,6 +444,10 @@ export component AppWindow inherits Window {
     in-out property <string> launch-log: "";
     in-out property <float> progress: 0.0;
     in-out property <float> loading-progress: 0.0;
+    property <float> splash-angle: 0.0;
+    property <length> splash-size: max(150px, min(min(root.width - 48px, root.height - 140px), 520px));
+    property <length> splash-orbit-size: root.splash-size * 0.64;
+    property <length> splash-mark-size: root.splash-size * 0.34;
     in-out property <bool> busy: false;
     in-out property <bool> import-running: false;
     in-out property <float> import-progress: 0.0;
@@ -614,24 +618,76 @@ export component AppWindow inherits Window {
         backdrop-blur: root.background-blur * 1px;
     }
 
+    Timer {
+        interval: 16ms;
+        running: root.screen == "loading";
+        triggered() => {
+            root.splash-angle = root.splash-angle + 0.8;
+            if root.splash-angle >= 360.0 {
+                root.splash-angle -= 360.0;
+            }
+        }
+    }
+
     if root.screen == "loading" : Rectangle {
         x: 0;
         y: 0;
         width: 100%;
         height: 100%;
-        background: black;
+        background: transparent;
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: root.splash-size;
+            height: root.splash-size;
+            border-radius: 32px;
+            background: #F4EFE6;
+            border-width: 1px;
+            border-color: #11111112;
+            Image {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: root.splash-orbit-size;
+                height: root.splash-orbit-size;
+                source: @image-url("tessel_arc.svg");
+                opacity: 0.72;
+                transform-origin: { x: self.width / 2, y: self.height / 2 };
+                transform-rotation: root.splash-angle * 1deg;
+            }
+            Image {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: root.splash-mark-size;
+                height: root.splash-mark-size;
+                source: @image-url("tessel_mark.svg");
+                image-fit: contain;
+            }
+        }
         Rectangle {
             x: 0;
-            y: parent.height - 4px;
+            y: parent.height - 64px;
             width: parent.width;
-            height: 4px;
-            background: #ffffff1f;
+            height: 64px;
+            background: #F4EFE6B8;
+            backdrop-blur: 14px;
             Rectangle {
                 x: 0;
                 y: 0;
+                width: 100%;
+                height: 1px;
+                background: #11111112;
+            }
+            Text {
+                x: 0;
+                y: 0;
+                width: parent.width;
                 height: parent.height;
-                width: parent.width * clamp(root.loading-progress, 0.0, 1.0);
-                background: root.theme-color;
+                text: "TESSEL";
+                color: #11111166;
+                font-size: 11px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
             }
         }
     }
