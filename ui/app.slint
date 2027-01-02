@@ -43,16 +43,22 @@ component FlatButton inherits Rectangle {
     in property <color> accent-color: white;
     in property <length> radius: 5px;
     in property <length> blur: 0px;
+    in property <int> style: 0;
     callback clicked();
     height: 50px;
     border-radius: root.radius;
-    backdrop-blur: root.blur;
-    background: !enabled ? #333333 : (ta.pressed ? #bbbbbb : (ta.has-hover ? #e0e0e0 : accent-color));
-    border-width: 1px;
+    backdrop-blur: root.style == 2 ? 18px : root.blur;
+    background: !enabled ? #333333
+        : (root.style == 1
+            ? (ta.pressed ? #ffffff26 : (ta.has-hover ? #ffffff1f : transparent))
+            : (root.style == 2
+                ? (ta.pressed ? #ffffff26 : (ta.has-hover ? #ffffff1a : transparent))
+                : (ta.pressed ? #bbbbbb : (ta.has-hover ? #e0e0e0 : accent-color))));
+    border-width: root.style == 2 ? 0px : 1px;
     border-color: !enabled ? #666666 : accent-color;
     Text {
         text: root.label;
-        color: root.enabled ? black : #888888;
+        color: !root.enabled ? #888888 : (root.style == 0 ? black : white);
         font-size: root.label-size;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -309,11 +315,20 @@ component StyleChoice inherits Rectangle {
 }
 
 component StyleRow inherits VerticalLayout {
-    in-out property <int> mode: 1;
+    in-out property <int> mode: 0;
     in property <string> label;
     in property <color> theme-shade: #006400;
     in property <color> dark-color: #242A32;
     in property <color> selected-color: #006400;
+    in property <string> option0: "Dark";
+    in property <string> option1: "Transparent";
+    in property <string> option2: "Theme shade";
+    in property <bool> option0-transparent: false;
+    in property <bool> option1-transparent: true;
+    in property <bool> option2-transparent: false;
+    in property <color> option0-swatch: root.dark-color;
+    in property <color> option1-swatch: #ffffff1a;
+    in property <color> option2-swatch: root.theme-shade;
     width: 100%;
     spacing: 6px;
 
@@ -326,22 +341,25 @@ component StyleRow inherits VerticalLayout {
     HorizontalLayout {
         spacing: 8px;
         StyleChoice {
-            label: "Dark";
-            swatch-color: root.dark-color;
+            label: root.option0;
+            swatch-color: root.option0-swatch;
+            preview-transparent: root.option0-transparent;
             selected: root.mode == 0;
             selected-color: root.selected-color;
             clicked => { root.mode = 0; }
         }
         StyleChoice {
-            label: "Transparent";
-            preview-transparent: true;
+            label: root.option1;
+            swatch-color: root.option1-swatch;
+            preview-transparent: root.option1-transparent;
             selected: root.mode == 1;
             selected-color: root.selected-color;
             clicked => { root.mode = 1; }
         }
         StyleChoice {
-            label: "Theme shade";
-            swatch-color: root.theme-shade;
+            label: root.option2;
+            swatch-color: root.option2-swatch;
+            preview-transparent: root.option2-transparent;
             selected: root.mode == 2;
             selected-color: root.selected-color;
             clicked => { root.mode = 2; }
@@ -356,6 +374,7 @@ component BlurSlider inherits Rectangle {
     in property <float> minimum: 0;
     in property <float> maximum: 40;
     in property <color> accent-color: white;
+    in property <int> style: 0;
     callback released();
     height: 58px;
     background: transparent;
@@ -386,9 +405,9 @@ component BlurSlider inherits Rectangle {
         width: parent.width;
         height: 8px;
         border-radius: 4px;
-        background: #333333;
+        background: root.style == 0 ? #333333 : (root.style == 1 ? transparent : root.accent-color.transparentize(0.72));
         border-width: 1px;
-        border-color: #555555;
+        border-color: root.style == 2 ? root.accent-color : #555555;
         Rectangle {
             x: 0;
             y: 0;
@@ -491,11 +510,23 @@ export component AppWindow inherits Window {
     in-out property <float> menu-card-blur: 18;
     in-out property <float> menu-card-opacity: 78;
     in-out property <int> menu-surface-style: 1;
-    in-out property <int> menu-button-style: 1;
-    in-out property <int> menu-dropdown-style: 1;
-    in-out property <int> menu-toggle-style: 1;
-    in-out property <int> menu-slider-style: 1;
-    in-out property <int> menu-card-style: 1;
+    in-out property <int> menu-button-style: 0;
+    in-out property <int> menu-dropdown-style: 0;
+    in-out property <int> menu-toggle-style: 0;
+    in-out property <int> menu-slider-style: 0;
+    in-out property <int> menu-card-style: 0;
+    property <brush> theme-surface-bg: root.menu-surface-style == 0
+        ? #00000066
+        : (root.menu-surface-style == 1 ? transparent : root.theme-color.transparentize(0.88));
+    property <brush> theme-card-bg: root.menu-card-style == 0
+        ? @linear-gradient(155deg, #000000b8 0%, #00000066 100%)
+        : (root.menu-card-style == 1 ? #00000040 : root.theme-color.transparentize(0.78));
+    property <brush> theme-dropdown-bg: root.menu-dropdown-style == 0
+        ? #0d0d0df2
+        : (root.menu-dropdown-style == 1 ? #0000004d : root.theme-color.transparentize(0.78));
+    property <brush> theme-overlay-bg: root.menu-card-style == 0
+        ? #121212e6
+        : (root.menu-card-style == 1 ? #00000040 : root.theme-color.transparentize(0.72));
     in-out property <float> card-radius: 12;
     in-out property <float> button-radius: 5;
     in-out property <bool> custom-background-available: false;
@@ -570,6 +601,11 @@ export component AppWindow inherits Window {
     callback reset-background-requested();
 
     changed theme-color => { root.save-theme-settings(); }
+    changed background-blur => { root.save-theme-settings(); }
+    changed card-blur => { root.save-theme-settings(); }
+    changed button-bar-blur => { root.save-theme-settings(); }
+    changed card-radius => { root.save-theme-settings(); }
+    changed button-radius => { root.save-theme-settings(); }
     changed screen => {
         root.emote-menu-open = false;
         root.skin-menu-open = false;
@@ -617,6 +653,13 @@ export component AppWindow inherits Window {
         height: 100%;
         background: transparent;
         backdrop-blur: root.background-blur * 1px;
+    }
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        background: root.theme-surface-bg;
     }
 
     if root.screen == "loading" : Rectangle {
@@ -902,17 +945,19 @@ export component AppWindow inherits Window {
                     width: 126px;
                     height: 54px;
                     border-width: 1px;
-                    border-color: root.theme-color;
+                    border-color: root.menu-button-style == 2 ? #ffffff33 : root.theme-color;
                     border-radius: root.button-radius * 1px;
-                    backdrop-blur: root.button-bar-blur * 1px;
-                    background: library-ta.pressed ? #bbbbbb : (library-ta.has-hover ? #e0e0e0 : root.theme-color);
+                    backdrop-blur: root.menu-button-style == 2 ? 18px : root.button-bar-blur * 1px;
+                    background: root.menu-button-style == 0
+                        ? (library-ta.pressed ? #bbbbbb : (library-ta.has-hover ? #e0e0e0 : root.theme-color))
+                        : (library-ta.pressed ? #ffffff26 : (library-ta.has-hover ? #ffffff1a : transparent));
                     Image {
                         x: 16px;
                         y: (parent.height - self.height) / 2;
                         width: 24px;
                         height: 24px;
                         source: @image-url("library.svg");
-                        colorize: black;
+                        colorize: root.menu-button-style == 0 ? black : (root.menu-button-style == 1 ? root.theme-color : white);
                     }
                     Text {
                         x: 48px;
@@ -920,7 +965,7 @@ export component AppWindow inherits Window {
                         width: parent.width - 58px;
                         height: parent.height;
                         text: "Library";
-                        color: black;
+                        color: root.menu-button-style == 0 ? black : white;
                         font-size: 18px;
                         font-weight: 600;
                         horizontal-alignment: left;
@@ -946,7 +991,9 @@ export component AppWindow inherits Window {
                         spacing: 0;
                         Rectangle {
                             horizontal-stretch: 1;
-                            background: version-ta.pressed ? #bbbbbb : (version-ta.has-hover ? #e0e0e0 : root.theme-color);
+                            background: root.menu-button-style == 0
+                                ? (version-ta.pressed ? #bbbbbb : (version-ta.has-hover ? #e0e0e0 : root.theme-color))
+                                : (version-ta.pressed ? #ffffff26 : (version-ta.has-hover ? #ffffff1a : transparent));
                             Image {
                                 x: 9px;
                                 y: (parent.height - self.height) / 2;
@@ -961,7 +1008,7 @@ export component AppWindow inherits Window {
                                 width: parent.width - 49px;
                                 height: 23px;
                                 text: "Minecraft";
-                                color: black;
+                                color: root.menu-button-style == 0 ? black : white;
                                 font-size: 15px;
                                 font-weight: 700;
                                 horizontal-alignment: left;
@@ -974,7 +1021,7 @@ export component AppWindow inherits Window {
                                 width: parent.width - 49px;
                                 height: 21px;
                                 text: root.selected-title == "" ? "No version" : root.selected-title;
-                                color: #222222;
+                                color: root.menu-button-style == 0 ? #222222 : #ffffffd9;
                                 font-size: 11px;
                                 font-weight: 600;
                                 horizontal-alignment: left;
@@ -988,16 +1035,20 @@ export component AppWindow inherits Window {
                         }
                         Rectangle {
                             width: 1px;
-                            background: root.theme-color;
+                            background: root.menu-button-style == 2 ? #ffffff33 : root.theme-color;
                         }
                         Rectangle {
                             width: 100px;
                             background: !root.busy && root.selected-index >= 0
-                                ? (launch-ta.pressed ? #bbbbbb : (launch-ta.has-hover ? #e0e0e0 : root.theme-color))
+                                ? (root.menu-button-style == 0
+                                    ? (launch-ta.pressed ? #bbbbbb : (launch-ta.has-hover ? #e0e0e0 : root.theme-color))
+                                    : (launch-ta.pressed ? #ffffff26 : (launch-ta.has-hover ? #ffffff1a : transparent)))
                                 : #333333;
                             Text {
                                 text: "Launch";
-                                color: !root.busy && root.selected-index >= 0 ? black : #888888;
+                                color: !root.busy && root.selected-index >= 0
+                                    ? (root.menu-button-style == 0 ? black : white)
+                                    : #888888;
                                 font-size: 18px;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
@@ -1026,8 +1077,8 @@ export component AppWindow inherits Window {
             y: 68px;
             width: 220px;
             height: root.accounts.length == 0 ? 108px : min(250px, 50px + 50px * root.accounts.length);
-            background: #0d0d0df2;
-            backdrop-blur: root.card-blur * 1px;
+            background: root.theme-dropdown-bg;
+            backdrop-blur: root.menu-blur * 1px;
             border-width: 1px;
             border-color: root.theme-color;
             border-radius: root.card-radius * 1px;
@@ -1307,6 +1358,7 @@ export component AppWindow inherits Window {
                             }
                         }
                         if !root.import-running : FlatButton {
+style: root.menu-button-style;
                             label: "Import APK";
                             label-size: 14px;
                             width: 100%;
@@ -1316,6 +1368,7 @@ export component AppWindow inherits Window {
                             clicked => { root.import-requested(); }
                         }
                         if !root.import-running : FlatButton {
+style: root.menu-button-style;
                             label: "Use Installed Minecraft";
                             label-size: 13px;
                             width: 100%;
@@ -1526,6 +1579,35 @@ export component AppWindow inherits Window {
                                 clicked => { root.settings-tab = 1; }
                             }
                         }
+                        Rectangle {
+                            width: 100%;
+                            height: 44px;
+                            border-radius: 0;
+                            background: transparent;
+                            if root.settings-tab == 2 : Rectangle {
+                                x: 0;
+                                y: 0;
+                                width: 3px;
+                                height: 100%;
+                                border-radius: 0;
+                                background: root.theme-color;
+                            }
+                            Text {
+                                x: 14px;
+                                y: 0;
+                                width: parent.width - 28px;
+                                height: parent.height;
+                                text: "Theme";
+                                color: root.settings-tab == 2 ? white : #bbbbbb;
+                                font-size: 16px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                horizontal-alignment: left;
+                            }
+                            theme-tab-ta := TouchArea {
+                                clicked => { root.settings-tab = 2; }
+                            }
+                        }
                     }
                 }
                 Rectangle {
@@ -1550,6 +1632,350 @@ export component AppWindow inherits Window {
                                 width: 100%;
                                 height: 1px;
                                 background: transparent;
+                            }
+                            if root.settings-tab == 2 : VerticalLayout {
+                                width: 100%;
+                                spacing: 10px;
+
+                                HorizontalLayout {
+                                    height: 34px;
+                                    spacing: 8px;
+                                    Rectangle {
+                                        width: 4px;
+                                        height: 22px;
+                                        border-radius: 2px;
+                                        background: root.theme-color;
+                                    }
+                                    Text {
+                                        text: "Theme";
+                                        color: white;
+                                        font-size: 22px;
+                                        font-weight: 700;
+                                        vertical-alignment: center;
+                                    }
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        background: transparent;
+                                    }
+                                    Text {
+                                        text: "Customize the launcher look";
+                                        color: #ffffff80;
+                                        font-size: 12px;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                // Background section
+                                Rectangle {
+                                    width: 100%;
+                                    height: 240px;
+                                    background: root.theme-card-bg;
+                                    backdrop-blur: root.menu-card-blur * 1px;
+                                    border-width: 1px;
+                                    border-color: #ffffff26;
+                                    border-radius: root.card-radius * 1px;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: "Background";
+                                            color: white;
+                                            font-size: 17px;
+                                            font-weight: 700;
+                                        }
+                                        StyleRow {
+                                            label: "Surface";
+                                            mode <=> root.menu-surface-style;
+                                            theme-shade: root.theme-color;
+                                            selected-color: root.theme-color;
+                                        }
+                                        BlurSlider {
+                                            label: "Background blur";
+                                            value <=> root.background-blur;
+                                            maximum: 40;
+                                            accent-color: root.theme-color;
+                                            style: root.menu-slider-style;
+                                            released => { root.save-theme-settings(); }
+                                        }
+                                        HorizontalLayout {
+                                            height: 36px;
+                                            spacing: 8px;
+                                            FlatButton {
+                                                style: root.menu-button-style;
+                                                label: "Change Background";
+                                                label-size: 13px;
+                                                height: 36px;
+                                                horizontal-stretch: 1;
+                                                accent-color: root.theme-color;
+                                                clicked => { root.import-background-requested(); }
+                                            }
+                                            FlatButton {
+                                                style: root.menu-button-style;
+                                                label: "Reset";
+                                                label-size: 13px;
+                                                width: 90px;
+                                                height: 36px;
+                                                accent-color: root.theme-color;
+                                                clicked => { root.reset-background-requested(); }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Button section
+                                Rectangle {
+                                    width: 100%;
+                                    height: 176px;
+                                    background: root.theme-card-bg;
+                                    backdrop-blur: root.menu-card-blur * 1px;
+                                    border-width: 1px;
+                                    border-color: #ffffff26;
+                                    border-radius: root.card-radius * 1px;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: "Button";
+                                            color: white;
+                                            font-size: 17px;
+                                            font-weight: 700;
+                                        }
+                                        StyleRow {
+                                            label: "Button style";
+                                            mode <=> root.menu-button-style;
+                                            option0: "Normal";
+                                            option1: "Border";
+                                            option2: "Blur";
+                                            option0-swatch: root.theme-color;
+                                            option1-transparent: true;
+                                            option2-swatch: #ffffff33;
+                                            theme-shade: root.theme-color;
+                                            selected-color: root.theme-color;
+                                        }
+                                        FlatButton {
+                                            style: root.menu-button-style;
+                                            label: "Button preview";
+                                            label-size: 14px;
+                                            width: 150px;
+                                            height: 38px;
+                                            accent-color: root.theme-color;
+                                        }
+                                    }
+                                }
+
+                                // Card section
+                                Rectangle {
+                                    width: 100%;
+                                    height: 194px;
+                                    background: root.theme-card-bg;
+                                    backdrop-blur: root.menu-card-blur * 1px;
+                                    border-width: 1px;
+                                    border-color: #ffffff26;
+                                    border-radius: root.card-radius * 1px;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: "Card";
+                                            color: white;
+                                            font-size: 17px;
+                                            font-weight: 700;
+                                        }
+                                        StyleRow {
+                                            label: "Card style";
+                                            mode <=> root.menu-card-style;
+                                            theme-shade: root.theme-color;
+                                            selected-color: root.theme-color;
+                                        }
+                                        BlurSlider {
+                                            label: "Card blur";
+                                            value <=> root.menu-card-blur;
+                                            maximum: 40;
+                                            accent-color: root.theme-color;
+                                            style: root.menu-slider-style;
+                                            released => { root.save-theme-settings(); }
+                                        }
+                                    }
+                                }
+
+                                // Drop down section
+                                Rectangle {
+                                    width: 100%;
+                                    height: 240px;
+                                    background: root.theme-card-bg;
+                                    backdrop-blur: root.menu-card-blur * 1px;
+                                    border-width: 1px;
+                                    border-color: #ffffff26;
+                                    border-radius: root.card-radius * 1px;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: "Drop down";
+                                            color: white;
+                                            font-size: 17px;
+                                            font-weight: 700;
+                                        }
+                                        StyleRow {
+                                            label: "Drop down style";
+                                            mode <=> root.menu-dropdown-style;
+                                            theme-shade: root.theme-color;
+                                            selected-color: root.theme-color;
+                                        }
+                                        BlurSlider {
+                                            label: "Drop down blur";
+                                            value <=> root.menu-blur;
+                                            maximum: 40;
+                                            accent-color: root.theme-color;
+                                            style: root.menu-slider-style;
+                                            released => { root.save-theme-settings(); }
+                                        }
+                                        Rectangle {
+                                            height: 38px;
+                                            width: 100%;
+                                            background: root.theme-dropdown-bg;
+                                            backdrop-blur: root.menu-blur * 1px;
+                                            border-width: 1px;
+                                            border-color: #ffffff26;
+                                            border-radius: root.button-radius * 1px;
+                                            Text {
+                                                x: 12px;
+                                                y: 0;
+                                                width: parent.width - 44px;
+                                                height: parent.height;
+                                                text: "Sample dropdown option";
+                                                color: #ffffffd9;
+                                                font-size: 13px;
+                                                vertical-alignment: center;
+                                                horizontal-alignment: left;
+                                            }
+                                            Text {
+                                                x: parent.width - 28px;
+                                                y: 0;
+                                                width: 16px;
+                                                height: parent.height;
+                                                text: "v";
+                                                color: #ffffff99;
+                                                font-size: 12px;
+                                                vertical-alignment: center;
+                                                horizontal-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Text section
+                                Rectangle {
+                                    width: 100%;
+                                    height: 200px;
+                                    background: root.theme-card-bg;
+                                    backdrop-blur: root.menu-card-blur * 1px;
+                                    border-width: 1px;
+                                    border-color: #ffffff26;
+                                    border-radius: root.card-radius * 1px;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 4px;
+                                        Text {
+                                            text: "Text";
+                                            color: white;
+                                            font-size: 17px;
+                                            font-weight: 700;
+                                        }
+                                        Text {
+                                            text: "Heading 1";
+                                            color: white;
+                                            font-size: 26px;
+                                            font-weight: 700;
+                                        }
+                                        Text {
+                                            text: "Heading 2";
+                                            color: #fffffff0;
+                                            font-size: 21px;
+                                            font-weight: 700;
+                                        }
+                                        Text {
+                                            text: "Heading 3";
+                                            color: #ffffffd9;
+                                            font-size: 17px;
+                                            font-weight: 600;
+                                        }
+                                        Text {
+                                            text: "Body text";
+                                            color: #ffffffb3;
+                                            font-size: 14px;
+                                        }
+                                        Text {
+                                            text: "Caption";
+                                            color: #ffffff80;
+                                            font-size: 11px;
+                                        }
+                                    }
+                                }
+
+                                // Options section
+                                Rectangle {
+                                    width: 100%;
+                                    height: 254px;
+                                    background: root.theme-card-bg;
+                                    backdrop-blur: root.menu-card-blur * 1px;
+                                    border-width: 1px;
+                                    border-color: #ffffff26;
+                                    border-radius: root.card-radius * 1px;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: "Options";
+                                            color: white;
+                                            font-size: 17px;
+                                            font-weight: 700;
+                                        }
+                                        StyleRow {
+                                            label: "Toggle style";
+                                            mode <=> root.menu-toggle-style;
+                                            theme-shade: root.theme-color;
+                                            selected-color: root.theme-color;
+                                        }
+                                        StyleRow {
+                                            label: "Slider style";
+                                            mode <=> root.menu-slider-style;
+                                            theme-shade: root.theme-color;
+                                            selected-color: root.theme-color;
+                                        }
+                                        HorizontalLayout {
+                                            height: 32px;
+                                            spacing: 8px;
+                                            Text {
+                                                text: "Option preview";
+                                                color: #dddddd;
+                                                font-size: 13px;
+                                                vertical-alignment: center;
+                                                horizontal-stretch: 1;
+                                            }
+                                            Rectangle {
+                                                width: 42px;
+                                                height: 24px;
+                                                border-radius: 12px;
+                                                background: root.menu-toggle-style == 0
+                                                    ? #333333
+                                                    : (root.menu-toggle-style == 1 ? transparent : root.theme-color.transparentize(0.55));
+                                                border-width: 1px;
+                                                border-color: root.menu-toggle-style == 0
+                                                    ? #555555
+                                                    : (root.menu-toggle-style == 1 ? #ffffff66 : root.theme-color);
+                                                Rectangle {
+                                                    x: root.menu-toggle-style == 2 ? parent.width - self.width - 3px : 3px;
+                                                    y: 3px;
+                                                    width: 18px;
+                                                    height: 18px;
+                                                    border-radius: 9px;
+                                                    background: white;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1610,6 +2036,7 @@ export component AppWindow inherits Window {
                             background: transparent;
                         }
                         FlatButton {
+style: root.menu-button-style;
                             label: "Import Plugin";
                             label-size: 14px;
                             width: 100%;
@@ -1665,8 +2092,8 @@ export component AppWindow inherits Window {
                                             col: Math.mod(idx, 2);
                                             row: Math.floor(idx / 2);
                                             horizontal-stretch: 1;
-                                            background: #00000080;
-                                            backdrop-blur: root.card-blur * 1px;
+                                            background: root.theme-card-bg;
+                                            backdrop-blur: root.menu-card-blur * 1px;
                                             border-width: 1px;
                                             border-color: item.enabled ? root.theme-color : #ffffff26;
                                             border-radius: root.button-radius * 1px;
@@ -1897,6 +2324,7 @@ export component AppWindow inherits Window {
                                 background: transparent;
                             }
                             if root.library-tab <= 3 : FlatButton {
+style: root.menu-button-style;
                                 label: root.pack-importing
                                     ? "Importing..."
                                     : (root.library-tab == 2 ? "Import World" : "Import Pack");
@@ -1909,6 +2337,7 @@ export component AppWindow inherits Window {
                                 clicked => { root.import-pack-requested(root.library-tab); }
                             }
                             if root.library-tab == 4 : FlatButton {
+style: root.menu-button-style;
                                 label: "Add Server";
                                 label-size: 13px;
                                 width: 140px;
@@ -2127,7 +2556,8 @@ export component AppWindow inherits Window {
                                             row: Math.floor(idx / 2);
                                             horizontal-stretch: 1;
                                             border-radius: root.card-radius * 1px;
-                                            background: #00000080;
+                                            background: root.theme-card-bg;
+                                            backdrop-blur: root.menu-card-blur * 1px;
                                             border-width: 1px;
                                             border-color: #ffffff26;
                                             if root.library-tab < 5 : Rectangle {
@@ -2458,6 +2888,7 @@ export component AppWindow inherits Window {
                     height: 40px;
                     spacing: 10px;
                     FlatButton {
+style: root.menu-button-style;
                         horizontal-stretch: 1;
                         height: 40px;
                         label: "Cancel";
@@ -2470,6 +2901,7 @@ export component AppWindow inherits Window {
                         }
                     }
                     FlatButton {
+style: root.menu-button-style;
                         horizontal-stretch: 1;
                         height: 40px;
                         label: "Add Server";
@@ -2550,8 +2982,8 @@ export component AppWindow inherits Window {
                 Rectangle {
                     width: root.width < 700px ? 42% : 38%;
                     vertical-stretch: 1;
-                    background: @linear-gradient(155deg, #000000b8 0%, #00000066 100%);
-                    backdrop-blur: root.card-blur * 1px;
+                    background: root.theme-card-bg;
+                    backdrop-blur: root.menu-card-blur * 1px;
                     border-width: 1px;
                     border-color: root.launch-failed ? #ff3b3066 : #ffffff26;
                     border-radius: root.card-radius * 1px;
@@ -2644,6 +3076,7 @@ export component AppWindow inherits Window {
                             wrap: word-wrap;
                         }
                         if root.launch-failed : FlatButton {
+style: root.menu-button-style;
                             label: "Back";
                             width: 100%;
                             height: 38px;
@@ -2662,8 +3095,8 @@ export component AppWindow inherits Window {
                     // Environment card
                     Rectangle {
                         width: 100%;
-                        background: @linear-gradient(155deg, #000000b8 0%, #00000066 100%);
-                        backdrop-blur: root.card-blur * 1px;
+                        background: root.theme-card-bg;
+                        backdrop-blur: root.menu-card-blur * 1px;
                         border-width: 1px;
                         border-color: #ffffff26;
                         border-radius: root.card-radius * 1px;
@@ -2715,8 +3148,8 @@ export component AppWindow inherits Window {
                     Rectangle {
                         width: 100%;
                         vertical-stretch: 1;
-                        background: @linear-gradient(155deg, #000000b8 0%, #00000066 100%);
-                        backdrop-blur: root.card-blur * 1px;
+                        background: root.theme-card-bg;
+                        backdrop-blur: root.menu-card-blur * 1px;
                         border-width: 1px;
                         border-color: #ffffff26;
                         border-radius: root.card-radius * 1px;
@@ -2814,8 +3247,8 @@ export component AppWindow inherits Window {
             height: self.box-size;
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            background: #121212e6;
-            backdrop-blur: root.card-blur * 1px;
+            background: root.theme-overlay-bg;
+            backdrop-blur: root.menu-card-blur * 1px;
             border-width: 1px;
             border-color: root.theme-color;
             border-radius: root.card-radius * 1px;
@@ -2962,8 +3395,8 @@ export component AppWindow inherits Window {
             height: self.box-size;
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            background: #121212e6;
-            backdrop-blur: root.card-blur * 1px;
+            background: root.theme-overlay-bg;
+            backdrop-blur: root.menu-card-blur * 1px;
             border-width: 1px;
             border-color: root.theme-color;
             border-radius: root.card-radius * 1px;
