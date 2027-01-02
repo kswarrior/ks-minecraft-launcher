@@ -18,6 +18,7 @@ struct AppState {
     selected_id: String,
     selected_title: String,
     files_root: PathBuf,
+    options_json: String,
 }
 
 static STATE: OnceLock<Arc<Mutex<AppState>>> = OnceLock::new();
@@ -373,6 +374,28 @@ fn refresh_packs(ui: &AppWindow) {
     refresh_options(ui);
 }
 
+fn filter_option_items(items: Vec<PackItem>, query: &str) -> Vec<PackItem> {
+    let needle = query.trim().to_lowercase();
+    if needle.is_empty() {
+        return items;
+    }
+    items
+        .into_iter()
+        .filter(|item| {
+            item.name.as_str().to_lowercase().contains(&needle)
+                || item.description.as_str().to_lowercase().contains(&needle)
+                || item.version.as_str().to_lowercase().contains(&needle)
+        })
+        .collect()
+}
+
+fn apply_options_json(ui: &AppWindow, options_json: &str, query: &str) {
+    let option_items = filter_option_items(parse_option_items(options_json), query);
+    ui.set_game_options(ModelRc::from(std::rc::Rc::new(VecModel::from(
+        option_items,
+    ))));
+}
+
 fn refresh_options(ui: &AppWindow) {
     let Some(st) = state() else { return };
     let version_id = match st.lock() {
@@ -380,6 +403,9 @@ fn refresh_options(ui: &AppWindow) {
         Err(_) => return,
     };
     if version_id.is_empty() {
+        if let Ok(mut guard) = st.lock() {
+            guard.options_json.clear();
+        }
         ui.set_game_options(ModelRc::from(std::rc::Rc::new(VecModel::from(
             Vec::<PackItem>::new(),
         ))));
@@ -387,10 +413,10 @@ fn refresh_options(ui: &AppWindow) {
     }
     let options_json = platform::host_list_options_json(&version_id)
         .unwrap_or_else(|_| "[]".to_string());
-    let option_items = parse_option_items(&options_json);
-    ui.set_game_options(ModelRc::from(std::rc::Rc::new(VecModel::from(
-        option_items,
-    ))));
+    if let Ok(mut guard) = st.lock() {
+        guard.options_json = options_json.clone();
+    }
+    apply_options_json(ui, &options_json, ui.get_options_search().as_str());
 }
 
 fn refresh_plugins(ui: &AppWindow) {
@@ -1109,6 +1135,7 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
         selected_id,
         selected_title,
         files_root: files_root.clone(),
+        options_json: String::new(),
     }));
     let _ = STATE.set(state_arc.clone());
     {
@@ -1231,6 +1258,19 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
         ui.on_refresh_options_requested(move || {
             let Some(ui) = weak.upgrade() else { return };
             refresh_options(&ui);
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_options_search_changed(move |query| {
+            let Some(ui) = weak.upgrade() else { return };
+            let options_json = state()
+                .and_then(|st| match st.lock() {
+                    Ok(guard) => Some(guard.options_json.clone()),
+                    Err(_) => None,
+                })
+                .unwrap_or_default();
+            apply_options_json(&ui, &options_json, query.as_str());
         });
     }
     {

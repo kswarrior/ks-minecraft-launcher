@@ -466,6 +466,7 @@ export component AppWindow inherits Window {
     in-out property <bool> pack-importing: false;
     in-out property <float> pack-progress: 0.0;
     in-out property <string> pack-status: "";
+    in-out property <string> options-search: "";
     property <[PackItem]> visible-packs: root.library-tab == 2
         ? root.worlds
         : (root.library-tab == 3
@@ -544,6 +545,7 @@ export component AppWindow inherits Window {
     callback options-reset-all-requested();
     callback options-import-requested();
     callback options-export-requested();
+    callback options-search-changed(string);
     callback launch-requested();
     callback delete-requested();
     callback back-requested();
@@ -1933,6 +1935,60 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
+                        if root.library-tab == 5 : Rectangle {
+                            width: 100%;
+                            height: 38px;
+                            border-radius: root.button-radius * 1px;
+                            background: #ffffff12;
+                            border-width: 1px;
+                            border-color: #ffffff26;
+                            Text {
+                                x: 12px;
+                                y: 0;
+                                width: parent.width - 24px;
+                                height: parent.height;
+                                text: "Search options...";
+                                color: #888888;
+                                font-size: 14px;
+                                vertical-alignment: center;
+                                horizontal-alignment: left;
+                                visible: root.options-search == "";
+                            }
+                            TextInput {
+                                x: 12px;
+                                y: 0;
+                                width: parent.width - 24px;
+                                height: parent.height;
+                                text <=> root.options-search;
+                                color: white;
+                                font-size: 14px;
+                                vertical-alignment: center;
+                                horizontal-alignment: left;
+                                single-line: true;
+                                edited => { root.options-search-changed(self.text); }
+                            }
+                        }
+                        if root.library-tab == 5 : Rectangle {
+                            width: 100%;
+                            height: 34px;
+                            border-radius: root.button-radius * 1px;
+                            background: #ffb0201a;
+                            border-width: 1px;
+                            border-color: #ffb02055;
+                            Text {
+                                x: 12px;
+                                y: 0;
+                                width: parent.width - 24px;
+                                height: parent.height;
+                                text: "Warning: Only edit these options if you know what you are doing. Incorrect values can break Minecraft.";
+                                color: #ffd27a;
+                                font-size: 12px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                horizontal-alignment: left;
+                                overflow: elide;
+                            }
+                        }
                         if root.library-tab <= 4 && root.pack-importing : VerticalLayout {
                             width: 100%;
                             spacing: 4px;
@@ -2212,7 +2268,9 @@ export component AppWindow inherits Window {
                                 text: root.pack-importing
                                     ? "Importing..."
                                     : (root.library-tab == 5
-                                        ? "No Minecraft options found.\nLaunch Minecraft once to create options.txt."
+                                        ? (root.options-search != ""
+                                            ? "No options match your search."
+                                            : "No Minecraft options found.\nLaunch Minecraft once to create options.txt.")
                                         : (root.library-tab == 4
                                             ? "No servers added in Minecraft yet.\nTap Add Server to add one."
                                             : "No items added in Minecraft yet.\nUse Import to add one."));
