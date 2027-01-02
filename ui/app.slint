@@ -446,8 +446,8 @@ export component AppWindow inherits Window {
     in-out property <float> loading-progress: 0.0;
     property <float> splash-angle: 0.0;
     property <length> splash-size: max(150px, min(min(root.width - 48px, root.height - 140px), 520px));
-    property <length> splash-orbit-size: root.splash-size * 0.64;
-    property <length> splash-mark-size: root.splash-size * 0.34;
+    property <length> splash-orbit-size: root.splash-size * 0.68;
+    property <length> splash-mark-size: root.splash-size * 0.44;
     in-out property <bool> busy: false;
     in-out property <bool> import-running: false;
     in-out property <float> import-progress: 0.0;
@@ -2397,7 +2397,7 @@ export component AppWindow inherits Window {
                 Image {
                     width: 32px;
                     height: 32px;
-                    source: @image-url("logo.png");
+                    source: @image-url("tessel_mark.svg");
                     image-fit: contain;
                 }
                 Text {
