@@ -444,9 +444,7 @@ export component AppWindow inherits Window {
     in-out property <string> launch-log: "";
     in-out property <float> progress: 0.0;
     in-out property <float> loading-progress: 0.0;
-    property <float> splash-angle: 0.0;
     property <length> splash-size: max(150px, min(min(root.width - 48px, root.height - 140px), 520px));
-    property <length> splash-orbit-size: root.splash-size * 0.68;
     property <length> splash-mark-size: root.splash-size * 0.44;
     in-out property <bool> busy: false;
     in-out property <bool> import-running: false;
@@ -618,17 +616,6 @@ export component AppWindow inherits Window {
         backdrop-blur: root.background-blur * 1px;
     }
 
-    Timer {
-        interval: 16ms;
-        running: root.screen == "loading";
-        triggered() => {
-            root.splash-angle = root.splash-angle + 0.8;
-            if root.splash-angle >= 360.0 {
-                root.splash-angle -= 360.0;
-            }
-        }
-    }
-
     if root.screen == "loading" : Rectangle {
         x: 0;
         y: 0;
@@ -644,16 +631,6 @@ export component AppWindow inherits Window {
             background: #F4EFE6;
             border-width: 1px;
             border-color: #11111112;
-            Image {
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                width: root.splash-orbit-size;
-                height: root.splash-orbit-size;
-                source: @image-url("tessel_arc.svg");
-                opacity: 0.72;
-                transform-origin: { x: self.width / 2, y: self.height / 2 };
-                transform-rotation: root.splash-angle * 1deg;
-            }
             Image {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
