@@ -444,8 +444,8 @@ export component AppWindow inherits Window {
     in-out property <string> launch-log: "";
     in-out property <float> progress: 0.0;
     in-out property <float> loading-progress: 0.0;
-    property <length> splash-size: max(150px, min(min(root.width - 48px, root.height - 140px), 520px));
-    property <length> splash-mark-size: root.splash-size * 0.44;
+    property <length> splash-text-size: max(48px, min(min(root.width * 0.18, root.height * 0.26), 170px));
+    property <length> splash-text-width: min(root.width - 40px, 780px);
     in-out property <bool> busy: false;
     in-out property <bool> import-running: false;
     in-out property <float> import-progress: 0.0;
@@ -622,13 +622,50 @@ export component AppWindow inherits Window {
         width: 100%;
         height: 100%;
         background: transparent;
-        Image {
+        loading-title := Rectangle {
+            property <length> title-height: root.splash-text-size * 1.28;
             x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: root.splash-mark-size;
-            height: root.splash-mark-size;
-            source: @image-url("tessel_mark.svg");
-            image-fit: contain;
+            y: parent.height - self.height - max(24px, parent.height * 0.08);
+            width: root.splash-text-width;
+            height: self.title-height;
+            background: transparent;
+            Text {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                text: "KS MCL";
+                color: transparent;
+                stroke: white;
+                stroke-width: 2px;
+                stroke-style: outside;
+                font-size: root.splash-text-size;
+                font-weight: 900;
+                letter-spacing: 6px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width * clamp(root.loading-progress, 0.0, 1.0);
+                height: parent.height;
+                background: transparent;
+                clip: true;
+                Text {
+                    x: 0;
+                    y: 0;
+                    width: loading-title.width;
+                    height: parent.height;
+                    text: "KS MCL";
+                    color: white;
+                    font-size: root.splash-text-size;
+                    font-weight: 900;
+                    letter-spacing: 6px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
         }
     }
 
