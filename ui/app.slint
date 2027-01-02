@@ -263,10 +263,11 @@ component ColorSwatch inherits Rectangle {
     in property <color> swatch-color: white;
     in property <bool> selected: false;
     in property <color> selected-color: white;
+    in property <length> radius: 5px;
     callback clicked();
     width: 34px;
     height: 34px;
-    border-radius: 5px;
+    border-radius: root.radius;
     background: transparent;
     border-width: 2px;
     border-color: selected ? selected-color : #666666;
@@ -275,7 +276,7 @@ component ColorSwatch inherits Rectangle {
         y: 5px;
         width: parent.width - 10px;
         height: parent.height - 10px;
-        border-radius: 5px;
+        border-radius: root.radius;
         background: swatch-color;
     }
     ta := TouchArea {
@@ -289,10 +290,12 @@ component StyleChoice inherits Rectangle {
     in property <bool> preview-transparent: false;
     in property <bool> selected: false;
     in property <color> selected-color: white;
+    in property <length> radius: 6px;
+    in property <length> swatch-radius: 4px;
     callback clicked();
     horizontal-stretch: 1;
     height: 42px;
-    border-radius: 6px;
+    border-radius: root.radius;
     background: choice-ta.pressed ? #ffffff26 : #ffffff0d;
     border-width: 2px;
     border-color: root.selected ? root.selected-color : #555555;
@@ -302,7 +305,7 @@ component StyleChoice inherits Rectangle {
         y: (parent.height - self.height) / 2;
         width: 18px;
         height: 18px;
-        border-radius: 4px;
+        border-radius: root.swatch-radius;
         background: root.preview-transparent ? transparent : root.swatch-color;
         border-width: 1px;
         border-color: #ffffffaa;
@@ -339,6 +342,8 @@ component StyleRow inherits VerticalLayout {
     in property <color> option0-swatch: root.dark-color;
     in property <color> option1-swatch: #ffffff1a;
     in property <color> option2-swatch: root.theme-shade;
+    in property <length> control-radius: 6px;
+    in property <length> swatch-radius: 4px;
     width: 100%;
     spacing: 6px;
 
@@ -356,6 +361,8 @@ component StyleRow inherits VerticalLayout {
             preview-transparent: root.option0-transparent;
             selected: root.mode == 0;
             selected-color: root.selected-color;
+            radius: root.control-radius;
+            swatch-radius: root.swatch-radius;
             clicked => { root.mode = 0; }
         }
         StyleChoice {
@@ -364,6 +371,8 @@ component StyleRow inherits VerticalLayout {
             preview-transparent: root.option1-transparent;
             selected: root.mode == 1;
             selected-color: root.selected-color;
+            radius: root.control-radius;
+            swatch-radius: root.swatch-radius;
             clicked => { root.mode = 1; }
         }
         StyleChoice {
@@ -372,6 +381,8 @@ component StyleRow inherits VerticalLayout {
             preview-transparent: root.option2-transparent;
             selected: root.mode == 2;
             selected-color: root.selected-color;
+            radius: root.control-radius;
+            swatch-radius: root.swatch-radius;
             clicked => { root.mode = 2; }
         }
     }
@@ -385,6 +396,7 @@ component BlurSlider inherits Rectangle {
     in property <float> maximum: 40;
     in property <color> accent-color: white;
     in property <int> style: 0;
+    in property <float> radius: 11;
     callback released();
     height: 58px;
     background: transparent;
@@ -414,7 +426,7 @@ component BlurSlider inherits Rectangle {
         y: 28px;
         width: parent.width;
         height: 8px;
-        border-radius: 4px;
+        border-radius: root.radius * 1px;
         background: root.style == 0 ? #333333 : (root.style == 1 ? transparent : root.accent-color.transparentize(0.72));
         border-width: 1px;
         border-color: root.style == 2 ? root.accent-color : #555555;
@@ -423,7 +435,7 @@ component BlurSlider inherits Rectangle {
             y: 0;
             height: 100%;
             width: parent.width * clamp((root.value - root.minimum) / max(1, root.maximum - root.minimum), 0, 1);
-            border-radius: 4px;
+            border-radius: root.radius * 1px;
             background: root.accent-color;
         }
     }
@@ -432,7 +444,7 @@ component BlurSlider inherits Rectangle {
         y: 21px;
         width: 22px;
         height: 22px;
-        border-radius: 11px;
+        border-radius: min(root.radius * 1px, 11px);
         background: white;
         border-width: 2px;
         border-color: root.accent-color;
@@ -470,6 +482,8 @@ component ColorOption inherits VerticalLayout {
     in property <int> button-style: 0;
     in property <color> outline-color: #ffffff33;
     in property <length> control-radius: 5px;
+    in property <length> swatch-radius: 5px;
+    in property <length> button-radius: 5px;
     callback apply-hex(string);
     width: 100%;
     spacing: 4px;
@@ -488,36 +502,41 @@ component ColorOption inherits VerticalLayout {
         Rectangle {
             width: 26px;
             height: 26px;
-            border-radius: root.control-radius;
+            border-radius: root.swatch-radius;
             background: root.value;
             border-width: 1px;
             border-color: root.outline-color;
         }
         ColorSwatch {
+            radius: root.swatch-radius;
             swatch-color: #ffffff;
             selected: root.hex-value == "#ffffff";
             selected-color: root.accent-color;
             clicked => { root.value = #ffffff; root.hex-value = "#ffffff"; }
         }
         ColorSwatch {
+            radius: root.swatch-radius;
             swatch-color: #ffffffb3;
             selected: root.hex-value == "#ffffffb3";
             selected-color: root.accent-color;
             clicked => { root.value = #ffffffb3; root.hex-value = "#ffffffb3"; }
         }
         ColorSwatch {
+            radius: root.swatch-radius;
             swatch-color: #000000;
             selected: root.hex-value == "#000000";
             selected-color: root.accent-color;
             clicked => { root.value = #000000; root.hex-value = "#000000"; }
         }
         ColorSwatch {
+            radius: root.swatch-radius;
             swatch-color: #ffd27a;
             selected: root.hex-value == "#ffd27a";
             selected-color: root.accent-color;
             clicked => { root.value = #ffd27a; root.hex-value = "#ffd27a"; }
         }
         ColorSwatch {
+            radius: root.swatch-radius;
             swatch-color: #66c2ff;
             selected: root.hex-value == "#66c2ff";
             selected-color: root.accent-color;
@@ -548,7 +567,7 @@ component ColorOption inherits VerticalLayout {
             outline-color: root.outline-color;
             width: 54px;
             height: 34px;
-            radius: 5px;
+            radius: root.button-radius;
             label: "Set";
             label-size: 11px;
             accent-color: root.accent-color;
@@ -572,6 +591,9 @@ component TextStyleControl inherits Rectangle {
     in property <color> outline-color: #ffffff33;
     in property <length> radius: 8px;
     in property <length> control-radius: 5px;
+    in property <length> swatch-radius: 5px;
+    in property <length> button-radius: 5px;
+    in property <float> slider-radius: 11;
     callback apply-hex(string);
     callback size-released();
     width: 100%;
@@ -615,6 +637,7 @@ component TextStyleControl inherits Rectangle {
             maximum: root.size-max;
             accent-color: root.accent-color;
             style: root.slider-style;
+            radius: root.slider-radius;
             released => { root.size-released(); }
         }
         ColorOption {
@@ -625,6 +648,8 @@ component TextStyleControl inherits Rectangle {
             button-style: root.button-style;
             outline-color: root.outline-color;
             control-radius: root.control-radius;
+            swatch-radius: root.swatch-radius;
+            button-radius: root.button-radius;
             apply-hex(hex) => { root.apply-hex(hex); }
         }
     }
