@@ -11738,23 +11738,22 @@ public class GameHostActivity extends MainActivity {
                     : "";
             String newline = content.contains("\r\n") ? "\r\n" : "\n";
             ArrayList<String> lines = new ArrayList<>();
-            HashSet<String> applied = new HashSet<>();
+            HashSet<String> existing = new HashSet<>();
             for (String line : content.split("\r?\n", -1)) {
                 int colon = line.indexOf(':');
                 String key = colon > 0 ? line.substring(0, colon).trim() : "";
-                if (defaults.containsKey(key)) {
-                    if (applied.add(key)) {
-                        lines.add(key + ":" + defaults.get(key));
-                    }
-                    continue;
+                if (!key.isEmpty()) {
+                    existing.add(key);
                 }
                 lines.add(line);
             }
             while (!lines.isEmpty() && lines.get(lines.size() - 1).isEmpty()) {
                 lines.remove(lines.size() - 1);
             }
+            // Only add defaults for options that are not present yet. Existing
+            // values are user settings saved by Minecraft and must be kept.
             for (Map.Entry<String, String> entry : defaults.entrySet()) {
-                if (!applied.contains(entry.getKey())) {
+                if (!existing.contains(entry.getKey())) {
                     lines.add(entry.getKey() + ":" + entry.getValue());
                 }
             }
