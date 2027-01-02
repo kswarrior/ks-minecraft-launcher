@@ -257,6 +257,175 @@ pub fn host_list_options_json(version_id: &str) -> Result<String, String> {
     }
 }
 
+pub fn host_set_game_option(version_id: &str, key: &str, value: &str) -> Result<(), String> {
+    let vm = vm()?;
+    let (mut guard, activity) = activity_and_env(vm)?;
+    let env: &mut JNIEnv = &mut guard;
+    let host_class = host_class()?;
+    let version = env
+        .new_string(version_id)
+        .map_err(|e| format!("new_string failed: {e}"))?;
+    let key_value = env
+        .new_string(key)
+        .map_err(|e| format!("new_string failed: {e}"))?;
+    let value_text = env
+        .new_string(value)
+        .map_err(|e| format!("new_string failed: {e}"))?;
+    let res = env.call_static_method(
+        host_class,
+        "setGameOption",
+        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+        &[
+            JValue::Object(activity.as_obj()),
+            JValue::Object(&version),
+            JValue::Object(&key_value),
+            JValue::Object(&value_text),
+        ],
+    );
+    if res.is_err() || env.exception_check().unwrap_or(false) {
+        return Err(java_exception_text(env));
+    }
+    match res.map_err(|e| format!("setGameOption failed: {e}"))? {
+        JValueOwned::Object(o) if !o.is_null() => {
+            let s = JString::from(o);
+            let text = env
+                .get_string(&s)
+                .map(|v| v.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if text.is_empty() {
+                Ok(())
+            } else {
+                Err(text)
+            }
+        }
+        _ => Ok(()),
+    }
+}
+
+pub fn host_restore_default_game_option(version_id: &str, key: &str) -> Result<(), String> {
+    let vm = vm()?;
+    let (mut guard, activity) = activity_and_env(vm)?;
+    let env: &mut JNIEnv = &mut guard;
+    let host_class = host_class()?;
+    let version = env
+        .new_string(version_id)
+        .map_err(|e| format!("new_string failed: {e}"))?;
+    let key_value = env
+        .new_string(key)
+        .map_err(|e| format!("new_string failed: {e}"))?;
+    let res = env.call_static_method(
+        host_class,
+        "restoreDefaultGameOption",
+        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+        &[
+            JValue::Object(activity.as_obj()),
+            JValue::Object(&version),
+            JValue::Object(&key_value),
+        ],
+    );
+    if res.is_err() || env.exception_check().unwrap_or(false) {
+        return Err(java_exception_text(env));
+    }
+    match res.map_err(|e| format!("restoreDefaultGameOption failed: {e}"))? {
+        JValueOwned::Object(o) if !o.is_null() => {
+            let s = JString::from(o);
+            let text = env
+                .get_string(&s)
+                .map(|v| v.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if text.is_empty() {
+                Ok(())
+            } else {
+                Err(text)
+            }
+        }
+        _ => Ok(()),
+    }
+}
+
+pub fn host_reset_all_game_options(version_id: &str) -> Result<(), String> {
+    let vm = vm()?;
+    let (mut guard, activity) = activity_and_env(vm)?;
+    let env: &mut JNIEnv = &mut guard;
+    let host_class = host_class()?;
+    let version = env
+        .new_string(version_id)
+        .map_err(|e| format!("new_string failed: {e}"))?;
+    let res = env.call_static_method(
+        host_class,
+        "resetAllGameOptions",
+        "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;",
+        &[
+            JValue::Object(activity.as_obj()),
+            JValue::Object(&version),
+        ],
+    );
+    if res.is_err() || env.exception_check().unwrap_or(false) {
+        return Err(java_exception_text(env));
+    }
+    match res.map_err(|e| format!("resetAllGameOptions failed: {e}"))? {
+        JValueOwned::Object(o) if !o.is_null() => {
+            let s = JString::from(o);
+            let text = env
+                .get_string(&s)
+                .map(|v| v.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if text.is_empty() {
+                Ok(())
+            } else {
+                Err(text)
+            }
+        }
+        _ => Ok(()),
+    }
+}
+
+pub fn host_open_options_import_picker(version_id: &str) -> Result<(), String> {
+    let vm = vm()?;
+    let (mut guard, activity) = activity_and_env(vm)?;
+    let env: &mut JNIEnv = &mut guard;
+    let host_class = host_class()?;
+    let version = env
+        .new_string(version_id)
+        .map_err(|e| format!("new_string failed: {e}"))?;
+    let res = env.call_static_method(
+        host_class,
+        "openOptionsImportPicker",
+        "(Landroid/content/Context;Ljava/lang/String;)V",
+        &[
+            JValue::Object(activity.as_obj()),
+            JValue::Object(&version),
+        ],
+    );
+    if res.is_err() || env.exception_check().unwrap_or(false) {
+        return Err(java_exception_text(env));
+    }
+    Ok(())
+}
+
+pub fn host_open_options_export_picker(version_id: &str) -> Result<(), String> {
+    let vm = vm()?;
+    let (mut guard, activity) = activity_and_env(vm)?;
+    let env: &mut JNIEnv = &mut guard;
+    let host_class = host_class()?;
+    let version = env
+        .new_string(version_id)
+        .map_err(|e| format!("new_string failed: {e}"))?;
+    let res = env.call_static_method(
+        host_class,
+        "openOptionsExportPicker",
+        "(Landroid/content/Context;Ljava/lang/String;)V",
+        &[
+            JValue::Object(activity.as_obj()),
+            JValue::Object(&version),
+        ],
+    );
+    if res.is_err() || env.exception_check().unwrap_or(false) {
+        return Err(java_exception_text(env));
+    }
+    Ok(())
+}
+
 pub fn host_list_servers_json(version_id: &str) -> Result<String, String> {
     let vm = vm()?;
     let (mut guard, activity) = activity_and_env(vm)?;

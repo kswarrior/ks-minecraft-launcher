@@ -62,6 +62,9 @@ public final class KsHost {
     private static volatile int PACK_PICKER_KIND = 0;
     private static volatile String PACK_PICKER_VERSION_ID = "";
     private static volatile int PACK_IMPORT_SEQUENCE = 0;
+    private static final Object OPTIONS_LOCK = new Object();
+    private static volatile String OPTIONS_PICKER_VERSION_ID = "";
+    private static final int MAX_OPTIONS_FILE_BYTES = 2 * 1024 * 1024;
     private static final int MAX_PLUGIN_FILE_BYTES = 256 * 1024;
     private static final int MAX_PLUGIN_PACKAGE_BYTES = 64 * 1024 * 1024;
 
@@ -1595,24 +1598,256 @@ public final class KsHost {
         return "General";
     }
 
+    private static File optionsFileForRead(Context context, String versionId) {
+        for (File candidate : candidateOptionsFiles(context, versionId)) {
+            if (candidate.isFile()) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private static File optionsFileForWrite(Context context, String versionId) {
+        File existing = optionsFileForRead(context, versionId);
+        if (existing != null) {
+            return existing;
+        }
+        return candidateOptionsFiles(context, versionId).get(0);
+    }
+
+    private static String readOptionsText(File source) throws IOException {
+        if (source == null || !source.isFile()) {
+            return "";
+        }
+        return new String(readAllBytes(source), StandardCharsets.UTF_8);
+    }
+
+    private static void writeOptionsText(File target, String content) throws IOException {
+        File parent = target.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()
+                && !parent.isDirectory()) {
+            throw new IOException("Could not create options folder");
+        }
+        try (FileOutputStream stream = new FileOutputStream(target)) {
+            stream.write(content.getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    private static String updateOptionsContent(
+            String content, LinkedHashMap<String, String> updates) {
+        if (updates.isEmpty()) {
+            return content;
+        }
+        boolean hadBom = !content.isEmpty() && content.charAt(0) == '\ufeff';
+        String text = hadBom ? content.substring(1) : content;
+        String newline = text.contains("\r\n") ? "\r\n" : "\n";
+        ArrayList<String> lines = new ArrayList<>();
+        HashSet<String> applied = new HashSet<>();
+        for (String line : text.split("\\r?\\n", -1)) {
+            int colon = line.indexOf(':');
+            String key = colon > 0 ? line.substring(0, colon).trim() : "";
+            if (!key.isEmpty() && updates.containsKey(key)) {
+                if (applied.add(key)) {
+                    lines.add(key + ":" + updates.get(key));
+                }
+                continue;
+            }
+            lines.add(line);
+        }
+        while (!lines.isEmpty() && lines.get(lines.size() - 1).isEmpty()) {
+            lines.remove(lines.size() - 1);
+        }
+        for (String key : updates.keySet()) {
+            if (!applied.contains(key)) {
+                lines.add(key + ":" + updates.get(key));
+            }
+        }
+        StringBuilder out = new StringBuilder();
+        if (hadBom) {
+            out.append('\ufeff');
+        }
+        for (int i = 0; i < lines.size(); i++) {
+            if (i > 0) {
+                out.append(newline);
+            }
+            out.append(lines.get(i));
+        }
+        out.append(newline);
+        return out.toString();
+    }
+
+    public static String setGameOption(
+            Context context, String versionId, String key, String value) {
+        try {
+            if (versionId == null || versionId.trim().isEmpty()) {
+                return "Select a Minecraft version first";
+            }
+            String cleanKey = key == null ? "" : key.trim();
+            if (cleanKey.isEmpty() || cleanKey.indexOf(':') >= 0
+                    || cleanKey.indexOf('\n') >= 0 || cleanKey.indexOf('\r') >= 0) {
+                return "Invalid option name";
+            }
+            String cleanValue = value == null ? "" : value
+                    .replace("\r", "")
+                    .replace("\n", "")
+                    .trim();
+            synchronized (OPTIONS_LOCK) {
+                File target = optionsFileForWrite(context, versionId);
+                String content = readOptionsText(target);
+                LinkedHashMap<String, String> updates = new LinkedHashMap<>();
+                updates.put(cleanKey, cleanValue);
+                writeOptionsText(target, updateOptionsContent(content, updates));
+            }
+            return "";
+        } catch (Throwable error) {
+            return "Could not save option: " + describe(error);
+        }
+    }
+
+    public static String restoreDefaultGameOption(
+            Context context, String versionId, String key) {
+        LinkedHashMap<String, String> defaults = defaultGameOptions();
+        String cleanKey = key == null ? "" : key.trim();
+        if (!defaults.containsKey(cleanKey)) {
+            return "No default value for " + cleanKey;
+        }
+        return setGameOption(context, versionId, cleanKey, defaults.get(cleanKey));
+    }
+
+    public static String resetAllGameOptions(Context context, String versionId) {
+        try {
+            if (versionId == null || versionId.trim().isEmpty()) {
+                return "Select a Minecraft version first";
+            }
+            synchronized (OPTIONS_LOCK) {
+                File target = optionsFileForWrite(context, versionId);
+                String content = readOptionsText(target);
+                writeOptionsText(target, updateOptionsContent(content, defaultGameOptions()));
+            }
+            return "";
+        } catch (Throwable error) {
+            return "Could not reset options: " + describe(error);
+        }
+    }
+
+    public static void openOptionsImportPicker(Context context, String versionId) {
+        if (!(context instanceof Activity)) {
+            throw new IllegalArgumentException("Options picker requires an Activity context");
+        }
+        OPTIONS_PICKER_VERSION_ID = versionId == null ? "" : versionId;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        ((Activity) context).startActivityForResult(intent, KsNativeActivity.REQUEST_IMPORT_OPTIONS);
+    }
+
+    public static void onOptionsImportResult(Context context, int resultCode, Intent data) {
+        if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
+            emit(15, "Options import cancelled");
+            return;
+        }
+        final Uri uri = data.getData();
+        final Context appContext = context.getApplicationContext();
+        final String versionId = OPTIONS_PICKER_VERSION_ID;
+        Thread thread = new Thread(() -> {
+            synchronized (OPTIONS_LOCK) {
+                try {
+                    if (versionId == null || versionId.trim().isEmpty()) {
+                        throw new IOException("Select a Minecraft version first");
+                    }
+                    byte[] bytes;
+                    try (InputStream input = appContext.getContentResolver().openInputStream(uri);
+                         ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                        if (input == null) {
+                            throw new IOException("Could not open selected options file");
+                        }
+                        byte[] buffer = new byte[8192];
+                        int count;
+                        int total = 0;
+                        while ((count = input.read(buffer)) != -1) {
+                            total += count;
+                            if (total > MAX_OPTIONS_FILE_BYTES) {
+                                throw new IOException("Options file is too large");
+                            }
+                            output.write(buffer, 0, count);
+                        }
+                        bytes = output.toByteArray();
+                    }
+                    if (bytes.length == 0) {
+                        throw new IOException("Selected options file is empty");
+                    }
+                    File target = optionsFileForWrite(appContext, versionId);
+                    writeOptionsText(target, new String(bytes, StandardCharsets.UTF_8));
+                    emit(15, "Imported options.txt");
+                } catch (Throwable error) {
+                    emit(15, "Options import failed: " + describe(error));
+                }
+            }
+        }, "ks-import-options");
+        thread.start();
+    }
+
+    public static void openOptionsExportPicker(Context context, String versionId) {
+        if (!(context instanceof Activity)) {
+            throw new IllegalArgumentException("Options picker requires an Activity context");
+        }
+        OPTIONS_PICKER_VERSION_ID = versionId == null ? "" : versionId;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("text/plain");
+        intent.putExtra(Intent.EXTRA_TITLE, "options.txt");
+        ((Activity) context).startActivityForResult(intent, KsNativeActivity.REQUEST_EXPORT_OPTIONS);
+    }
+
+    public static void onOptionsExportResult(Context context, int resultCode, Intent data) {
+        if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
+            emit(15, "Options download cancelled");
+            return;
+        }
+        final Uri uri = data.getData();
+        final Context appContext = context.getApplicationContext();
+        final String versionId = OPTIONS_PICKER_VERSION_ID;
+        Thread thread = new Thread(() -> {
+            synchronized (OPTIONS_LOCK) {
+                try {
+                    if (versionId == null || versionId.trim().isEmpty()) {
+                        throw new IOException("Select a Minecraft version first");
+                    }
+                    File source = optionsFileForRead(appContext, versionId);
+                    String content = source != null
+                            ? readOptionsText(source)
+                            : updateOptionsContent("", defaultGameOptions());
+                    try (OutputStream output = appContext.getContentResolver()
+                            .openOutputStream(uri, "w")) {
+                        if (output == null) {
+                            throw new IOException("Could not open destination file");
+                        }
+                        output.write(content.getBytes(StandardCharsets.UTF_8));
+                        output.flush();
+                    }
+                    emit(15, "Downloaded options.txt");
+                } catch (Throwable error) {
+                    emit(15, "Options download failed: " + describe(error));
+                }
+            }
+        }, "ks-export-options");
+        thread.start();
+    }
+
     public static String listOptionsJson(Context context, String versionId) {
         JSONArray array = new JSONArray();
         try {
             if (versionId == null || versionId.trim().isEmpty()) {
                 return array.toString();
             }
-            LinkedHashMap<String, String> options = defaultGameOptions();
+            LinkedHashMap<String, String> defaults = defaultGameOptions();
+            LinkedHashMap<String, String> options = new LinkedHashMap<>(defaults);
             String sourcePath = "";
-            File source = null;
-            for (File candidate : candidateOptionsFiles(context, versionId)) {
-                if (candidate.isFile()) {
-                    source = candidate;
-                    break;
-                }
-            }
+            File source = optionsFileForRead(context, versionId);
             if (source != null) {
                 sourcePath = source.getAbsolutePath();
-                String raw = new String(readAllBytes(source), StandardCharsets.UTF_8);
+                String raw = readOptionsText(source);
                 if (!raw.isEmpty() && raw.charAt(0) == '\ufeff') {
                     raw = raw.substring(1);
                 }
@@ -1635,12 +1870,15 @@ public final class KsHost {
             }
             for (String key : options.keySet()) {
                 JSONObject item = new JSONObject();
+                boolean hasDefault = defaults.containsKey(key);
                 item.put("id", key);
                 item.put("name", key);
                 item.put("version", options.get(key));
                 item.put("description", optionCategory(key));
                 item.put("icon", "");
                 item.put("path", sourcePath);
+                item.put("default_value", hasDefault ? defaults.get(key) : "");
+                item.put("has_default", hasDefault);
                 array.put(item);
             }
         } catch (Throwable error) {

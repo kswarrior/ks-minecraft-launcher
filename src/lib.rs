@@ -292,6 +292,15 @@ fn parse_pack_items_with_sort(json: &str, sort: bool) -> Vec<PackItem> {
                 None
             };
             let has_icon = loaded_icon.is_some();
+            let default_value = value
+                .get("default_value")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let has_default = value
+                .get("has_default")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             PackItem {
                 id: SharedString::from(id.as_str()),
                 name: SharedString::from(name.as_str()),
@@ -299,6 +308,8 @@ fn parse_pack_items_with_sort(json: &str, sort: bool) -> Vec<PackItem> {
                 description: SharedString::from(description.as_str()),
                 has_icon,
                 icon: loaded_icon.unwrap_or_default(),
+                default_value: SharedString::from(default_value.as_str()),
+                has_default,
             }
         })
         .collect();
