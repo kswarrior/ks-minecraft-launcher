@@ -36,6 +36,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -1539,6 +1540,113 @@ public final class KsHost {
             }
         }
         return fallback;
+    }
+
+    public static LinkedHashMap<String, String> defaultGameOptions() {
+        LinkedHashMap<String, String> defaults = new LinkedHashMap<>();
+        defaults.put("gfx_ui_profile", "0"); // Classic UI profile
+        defaults.put("gfx_gamma", "1"); // Brightness 100%
+        defaults.put("gfx_hidepaperdoll", "0"); // Paper doll visible
+        defaults.put("camera_shake", "0"); // Camera shake off
+        defaults.put("gfx_classic_box_selection", "1"); // Block outline on
+        return defaults;
+    }
+
+    private static List<File> candidateOptionsFiles(Context context, String versionId) {
+        List<File> files = new ArrayList<>();
+        File externalDir = externalRootForVersion(context, versionId);
+        File versionDir = versionDirForId(context, versionId);
+        for (File base : new File[] { externalDir, new File(versionDir, "game_files") }) {
+            files.add(new File(new File(new File(new File(base, "games"),
+                    "com.mojang"), "minecraftpe"), "options.txt"));
+            files.add(new File(new File(base, "minecraftpe"), "options.txt"));
+            files.add(new File(new File(new File(base, "com.mojang"),
+                    "minecraftpe"), "options.txt"));
+        }
+        return files;
+    }
+
+    private static String optionCategory(String key) {
+        if (key.startsWith("gfx_")) {
+            return "Graphics";
+        }
+        if (key.startsWith("audio_")) {
+            return "Audio";
+        }
+        if (key.startsWith("ctrl_")) {
+            return "Controls";
+        }
+        if (key.startsWith("keyboard_")) {
+            return "Keyboard";
+        }
+        if (key.startsWith("mp_") || key.startsWith("crossplatform")
+                || key.startsWith("last_")) {
+            return "Multiplayer & Account";
+        }
+        if (key.startsWith("game_")) {
+            return "Gameplay";
+        }
+        if (key.startsWith("realms_")) {
+            return "Realms";
+        }
+        if (key.startsWith("store_")) {
+            return "Store";
+        }
+        return "General";
+    }
+
+    public static String listOptionsJson(Context context, String versionId) {
+        JSONArray array = new JSONArray();
+        try {
+            if (versionId == null || versionId.trim().isEmpty()) {
+                return array.toString();
+            }
+            LinkedHashMap<String, String> options = defaultGameOptions();
+            String sourcePath = "";
+            File source = null;
+            for (File candidate : candidateOptionsFiles(context, versionId)) {
+                if (candidate.isFile()) {
+                    source = candidate;
+                    break;
+                }
+            }
+            if (source != null) {
+                sourcePath = source.getAbsolutePath();
+                String raw = new String(readAllBytes(source), StandardCharsets.UTF_8);
+                if (!raw.isEmpty() && raw.charAt(0) == '\ufeff') {
+                    raw = raw.substring(1);
+                }
+                for (String line : raw.split("\\r?\\n")) {
+                    String trimmed = line.trim();
+                    if (trimmed.isEmpty() || trimmed.startsWith("#")) {
+                        continue;
+                    }
+                    int colon = line.indexOf(':');
+                    if (colon <= 0) {
+                        continue;
+                    }
+                    String key = line.substring(0, colon).trim();
+                    if (key.isEmpty()) {
+                        continue;
+                    }
+                    String value = line.substring(colon + 1).trim();
+                    options.put(key, value);
+                }
+            }
+            for (String key : options.keySet()) {
+                JSONObject item = new JSONObject();
+                item.put("id", key);
+                item.put("name", key);
+                item.put("version", options.get(key));
+                item.put("description", optionCategory(key));
+                item.put("icon", "");
+                item.put("path", sourcePath);
+                array.put(item);
+            }
+        } catch (Throwable error) {
+            Log.w(TAG, "Unable to list options", error);
+        }
+        return array.toString();
     }
 
     public static String listServersJson(Context context, String versionId) {

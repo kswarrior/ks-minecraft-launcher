@@ -11707,12 +11707,7 @@ public class GameHostActivity extends MainActivity {
 
     private void applyDefaultGameOptions() {
         try {
-            LinkedHashMap<String, String> defaults = new LinkedHashMap<>();
-            defaults.put("gfx_ui_profile", "0"); // Classic UI profile
-            defaults.put("gfx_gamma", "1"); // Brightness 100%
-            defaults.put("gfx_hidepaperdoll", "0"); // Paper doll visible
-            defaults.put("camera_shake", "0"); // Camera shake off
-            defaults.put("gfx_classic_box_selection", "1"); // Block outline on
+            LinkedHashMap<String, String> defaults = KsHost.defaultGameOptions();
 
             ArrayList<File> candidates = new ArrayList<>();
             for (File base : new File[] { gameExternalDir, gameFilesDir }) {

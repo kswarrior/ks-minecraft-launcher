@@ -250,6 +250,14 @@ fn refresh_versions(ui: &AppWindow, preferred_selected: Option<&str>) {
 }
 
 fn parse_pack_items(json: &str) -> Vec<PackItem> {
+    parse_pack_items_with_sort(json, true)
+}
+
+fn parse_option_items(json: &str) -> Vec<PackItem> {
+    parse_pack_items_with_sort(json, false)
+}
+
+fn parse_pack_items_with_sort(json: &str, sort: bool) -> Vec<PackItem> {
     let parsed: Vec<serde_json::Value> = serde_json::from_str(json).unwrap_or_default();
     let mut items: Vec<PackItem> = parsed
         .iter()
@@ -294,12 +302,14 @@ fn parse_pack_items(json: &str) -> Vec<PackItem> {
             }
         })
         .collect();
-    items.sort_by(|a, b| {
-        a.name
-            .to_lowercase()
-            .cmp(&b.name.to_lowercase())
-            .then_with(|| a.version.cmp(&b.version))
-    });
+    if sort {
+        items.sort_by(|a, b| {
+            a.name
+                .to_lowercase()
+                .cmp(&b.name.to_lowercase())
+                .then_with(|| a.version.cmp(&b.version))
+        });
+    }
     items
 }
 
@@ -315,7 +325,8 @@ fn refresh_packs(ui: &AppWindow) {
         ui.set_behavior_packs(ModelRc::from(empty.clone()));
         ui.set_skin_packs(ModelRc::from(empty.clone()));
         ui.set_worlds(ModelRc::from(empty.clone()));
-        ui.set_servers(ModelRc::from(empty));
+        ui.set_servers(ModelRc::from(empty.clone()));
+        ui.set_game_options(ModelRc::from(empty));
         return;
     }
     let resource_json = platform::host_list_packs_json(&version_id, "resource")
@@ -347,6 +358,27 @@ fn refresh_packs(ui: &AppWindow) {
     ))));
     ui.set_servers(ModelRc::from(std::rc::Rc::new(VecModel::from(
         server_items,
+    ))));
+    refresh_options(ui);
+}
+
+fn refresh_options(ui: &AppWindow) {
+    let Some(st) = state() else { return };
+    let version_id = match st.lock() {
+        Ok(guard) => guard.selected_id.clone(),
+        Err(_) => return,
+    };
+    if version_id.is_empty() {
+        ui.set_game_options(ModelRc::from(std::rc::Rc::new(VecModel::from(
+            Vec::<PackItem>::new(),
+        ))));
+        return;
+    }
+    let options_json = platform::host_list_options_json(&version_id)
+        .unwrap_or_else(|_| "[]".to_string());
+    let option_items = parse_option_items(&options_json);
+    ui.set_game_options(ModelRc::from(std::rc::Rc::new(VecModel::from(
+        option_items,
     ))));
 }
 
@@ -1174,6 +1206,13 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
             ui.set_library_tab(0);
             refresh_packs(&ui);
             ui.set_screen(SharedString::from("library"));
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_refresh_options_requested(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            refresh_options(&ui);
         });
     }
     {

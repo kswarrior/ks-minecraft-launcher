@@ -452,6 +452,7 @@ export component AppWindow inherits Window {
     in-out property <[PackItem]> skin-packs: [];
     in-out property <[PackItem]> worlds: [];
     in-out property <[PackItem]> servers: [];
+    in-out property <[PackItem]> game-options: [];
     in-out property <[PluginItem]> plugins: [];
     in-out property <string> plugin-message: "";
     in-out property <bool> server-form-open: false;
@@ -466,7 +467,9 @@ export component AppWindow inherits Window {
             ? root.skin-packs
             : (root.library-tab == 4
                 ? root.servers
-                : (root.library-tab == 1 ? root.behavior-packs : root.resource-packs)));
+                : (root.library-tab == 5
+                    ? root.game-options
+                    : (root.library-tab == 1 ? root.behavior-packs : root.resource-packs))));
     in-out property <bool> launch-failed: false;
     in-out property <bool> installed-available: false;
     in-out property <color> theme-color: #006400;
@@ -511,6 +514,7 @@ export component AppWindow inherits Window {
         "Worlds",
         "Skin Packs",
         "Servers",
+        "Options",
         "Screenshots",
         "Screen Recording",
     ];
@@ -529,6 +533,7 @@ export component AppWindow inherits Window {
     callback import-pack-requested(int);
     callback add-server-requested(string, string);
     callback delete-server-requested(string);
+    callback refresh-options-requested();
     callback launch-requested();
     callback delete-requested();
     callback back-requested();
@@ -557,6 +562,7 @@ export component AppWindow inherits Window {
         root.emote-menu-open = false;
         root.skin-menu-open = false;
     }
+    changed library-tab => { root.refresh-options-requested(); }
     changed theme-index => { root.save-theme-settings(); }
     changed menu-theme-color => { root.save-theme-settings(); }
     changed menu-theme-index => { root.save-theme-settings(); }
@@ -1809,6 +1815,15 @@ export component AppWindow inherits Window {
                                     root.server-form-open = true;
                                 }
                             }
+                            if root.library-tab == 5 : FlatButton {
+                                label: "Refresh";
+                                label-size: 13px;
+                                width: 110px;
+                                height: 34px;
+                                radius: root.button-radius * 1px;
+                                accent-color: root.theme-color;
+                                clicked => { root.refresh-options-requested(); }
+                            }
                         }
                         if root.library-tab <= 4 && root.pack-importing : VerticalLayout {
                             width: 100%;
@@ -1868,7 +1883,7 @@ export component AppWindow inherits Window {
                             vertical-stretch: 1;
                             background: transparent;
                             clip: true;
-                            if root.library-tab <= 4 : Flickable {
+                            if root.library-tab <= 4 || root.library-tab == 5 : Flickable {
                                 width: 100%;
                                 height: 100%;
                                 content-width: self.width;
@@ -1944,6 +1959,15 @@ export component AppWindow inherits Window {
                                                     source: @image-url("server.svg");
                                                     image-fit: contain;
                                                 }
+                                                if !item.has-icon && root.library-tab == 5 : Image {
+                                                    x: 10px;
+                                                    y: 10px;
+                                                    width: parent.width - 20px;
+                                                    height: parent.height - 20px;
+                                                    source: @image-url("settings.svg");
+                                                    colorize: root.theme-color;
+                                                    image-fit: contain;
+                                                }
                                             }
                                             Text {
                                                 x: 76px;
@@ -2006,12 +2030,14 @@ export component AppWindow inherits Window {
                                     }
                                 }
                             }
-                            if root.library-tab <= 4 && root.visible-packs.length == 0 : Text {
+                            if (root.library-tab <= 4 || root.library-tab == 5) && root.visible-packs.length == 0 : Text {
                                 text: root.pack-importing
                                     ? "Importing..."
-                                    : (root.library-tab == 4
-                                        ? "No servers added in Minecraft yet.\nTap Add Server to add one."
-                                        : "No items added in Minecraft yet.\nUse Import to add one.");
+                                    : (root.library-tab == 5
+                                        ? "No Minecraft options found.\nLaunch Minecraft once or tap Refresh."
+                                        : (root.library-tab == 4
+                                            ? "No servers added in Minecraft yet.\nTap Add Server to add one."
+                                            : "No items added in Minecraft yet.\nUse Import to add one."));
                                 color: #bbbbbb;
                                 font-size: 16px;
                                 horizontal-alignment: center;
