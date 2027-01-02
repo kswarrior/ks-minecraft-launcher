@@ -44,6 +44,7 @@ component FlatButton inherits Rectangle {
     in property <length> radius: 5px;
     in property <length> blur: 0px;
     in property <int> style: 0;
+    in property <color> outline-color: #ffffff33;
     callback clicked();
     height: 50px;
     border-radius: root.radius;
@@ -55,7 +56,7 @@ component FlatButton inherits Rectangle {
                 ? (ta.pressed ? #ffffff26 : (ta.has-hover ? #ffffff1a : transparent))
                 : (ta.pressed ? #bbbbbb : (ta.has-hover ? #e0e0e0 : accent-color))));
     border-width: root.style == 2 ? 0px : 1px;
-    border-color: !enabled ? #666666 : accent-color;
+    border-color: !enabled ? #666666 : (root.style == 1 ? root.outline-color : accent-color);
     Text {
         text: root.label;
         color: !root.enabled ? #888888 : (root.style == 0 ? black : white);
@@ -461,6 +462,171 @@ component BlurSlider inherits Rectangle {
     }
 }
 
+component ColorOption inherits VerticalLayout {
+    in property <string> label;
+    in-out property <color> value: white;
+    in-out property <string> hex-value: "#ffffff";
+    in property <color> accent-color: white;
+    in property <int> button-style: 0;
+    in property <color> border-color: #ffffff33;
+    callback apply-hex(string);
+    width: 100%;
+    spacing: 4px;
+
+    Text {
+        text: root.label;
+        color: #dddddd;
+        font-size: 13px;
+        font-weight: 600;
+    }
+    HorizontalLayout {
+        width: 100%;
+        height: 34px;
+        spacing: 6px;
+        alignment: center;
+        Rectangle {
+            width: 26px;
+            height: 26px;
+            border-radius: 5px;
+            background: root.value;
+            border-width: 1px;
+            border-color: root.border-color;
+        }
+        ColorSwatch {
+            swatch-color: #ffffff;
+            selected: root.hex-value == "#ffffff";
+            selected-color: root.accent-color;
+            clicked => { root.value = #ffffff; root.hex-value = "#ffffff"; }
+        }
+        ColorSwatch {
+            swatch-color: #ffffffb3;
+            selected: root.hex-value == "#ffffffb3";
+            selected-color: root.accent-color;
+            clicked => { root.value = #ffffffb3; root.hex-value = "#ffffffb3"; }
+        }
+        ColorSwatch {
+            swatch-color: #000000;
+            selected: root.hex-value == "#000000";
+            selected-color: root.accent-color;
+            clicked => { root.value = #000000; root.hex-value = "#000000"; }
+        }
+        ColorSwatch {
+            swatch-color: #ffd27a;
+            selected: root.hex-value == "#ffd27a";
+            selected-color: root.accent-color;
+            clicked => { root.value = #ffd27a; root.hex-value = "#ffd27a"; }
+        }
+        ColorSwatch {
+            swatch-color: #66c2ff;
+            selected: root.hex-value == "#66c2ff";
+            selected-color: root.accent-color;
+            clicked => { root.value = #66c2ff; root.hex-value = "#66c2ff"; }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 34px;
+            border-radius: 5px;
+            background: #00000066;
+            border-width: 1px;
+            border-color: root.border-color;
+            TextInput {
+                x: 8px;
+                y: 0;
+                width: parent.width - 16px;
+                height: parent.height;
+                text <=> root.hex-value;
+                color: white;
+                font-size: 12px;
+                vertical-alignment: center;
+                horizontal-alignment: left;
+                single-line: true;
+            }
+        }
+        FlatButton {
+            style: root.button-style;
+            outline-color: root.border-color;
+            width: 54px;
+            height: 34px;
+            radius: 5px;
+            label: "Set";
+            label-size: 11px;
+            accent-color: root.accent-color;
+            clicked => { root.apply-hex(root.hex-value); }
+        }
+    }
+}
+
+component TextStyleControl inherits Rectangle {
+    in property <string> label;
+    in property <string> sample;
+    in property <int> weight: 600;
+    in-out property <float> size-value: 14;
+    in property <float> size-min: 10;
+    in property <float> size-max: 30;
+    in-out property <color> text-color: white;
+    in-out property <string> hex-value: "#ffffff";
+    in property <color> accent-color: white;
+    in property <int> button-style: 0;
+    in property <int> slider-style: 0;
+    in property <color> border-color: #ffffff33;
+    in property <length> radius: 8px;
+    callback apply-hex(string);
+    callback size-released();
+    width: 100%;
+    height: 180px;
+    border-radius: root.radius;
+    background: #ffffff0a;
+    border-width: 1px;
+    border-color: root.border-color;
+
+    VerticalLayout {
+        width: 100%;
+        height: 100%;
+        padding: 10px;
+        spacing: 4px;
+        HorizontalLayout {
+            height: 30px;
+            spacing: 8px;
+            Text {
+                text: root.sample;
+                color: root.text-color;
+                font-size: root.size-value * 1px;
+                font-weight: root.weight;
+                vertical-alignment: center;
+                horizontal-alignment: left;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            Text {
+                text: root.label + " · " + round(root.size-value) + " px";
+                color: #bbbbbb;
+                font-size: 11px;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+            }
+        }
+        BlurSlider {
+            label: "Size";
+            suffix: " px";
+            value <=> root.size-value;
+            minimum: root.size-min;
+            maximum: root.size-max;
+            accent-color: root.accent-color;
+            style: root.slider-style;
+            released => { root.size-released(); }
+        }
+        ColorOption {
+            label: "Text colour";
+            value <=> root.text-color;
+            hex-value <=> root.hex-value;
+            accent-color: root.accent-color;
+            button-style: root.button-style;
+            border-color: root.border-color;
+            apply-hex(hex) => { root.apply-hex(hex); }
+        }
+    }
+}
+
 export component AppWindow inherits Window {
     in-out property <string> screen: "loading";
     in-out property <[VersionItem]> versions: [];
@@ -524,15 +690,32 @@ export component AppWindow inherits Window {
     in-out property <int> menu-toggle-style: 0;
     in-out property <int> menu-slider-style: 0;
     in-out property <int> menu-card-style: 0;
-    property <length> heading1-size: 26px;
-    property <length> heading2-size: 21px;
-    property <length> heading3-size: 17px;
-    property <length> body-size: 14px;
-    property <length> caption-size: 11px;
+    in-out property <float> text-heading1-size: 26;
+    in-out property <float> text-heading2-size: 21;
+    in-out property <float> text-heading3-size: 17;
+    in-out property <float> text-body-size: 14;
+    in-out property <float> text-caption-size: 11;
+    in-out property <color> heading1-color: white;
+    in-out property <color> heading2-color: #fffffff0;
+    in-out property <color> heading3-color: #ffffffd9;
+    in-out property <color> body-color: #ffffffb3;
+    in-out property <color> caption-color: #ffffff80;
+    in-out property <string> heading1-hex: "#ffffff";
+    in-out property <string> heading2-hex: "#fffffff0";
+    in-out property <string> heading3-hex: "#ffffffd9";
+    in-out property <string> body-hex: "#ffffffb3";
+    in-out property <string> caption-hex: "#ffffff80";
+    in-out property <color> theme-border-color: #ffffff33;
+    in-out property <string> theme-border-hex: "#ffffff33";
+    property <length> heading1-size: root.text-heading1-size * 1px;
+    property <length> heading2-size: root.text-heading2-size * 1px;
+    property <length> heading3-size: root.text-heading3-size * 1px;
+    property <length> body-size: root.text-body-size * 1px;
+    property <length> caption-size: root.text-caption-size * 1px;
     property <color> theme-button-bg: root.menu-button-style == 0 ? root.theme-color : transparent;
     property <color> theme-button-bg-hover: root.menu-button-style == 0 ? #e0e0e0 : #ffffff1a;
     property <color> theme-button-bg-pressed: root.menu-button-style == 0 ? #bbbbbb : #ffffff26;
-    property <color> theme-button-border: root.menu-button-style == 2 ? #ffffff33 : root.theme-color;
+    property <color> theme-button-border: root.menu-button-style == 0 ? root.theme-color : root.theme-border-color;
     property <color> theme-button-fg: root.menu-button-style == 0 ? black : white;
     property <color> theme-button-fg-muted: root.menu-button-style == 0 ? #222222 : #ffffffd9;
     property <color> theme-button-icon: root.menu-button-style == 0 ? black : (root.menu-button-style == 1 ? root.theme-color : white);
@@ -613,6 +796,7 @@ export component AppWindow inherits Window {
     callback apply-custom-color();
     callback apply-menu-custom-color();
     callback save-theme-settings();
+    callback apply-theme-color(int, string);
     callback version-selected(int);
     callback accounts-requested();
     callback accounts-refresh-requested();
@@ -629,6 +813,17 @@ export component AppWindow inherits Window {
     changed button-bar-blur => { root.save-theme-settings(); }
     changed card-radius => { root.save-theme-settings(); }
     changed button-radius => { root.save-theme-settings(); }
+    changed theme-border-color => { root.save-theme-settings(); }
+    changed heading1-color => { root.save-theme-settings(); }
+    changed heading2-color => { root.save-theme-settings(); }
+    changed heading3-color => { root.save-theme-settings(); }
+    changed body-color => { root.save-theme-settings(); }
+    changed caption-color => { root.save-theme-settings(); }
+    changed text-heading1-size => { root.save-theme-settings(); }
+    changed text-heading2-size => { root.save-theme-settings(); }
+    changed text-heading3-size => { root.save-theme-settings(); }
+    changed text-body-size => { root.save-theme-settings(); }
+    changed text-caption-size => { root.save-theme-settings(); }
     changed screen => {
         root.emote-menu-open = false;
         root.skin-menu-open = false;
