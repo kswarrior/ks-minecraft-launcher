@@ -692,15 +692,20 @@ export component AppWindow inherits Window {
     in-out property <float> pack-progress: 0.0;
     in-out property <string> pack-status: "";
     in-out property <string> options-search: "";
-    property <[PackItem]> visible-packs: root.library-tab == 2
-        ? root.worlds
-        : (root.library-tab == 3
-            ? root.skin-packs
-            : (root.library-tab == 4
-                ? root.servers
-                : (root.library-tab == 5
-                    ? root.game-options
-                    : (root.library-tab == 1 ? root.behavior-packs : root.resource-packs))));
+    in-out property <string> library-search: "";
+    in-out property <bool> library-search-open: false;
+    in-out property <[PackItem]> library-search-results: [];
+    property <[PackItem]> visible-packs: (root.library-tab <= 4 && root.library-search != "")
+        ? root.library-search-results
+        : (root.library-tab == 2
+            ? root.worlds
+            : (root.library-tab == 3
+                ? root.skin-packs
+                : (root.library-tab == 4
+                    ? root.servers
+                    : (root.library-tab == 5
+                        ? root.game-options
+                        : (root.library-tab == 1 ? root.behavior-packs : root.resource-packs)))));
     in-out property <bool> launch-failed: false;
     in-out property <bool> installed-available: false;
     in-out property <color> theme-color: #006400;
@@ -852,6 +857,7 @@ export component AppWindow inherits Window {
     callback options-import-requested();
     callback options-export-requested();
     callback options-search-changed(string);
+    callback library-search-changed(string);
     callback launch-requested();
     callback delete-requested();
     callback back-requested();
@@ -904,7 +910,12 @@ export component AppWindow inherits Window {
         root.emote-menu-open = false;
         root.skin-menu-open = false;
     }
-    changed library-tab => { root.refresh-options-requested(); }
+    changed library-tab => {
+        root.library-search = "";
+        root.library-search-open = false;
+        root.library-search-changed("");
+        root.refresh-options-requested();
+    }
     changed theme-index => { root.save-theme-settings(); }
     changed menu-theme-color => { root.save-theme-settings(); }
     changed menu-theme-index => { root.save-theme-settings(); }
@@ -3022,6 +3033,73 @@ outline-color: root.theme-border-color;
                                 horizontal-stretch: 1;
                                 background: transparent;
                             }
+                            if root.library-tab <= 4 : HorizontalLayout {
+                                height: 34px;
+                                spacing: 6px;
+                                Rectangle {
+                                    width: 34px;
+                                    height: 34px;
+                                    border-radius: 0;
+                                    background: search-toggle-ta.pressed ? #ffffff26 : (search-toggle-ta.has-hover ? #ffffff1f : transparent);
+                                    Image {
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        width: 18px;
+                                        height: 18px;
+                                        source: @image-url("search.svg");
+                                        colorize: root.library-search-open ? root.theme-color : root.body-color;
+                                    }
+                                    search-toggle-ta := TouchArea {
+                                        clicked => {
+                                            root.library-search-open = !root.library-search-open;
+                                            if !root.library-search-open {
+                                                root.library-search = "";
+                                                root.library-search-changed("");
+                                            }
+                                        }
+                                    }
+                                }
+                                Rectangle {
+                                    width: root.library-search-open ? min(180px, max(90px, root.width * 0.22)) : 0px;
+                                    height: 34px;
+                                    border-radius: 0;
+                                    background: transparent;
+                                    clip: true;
+                                    animate width { duration: 180ms; easing: ease-out; }
+                                    Rectangle {
+                                        x: 0;
+                                        y: parent.height - 1px;
+                                        width: parent.width;
+                                        height: 1px;
+                                        background: root.theme-color;
+                                    }
+                                    Text {
+                                        x: 6px;
+                                        y: 0;
+                                        width: parent.width - 12px;
+                                        height: parent.height - 1px;
+                                        text: "Search...";
+                                        color: root.caption-color;
+                                        font-size: root.body-size;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: left;
+                                        visible: root.library-search == "";
+                                    }
+                                    TextInput {
+                                        x: 6px;
+                                        y: 0;
+                                        width: parent.width - 12px;
+                                        height: parent.height - 1px;
+                                        text <=> root.library-search;
+                                        color: root.body-color;
+                                        font-size: root.body-size;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: left;
+                                        single-line: true;
+                                        edited => { root.library-search-changed(self.text); }
+                                    }
+                                }
+                            }
                             if root.library-tab <= 3 : FlatButton {
 style: 0;
 outline-color: root.theme-border-color;
@@ -3507,9 +3585,11 @@ outline-color: root.theme-border-color;
                                         ? (root.options-search != ""
                                             ? "No options match your search."
                                             : "No Minecraft options found.\nLaunch Minecraft once to create options.txt.")
-                                        : (root.library-tab == 4
-                                            ? "No servers added in Minecraft yet.\nTap Add Server to add one."
-                                            : "No items added in Minecraft yet.\nUse Import to add one."));
+                                        : (root.library-search != ""
+                                            ? "No items match your search."
+                                            : (root.library-tab == 4
+                                                ? "No servers added in Minecraft yet.\nTap Add Server to add one."
+                                                : "No items added in Minecraft yet.\nUse Import to add one.")));
                                 color: root.body-color;
                                 font-size: root.body-size;
                                 horizontal-alignment: center;
