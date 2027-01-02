@@ -1126,8 +1126,8 @@ export component AppWindow inherits Window {
                     Text {
                         text: "Accounts";
                         color: white;
-                        font-size: 16px;
-                        font-weight: 700;
+                        font-size: root.heading3-size;
+                        font-weight: 600;
                         vertical-alignment: center;
                     }
                     Rectangle {
@@ -1138,15 +1138,17 @@ export component AppWindow inherits Window {
                         width: 62px;
                         height: 30px;
                         border-radius: root.button-radius * 1px;
-                        border-width: 1px;
-                        border-color: root.theme-color;
-                        background: add-account-ta.pressed ? #bbbbbb : (add-account-ta.has-hover ? #e0e0e0 : root.theme-color);
+                        border-width: root.theme-button-border-width;
+                        border-color: root.theme-button-border;
+                        backdrop-blur: root.theme-button-blur;
+                        background: add-account-ta.pressed ? root.theme-button-bg-pressed : (add-account-ta.has-hover ? root.theme-button-bg-hover : root.theme-button-bg);
                         Image {
                             x: 7px;
                             y: (parent.height - self.height) / 2;
                             width: 15px;
                             height: 15px;
                             source: @image-url("plus.svg");
+                            colorize: root.theme-button-icon;
                         }
                         Text {
                             x: 24px;
@@ -1154,7 +1156,7 @@ export component AppWindow inherits Window {
                             width: parent.width - 28px;
                             height: parent.height;
                             text: "Add";
-                            color: black;
+                            color: root.theme-button-fg;
                             font-size: 13px;
                             font-weight: 700;
                             vertical-alignment: center;
@@ -1279,9 +1281,9 @@ export component AppWindow inherits Window {
                             }
                             Text {
                                 text: "Versions";
-                                color: #bbbbbb;
-                                font-size: 12px;
-                                font-weight: 600;
+                                color: white;
+                                font-size: root.heading2-size;
+                                font-weight: 700;
                                 horizontal-alignment: left;
                                 vertical-alignment: center;
                             }
@@ -1331,13 +1333,21 @@ export component AppWindow inherits Window {
                                 width: 100%;
                                 height: 38px;
                                 border-radius: root.button-radius * 1px;
-                                border-width: 1px;
-                                border-color: root.theme-color;
+                                border-width: root.theme-button-border-width;
+                                border-color: root.theme-button-border;
+                                backdrop-blur: root.theme-button-blur;
                                 background: bg-toggle-ta.pressed
-                                    ? #bbbbbb
-                                    : (root.import-background
-                                        ? root.theme-color
-                                        : (bg-toggle-ta.has-hover ? #ffffff1f : #00000099));
+                                    ? #ffffff26
+                                    : (root.menu-toggle-style == 0
+                                        ? (root.import-background ? root.theme-color : #333333)
+                                        : (root.menu-toggle-style == 1
+                                            ? (root.import-background ? root.theme-color.transparentize(0.55) : transparent)
+                                            : (root.import-background ? root.theme-color : root.theme-color.transparentize(0.78))));
+                                border-color: root.menu-toggle-style == 0
+                                    ? (root.import-background ? root.theme-color : #555555)
+                                    : (root.menu-toggle-style == 1
+                                        ? (root.import-background ? root.theme-color : #ffffff66)
+                                        : root.theme-color);
                                 Text {
                                     width: 100%;
                                     height: 100%;
@@ -1356,14 +1366,15 @@ export component AppWindow inherits Window {
                                 width: 100%;
                                 height: 38px;
                                 border-radius: root.button-radius * 1px;
-                                border-width: 1px;
-                                border-color: #ffffff80;
-                                background: stop-import-ta.pressed ? #ffffff26 : (stop-import-ta.has-hover ? #ffffff1f : #00000099);
+                                border-width: root.theme-button-border-width;
+                                border-color: root.theme-button-border;
+                                backdrop-blur: root.theme-button-blur;
+                                background: stop-import-ta.pressed ? root.theme-button-bg-pressed : (stop-import-ta.has-hover ? root.theme-button-bg-hover : root.theme-button-bg);
                                 Text {
                                     width: 100%;
                                     height: 100%;
                                     text: "Stop";
-                                    color: white;
+                                    color: root.theme-button-fg;
                                     font-size: 13px;
                                     font-weight: 600;
                                     horizontal-alignment: center;
@@ -1437,14 +1448,16 @@ style: root.menu-button-style;
                                         width: 100%;
                                         spacing: 6px;
                                         for item[idx] in root.versions : Rectangle {
-                                            height: 44px;
+                                            height: 52px;
                                             col: Math.mod(idx, 2);
                                             row: Math.floor(idx / 2);
                                             horizontal-stretch: 1;
-                                            border-radius: 0;
-                                            background: transparent;
-                                            backdrop-blur: root.card-blur * 1px;
-                                            border-width: 0;
+                                            border-radius: root.card-radius * 1px;
+                                            background: root.theme-card-bg;
+                                            backdrop-blur: root.menu-card-blur * 1px;
+                                            border-width: 1px;
+                                            border-color: idx == root.selected-index ? root.theme-color : #ffffff26;
+                                            clip: true;
                                             if idx == root.selected-index : Rectangle {
                                                 x: 0;
                                                 y: 0;
@@ -1454,17 +1467,17 @@ style: root.menu-button-style;
                                                 background: root.theme-color;
                                             }
                                             Image {
-                                                x: 10px;
-                                                y: 11px;
-                                                width: 22px;
-                                                height: 22px;
+                                                x: 12px;
+                                                y: 15px;
+                                                width: 24px;
+                                                height: 24px;
                                                 source: @image-url("minecraft_logo.png");
                                                 image-fit: contain;
                                             }
                                             Text {
-                                                x: 38px;
-                                                y: 4px;
-                                                width: parent.width - 48px;
+                                                x: 44px;
+                                                y: 7px;
+                                                width: parent.width - 54px;
                                                 text: item.title;
                                                 color: white;
                                                 font-size: 15px;
@@ -1472,12 +1485,12 @@ style: root.menu-button-style;
                                                 overflow: elide;
                                             }
                                             Text {
-                                                x: 38px;
-                                                y: 24px;
-                                                width: parent.width - 48px;
+                                                x: 44px;
+                                                y: 28px;
+                                                width: parent.width - 54px;
                                                 text: item.subtitle;
                                                 color: #bbbbbb;
-                                                font-size: 11px;
+                                                font-size: root.caption-size;
                                                 overflow: elide;
                                             }
                                             TouchArea {
@@ -1492,7 +1505,7 @@ style: root.menu-button-style;
                                         // has only one card, so a lone card stays half-width
                                         // instead of stretching across the whole row.
                                         if Math.mod(root.versions.length, 2) == 1 : Rectangle {
-                                            height: 44px;
+                                            height: 52px;
                                             col: 1;
                                             row: Math.floor(root.versions.length / 2);
                                             horizontal-stretch: 1;
@@ -1504,7 +1517,7 @@ style: root.menu-button-style;
                             if root.versions.length == 0 : Text {
                                 text: "No Minecraft versions yet.\nImport an APK or use installed Minecraft.";
                                 color: #bbbbbb;
-                                font-size: 18px;
+                                font-size: root.body-size;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                                 wrap: word-wrap;
@@ -1560,9 +1573,9 @@ style: root.menu-button-style;
                             }
                             Text {
                                 text: "Settings";
-                                color: #bbbbbb;
-                                font-size: 12px;
-                                font-weight: 600;
+                                color: white;
+                                font-size: root.heading2-size;
+                                font-weight: 700;
                                 horizontal-alignment: left;
                                 vertical-alignment: center;
                             }
@@ -1645,10 +1658,166 @@ style: root.menu-button-style;
                             width: 100%;
                             padding: 4px;
                             spacing: 10px;
-                            if root.settings-tab == 1 : Rectangle {
+                            if root.settings-tab == 1 : VerticalLayout {
                                 width: 100%;
-                                height: 1px;
-                                background: transparent;
+                                spacing: 10px;
+
+                                HorizontalLayout {
+                                    height: 34px;
+                                    spacing: 8px;
+                                    Rectangle {
+                                        width: 4px;
+                                        height: 22px;
+                                        border-radius: 2px;
+                                        background: root.theme-color;
+                                    }
+                                    Text {
+                                        text: "General";
+                                        color: white;
+                                        font-size: root.heading2-size;
+                                        font-weight: 700;
+                                        vertical-alignment: center;
+                                    }
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        background: transparent;
+                                    }
+                                    Text {
+                                        text: "Basic launcher appearance";
+                                        color: #ffffff80;
+                                        font-size: 12px;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                Rectangle {
+                                    width: 100%;
+                                    height: 196px;
+                                    background: root.theme-card-bg;
+                                    backdrop-blur: root.menu-card-blur * 1px;
+                                    border-width: 1px;
+                                    border-color: #ffffff26;
+                                    border-radius: root.card-radius * 1px;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 10px;
+                                        Text {
+                                            text: "Accent color";
+                                            color: white;
+                                            font-size: root.heading3-size;
+                                            font-weight: 600;
+                                        }
+                                        HorizontalLayout {
+                                            height: 38px;
+                                            spacing: 8px;
+                                            ColorSwatch {
+                                                swatch-color: #006400;
+                                                selected: root.theme-index == 0;
+                                                selected-color: root.theme-color;
+                                                clicked => {
+                                                    root.theme-index = 0;
+                                                    root.theme-color = #006400;
+                                                    root.custom-hex = "#006400";
+                                                }
+                                            }
+                                            ColorSwatch {
+                                                swatch-color: #007aff;
+                                                selected: root.theme-index == 1;
+                                                selected-color: root.theme-color;
+                                                clicked => {
+                                                    root.theme-index = 1;
+                                                    root.theme-color = #007aff;
+                                                    root.custom-hex = "#007aff";
+                                                }
+                                            }
+                                            ColorSwatch {
+                                                swatch-color: #7b2cff;
+                                                selected: root.theme-index == 2;
+                                                selected-color: root.theme-color;
+                                                clicked => {
+                                                    root.theme-index = 2;
+                                                    root.theme-color = #7b2cff;
+                                                    root.custom-hex = "#7b2cff";
+                                                }
+                                            }
+                                            ColorSwatch {
+                                                swatch-color: #ff3b30;
+                                                selected: root.theme-index == 3;
+                                                selected-color: root.theme-color;
+                                                clicked => {
+                                                    root.theme-index = 3;
+                                                    root.theme-color = #ff3b30;
+                                                    root.custom-hex = "#ff3b30";
+                                                }
+                                            }
+                                            ColorSwatch {
+                                                swatch-color: #ff9500;
+                                                selected: root.theme-index == 4;
+                                                selected-color: root.theme-color;
+                                                clicked => {
+                                                    root.theme-index = 4;
+                                                    root.theme-color = #ff9500;
+                                                    root.custom-hex = "#ff9500";
+                                                }
+                                            }
+                                            ColorSwatch {
+                                                swatch-color: #00a896;
+                                                selected: root.theme-index == 5;
+                                                selected-color: root.theme-color;
+                                                clicked => {
+                                                    root.theme-index = 5;
+                                                    root.theme-color = #00a896;
+                                                    root.custom-hex = "#00a896";
+                                                }
+                                            }
+                                            ColorSwatch {
+                                                swatch-color: #e83e8c;
+                                                selected: root.theme-index == 6;
+                                                selected-color: root.theme-color;
+                                                clicked => {
+                                                    root.theme-index = 6;
+                                                    root.theme-color = #e83e8c;
+                                                    root.custom-hex = "#e83e8c";
+                                                }
+                                            }
+                                        }
+                                        HorizontalLayout {
+                                            height: 40px;
+                                            spacing: 8px;
+                                            Rectangle {
+                                                horizontal-stretch: 1;
+                                                height: 40px;
+                                                border-radius: root.button-radius * 1px;
+                                                background: root.theme-dropdown-bg;
+                                                backdrop-blur: root.menu-blur * 1px;
+                                                border-width: 1px;
+                                                border-color: #ffffff26;
+                                                TextInput {
+                                                    x: 12px;
+                                                    y: 0;
+                                                    width: parent.width - 24px;
+                                                    height: parent.height;
+                                                    text <=> root.custom-hex;
+                                                    color: white;
+                                                    font-size: root.body-size;
+                                                    vertical-alignment: center;
+                                                    horizontal-alignment: left;
+                                                    single-line: true;
+                                                }
+                                            }
+                                            FlatButton {
+                                                style: root.menu-button-style;
+                                                width: 96px;
+                                                height: 40px;
+                                                radius: root.button-radius * 1px;
+                                                label: "Apply";
+                                                label-size: 13px;
+                                                accent-color: root.theme-color;
+                                                clicked => { root.apply-custom-color(); }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                             if root.settings-tab == 2 : VerticalLayout {
                                 width: 100%;
@@ -1666,7 +1835,7 @@ style: root.menu-button-style;
                                     Text {
                                         text: "Theme";
                                         color: white;
-                                        font-size: 22px;
+                                        font-size: root.heading2-size;
                                         font-weight: 700;
                                         vertical-alignment: center;
                                     }
@@ -1697,8 +1866,8 @@ style: root.menu-button-style;
                                         Text {
                                             text: "Background";
                                             color: white;
-                                            font-size: 17px;
-                                            font-weight: 700;
+                                            font-size: root.heading3-size;
+                                            font-weight: 600;
                                         }
                                         StyleRow {
                                             label: "Surface";
@@ -1754,8 +1923,8 @@ style: root.menu-button-style;
                                         Text {
                                             text: "Button";
                                             color: white;
-                                            font-size: 17px;
-                                            font-weight: 700;
+                                            font-size: root.heading3-size;
+                                            font-weight: 600;
                                         }
                                         StyleRow {
                                             label: "Button style";
@@ -1795,8 +1964,8 @@ style: root.menu-button-style;
                                         Text {
                                             text: "Card";
                                             color: white;
-                                            font-size: 17px;
-                                            font-weight: 700;
+                                            font-size: root.heading3-size;
+                                            font-weight: 600;
                                         }
                                         StyleRow {
                                             label: "Card style";
@@ -1830,8 +1999,8 @@ style: root.menu-button-style;
                                         Text {
                                             text: "Drop down";
                                             color: white;
-                                            font-size: 17px;
-                                            font-weight: 700;
+                                            font-size: root.heading3-size;
+                                            font-weight: 600;
                                         }
                                         StyleRow {
                                             label: "Drop down style";
@@ -1896,36 +2065,36 @@ style: root.menu-button-style;
                                         Text {
                                             text: "Text";
                                             color: white;
-                                            font-size: 17px;
-                                            font-weight: 700;
+                                            font-size: root.heading3-size;
+                                            font-weight: 600;
                                         }
                                         Text {
                                             text: "Heading 1";
                                             color: white;
-                                            font-size: 26px;
+                                            font-size: root.heading1-size;
                                             font-weight: 700;
                                         }
                                         Text {
                                             text: "Heading 2";
                                             color: #fffffff0;
-                                            font-size: 21px;
+                                            font-size: root.heading2-size;
                                             font-weight: 700;
                                         }
                                         Text {
                                             text: "Heading 3";
                                             color: #ffffffd9;
-                                            font-size: 17px;
+                                            font-size: root.heading3-size;
                                             font-weight: 600;
                                         }
                                         Text {
                                             text: "Body text";
                                             color: #ffffffb3;
-                                            font-size: 14px;
+                                            font-size: root.body-size;
                                         }
                                         Text {
                                             text: "Caption";
                                             color: #ffffff80;
-                                            font-size: 11px;
+                                            font-size: root.caption-size;
                                         }
                                     }
                                 }
@@ -1945,8 +2114,8 @@ style: root.menu-button-style;
                                         Text {
                                             text: "Options";
                                             color: white;
-                                            font-size: 17px;
-                                            font-weight: 700;
+                                            font-size: root.heading3-size;
+                                            font-weight: 600;
                                         }
                                         StyleRow {
                                             label: "Toggle style";
@@ -2041,9 +2210,9 @@ style: root.menu-button-style;
                             }
                             Text {
                                 text: "Plugins";
-                                color: #bbbbbb;
-                                font-size: 12px;
-                                font-weight: 600;
+                                color: white;
+                                font-size: root.heading2-size;
+                                font-weight: 700;
                                 horizontal-alignment: left;
                                 vertical-alignment: center;
                             }
@@ -2113,7 +2282,7 @@ style: root.menu-button-style;
                                             backdrop-blur: root.menu-card-blur * 1px;
                                             border-width: 1px;
                                             border-color: item.enabled ? root.theme-color : #ffffff26;
-                                            border-radius: root.button-radius * 1px;
+                                            border-radius: root.card-radius * 1px;
                                             if item.enabled : Rectangle {
                                                 x: 0;
                                                 y: 0;
@@ -2219,7 +2388,7 @@ style: root.menu-button-style;
                             if root.plugins.length == 0 : Text {
                                 text: "No plugins yet.\nImport a plugin JSON file to add features to Mode Menu.";
                                 color: #bbbbbb;
-                                font-size: 16px;
+                                font-size: root.body-size;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                                 wrap: word-wrap;
@@ -2269,9 +2438,9 @@ style: root.menu-button-style;
                             }
                             Text {
                                 text: "Library";
-                                color: #bbbbbb;
-                                font-size: 12px;
-                                font-weight: 600;
+                                color: white;
+                                font-size: root.heading2-size;
+                                font-weight: 700;
                                 horizontal-alignment: left;
                                 vertical-alignment: center;
                             }
@@ -2331,8 +2500,8 @@ style: root.menu-button-style;
                             Text {
                                 text: root.library-tabs[root.library-tab];
                                 color: white;
-                                font-size: 22px;
-                                font-weight: 600;
+                                font-size: root.heading2-size;
+                                font-weight: 700;
                                 vertical-alignment: center;
                                 horizontal-alignment: left;
                             }
@@ -2376,16 +2545,17 @@ style: root.menu-button-style;
                                     width: 34px;
                                     height: 34px;
                                     border-radius: root.button-radius * 1px;
-                                    background: option-import-ta.pressed ? #ffffff33 : (option-import-ta.has-hover ? #ffffff26 : #ffffff12);
-                                    border-width: 1px;
-                                    border-color: #ffffff33;
+                                    background: option-import-ta.pressed ? root.theme-button-bg-pressed : (option-import-ta.has-hover ? root.theme-button-bg-hover : root.theme-button-bg);
+                                    border-width: root.theme-button-border-width;
+                                    border-color: root.theme-button-border;
+                                    backdrop-blur: root.theme-button-blur;
                                     Image {
                                         x: (parent.width - self.width) / 2;
                                         y: (parent.height - self.height) / 2;
                                         width: 18px;
                                         height: 18px;
                                         source: @image-url("upload.svg");
-                                        colorize: white;
+                                        colorize: root.theme-button-icon;
                                     }
                                     option-import-ta := TouchArea {
                                         clicked => { root.options-import-requested(); }
@@ -2395,16 +2565,17 @@ style: root.menu-button-style;
                                     width: 34px;
                                     height: 34px;
                                     border-radius: root.button-radius * 1px;
-                                    background: option-export-ta.pressed ? #ffffff33 : (option-export-ta.has-hover ? #ffffff26 : #ffffff12);
-                                    border-width: 1px;
-                                    border-color: #ffffff33;
+                                    background: option-export-ta.pressed ? root.theme-button-bg-pressed : (option-export-ta.has-hover ? root.theme-button-bg-hover : root.theme-button-bg);
+                                    border-width: root.theme-button-border-width;
+                                    border-color: root.theme-button-border;
+                                    backdrop-blur: root.theme-button-blur;
                                     Image {
                                         x: (parent.width - self.width) / 2;
                                         y: (parent.height - self.height) / 2;
                                         width: 18px;
                                         height: 18px;
                                         source: @image-url("download.svg");
-                                        colorize: white;
+                                        colorize: root.theme-button-icon;
                                     }
                                     option-export-ta := TouchArea {
                                         clicked => { root.options-export-requested(); }
@@ -2414,16 +2585,17 @@ style: root.menu-button-style;
                                     width: 136px;
                                     height: 34px;
                                     border-radius: root.button-radius * 1px;
-                                    background: option-reset-ta.pressed ? #bbbbbb : (option-reset-ta.has-hover ? #e0e0e0 : root.theme-color);
-                                    border-width: 1px;
-                                    border-color: root.theme-color;
+                                    background: option-reset-ta.pressed ? root.theme-button-bg-pressed : (option-reset-ta.has-hover ? root.theme-button-bg-hover : root.theme-button-bg);
+                                    border-width: root.theme-button-border-width;
+                                    border-color: root.theme-button-border;
+                                    backdrop-blur: root.theme-button-blur;
                                     Image {
                                         x: 10px;
                                         y: (parent.height - 16px) / 2;
                                         width: 16px;
                                         height: 16px;
                                         source: @image-url("reset.svg");
-                                        colorize: black;
+                                        colorize: root.theme-button-icon;
                                     }
                                     Text {
                                         x: 32px;
@@ -2431,7 +2603,7 @@ style: root.menu-button-style;
                                         width: parent.width - 40px;
                                         height: parent.height;
                                         text: "Reset All";
-                                        color: black;
+                                        color: root.theme-button-fg;
                                         font-size: 13px;
                                         font-weight: 600;
                                         vertical-alignment: center;
@@ -2448,7 +2620,8 @@ style: root.menu-button-style;
                             width: 100%;
                             height: 38px;
                             border-radius: root.button-radius * 1px;
-                            background: #ffffff12;
+                            background: root.theme-dropdown-bg;
+                            backdrop-blur: root.menu-blur * 1px;
                             border-width: 1px;
                             border-color: #ffffff26;
                             Text {
@@ -2715,8 +2888,9 @@ style: root.menu-button-style;
                                                     y: 36px;
                                                     width: parent.width - 106px;
                                                     height: 38px;
-                                                    border-radius: 4px;
-                                                    background: #ffffff12;
+                                                    border-radius: root.button-radius * 1px;
+                                                    background: root.theme-dropdown-bg;
+                                                    backdrop-blur: root.menu-blur * 1px;
                                                     border-width: 1px;
                                                     border-color: item.has-default ? root.theme-color : #ffffff33;
                                                     TextInput {
@@ -2738,19 +2912,20 @@ style: root.menu-button-style;
                                                     y: 36px;
                                                     width: 80px;
                                                     height: 38px;
-                                                    border-radius: 4px;
+                                                    border-radius: root.button-radius * 1px;
                                                     background: item.has-default
-                                                        ? (option-default-ta.pressed ? #ffffff33 : (option-default-ta.has-hover ? #ffffff26 : #ffffff1a))
+                                                        ? (option-default-ta.pressed ? root.theme-button-bg-pressed : (option-default-ta.has-hover ? root.theme-button-bg-hover : root.theme-button-bg))
                                                         : #ffffff0d;
-                                                    border-width: 1px;
-                                                    border-color: item.has-default ? root.theme-color : #ffffff22;
+                                                    border-width: root.theme-button-border-width;
+                                                    border-color: item.has-default ? root.theme-button-border : #ffffff22;
+                                                    backdrop-blur: root.theme-button-blur;
                                                     Text {
                                                         x: 6px;
                                                         y: 0;
                                                         width: parent.width - 12px;
                                                         height: parent.height;
                                                         text: item.has-default ? item.default-value : "—";
-                                                        color: item.has-default ? white : #777777;
+                                                        color: item.has-default ? root.theme-button-fg : #777777;
                                                         font-size: 13px;
                                                         font-weight: 600;
                                                         horizontal-alignment: center;
@@ -2785,7 +2960,7 @@ style: root.menu-button-style;
                                             ? "No servers added in Minecraft yet.\nTap Add Server to add one."
                                             : "No items added in Minecraft yet.\nUse Import to add one."));
                                 color: #bbbbbb;
-                                font-size: 16px;
+                                font-size: root.body-size;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                                 wrap: word-wrap;
@@ -2815,7 +2990,8 @@ style: root.menu-button-style;
             width: min(460px, root.width - 48px);
             height: 290px;
             border-radius: root.card-radius * 1px;
-            background: #1a1a1af2;
+            background: root.theme-overlay-bg;
+            backdrop-blur: root.menu-card-blur * 1px;
             border-width: 1px;
             border-color: root.theme-color;
             VerticalLayout {
@@ -2826,7 +3002,7 @@ style: root.menu-button-style;
                     height: 28px;
                     text: "Add Server";
                     color: white;
-                    font-size: 20px;
+                    font-size: root.heading2-size;
                     font-weight: 700;
                     vertical-alignment: center;
                 }
@@ -2840,9 +3016,11 @@ style: root.menu-button-style;
                 Rectangle {
                     width: 100%;
                     height: 42px;
-                    border-radius: 0px;
-                    background: transparent;
-                    border-width: 0px;
+                    border-radius: root.button-radius * 1px;
+                    background: root.theme-dropdown-bg;
+                    backdrop-blur: root.menu-blur * 1px;
+                    border-width: 1px;
+                    border-color: #ffffff26;
                     Rectangle {
                         x: 0;
                         y: parent.height - 1px;
@@ -2873,9 +3051,11 @@ style: root.menu-button-style;
                 Rectangle {
                     width: 100%;
                     height: 42px;
-                    border-radius: 0px;
-                    background: transparent;
-                    border-width: 0px;
+                    border-radius: root.button-radius * 1px;
+                    background: root.theme-dropdown-bg;
+                    backdrop-blur: root.menu-blur * 1px;
+                    border-width: 1px;
+                    border-color: #ffffff26;
                     Rectangle {
                         x: 0;
                         y: parent.height - 1px;
@@ -2953,7 +3133,7 @@ style: root.menu-button-style;
                 Text {
                     text: "Launching Minecraft";
                     color: white;
-                    font-size: 20px;
+                    font-size: root.heading2-size;
                     font-weight: 700;
                     vertical-alignment: center;
                 }
@@ -3029,7 +3209,7 @@ style: root.menu-button-style;
                         Text {
                             text: root.launch-failed ? "Launch Failed" : "Launching Minecraft";
                             color: white;
-                            font-size: root.height < 420px ? 18px : 24px;
+                            font-size: root.height < 420px ? root.heading3-size : root.heading2-size;
                             font-weight: 700;
                             horizontal-alignment: center;
                             wrap: word-wrap;
@@ -3121,7 +3301,7 @@ style: root.menu-button-style;
                             padding: 12px;
                             spacing: 6px;
                             HorizontalLayout {
-                                height: 20px;
+                                height: 24px;
                                 spacing: 8px;
                                 VerticalLayout {
                                     alignment: center;
@@ -3135,8 +3315,8 @@ style: root.menu-button-style;
                                 Text {
                                     text: "Environment & Resources";
                                     color: white;
-                                    font-size: 14px;
-                                    font-weight: 700;
+                                    font-size: root.heading3-size;
+                                    font-weight: 600;
                                     vertical-alignment: center;
                                 }
                                 Rectangle {
@@ -3175,7 +3355,7 @@ style: root.menu-button-style;
                             padding: 12px;
                             spacing: 8px;
                             HorizontalLayout {
-                                height: 22px;
+                                height: 24px;
                                 spacing: 8px;
                                 VerticalLayout {
                                     alignment: center;
@@ -3189,8 +3369,8 @@ style: root.menu-button-style;
                                 Text {
                                     text: "Launch Log";
                                     color: white;
-                                    font-size: 14px;
-                                    font-weight: 700;
+                                    font-size: root.heading3-size;
+                                    font-weight: 600;
                                     vertical-alignment: center;
                                 }
                                 Rectangle {
@@ -3216,10 +3396,11 @@ style: root.menu-button-style;
                             }
                             Rectangle {
                                 vertical-stretch: 1;
-                                background: #00000080;
+                                background: root.theme-surface-bg;
+                                backdrop-blur: root.background-blur * 1px;
                                 border-width: 1px;
                                 border-color: #ffffff1a;
-                                border-radius: 8px;
+                                border-radius: root.button-radius * 1px;
                                 clip: true;
                                 Flickable {
                                     width: 100%;
@@ -3288,7 +3469,7 @@ style: root.menu-button-style;
                     Text {
                         text: "Emotes";
                         color: white;
-                        font-size: 20px;
+                        font-size: root.heading2-size;
                         font-weight: 700;
                         vertical-alignment: center;
                         horizontal-alignment: left;
@@ -3301,12 +3482,13 @@ style: root.menu-button-style;
                         width: 30px;
                         height: 30px;
                         border-radius: 15px;
-                        background: close-emote-ta.pressed ? #ffffff26 : #ffffff12;
-                        border-width: 1px;
-                        border-color: #ffffff33;
+                        background: close-emote-ta.pressed ? root.theme-button-bg-pressed : (close-emote-ta.has-hover ? root.theme-button-bg-hover : root.theme-button-bg);
+                        border-width: root.theme-button-border-width;
+                        border-color: root.theme-button-border;
+                        backdrop-blur: root.theme-button-blur;
                         Text {
                             text: "x";
-                            color: white;
+                            color: root.theme-button-fg;
                             font-size: 16px;
                             font-weight: 700;
                             horizontal-alignment: center;
@@ -3333,6 +3515,9 @@ style: root.menu-button-style;
                                 icon: @image-url("emote_stand.svg");
                                 selected: root.selected-emote == 0;
                                 accent-color: root.theme-color;
+                                surface: root.theme-card-bg;
+                                radius: root.card-radius * 1px;
+                                blur: root.menu-card-blur * 1px;
                                 clicked => {
                                     root.selected-emote = 0;
                                     root.emote-menu-open = false;
@@ -3345,6 +3530,9 @@ style: root.menu-button-style;
                                 icon: @image-url("emote_walk.svg");
                                 selected: root.selected-emote == 1;
                                 accent-color: root.theme-color;
+                                surface: root.theme-card-bg;
+                                radius: root.card-radius * 1px;
+                                blur: root.menu-card-blur * 1px;
                                 clicked => {
                                     root.selected-emote = 1;
                                     root.emote-menu-open = false;
@@ -3357,6 +3545,9 @@ style: root.menu-button-style;
                                 icon: @image-url("emote_hi.svg");
                                 selected: root.selected-emote == 2;
                                 accent-color: root.theme-color;
+                                surface: root.theme-card-bg;
+                                radius: root.card-radius * 1px;
+                                blur: root.menu-card-blur * 1px;
                                 clicked => {
                                     root.selected-emote = 2;
                                     root.emote-menu-open = false;
@@ -3369,6 +3560,9 @@ style: root.menu-button-style;
                                 icon: @image-url("emote_clap.svg");
                                 selected: root.selected-emote == 3;
                                 accent-color: root.theme-color;
+                                surface: root.theme-card-bg;
+                                radius: root.card-radius * 1px;
+                                blur: root.menu-card-blur * 1px;
                                 clicked => {
                                     root.selected-emote = 3;
                                     root.emote-menu-open = false;
@@ -3381,6 +3575,9 @@ style: root.menu-button-style;
                                 icon: @image-url("emote_run.svg");
                                 selected: root.selected-emote == 4;
                                 accent-color: root.theme-color;
+                                surface: root.theme-card-bg;
+                                radius: root.card-radius * 1px;
+                                blur: root.menu-card-blur * 1px;
                                 clicked => {
                                     root.selected-emote = 4;
                                     root.emote-menu-open = false;
@@ -3436,7 +3633,7 @@ style: root.menu-button-style;
                     Text {
                         text: "Skins";
                         color: white;
-                        font-size: 20px;
+                        font-size: root.heading2-size;
                         font-weight: 700;
                         vertical-alignment: center;
                         horizontal-alignment: left;
@@ -3449,12 +3646,13 @@ style: root.menu-button-style;
                         width: 30px;
                         height: 30px;
                         border-radius: 15px;
-                        background: close-skin-ta.pressed ? #ffffff26 : #ffffff12;
-                        border-width: 1px;
-                        border-color: #ffffff33;
+                        background: close-skin-ta.pressed ? root.theme-button-bg-pressed : (close-skin-ta.has-hover ? root.theme-button-bg-hover : root.theme-button-bg);
+                        border-width: root.theme-button-border-width;
+                        border-color: root.theme-button-border;
+                        backdrop-blur: root.theme-button-blur;
                         Text {
                             text: "x";
-                            color: white;
+                            color: root.theme-button-fg;
                             font-size: 16px;
                             font-weight: 700;
                             horizontal-alignment: center;
@@ -3491,6 +3689,9 @@ style: root.menu-button-style;
                                 label: "Default";
                                 selected: root.player-skin == 0;
                                 accent-color: root.theme-color;
+                                surface: root.theme-card-bg;
+                                radius: root.card-radius * 1px;
+                                blur: root.menu-card-blur * 1px;
                                 clicked => {
                                     root.player-skin = 0;
                                     root.skin-menu-open = false;
@@ -3509,6 +3710,9 @@ style: root.menu-button-style;
                                 label: "Custom";
                                 selected: root.player-skin == 2;
                                 accent-color: root.theme-color;
+                                surface: root.theme-card-bg;
+                                radius: root.card-radius * 1px;
+                                blur: root.menu-card-blur * 1px;
                                 clicked => {
                                     root.player-skin = 2;
                                     root.skin-menu-open = false;
@@ -3517,8 +3721,9 @@ style: root.menu-button-style;
                             Rectangle {
                                 horizontal-stretch: 1;
                                 vertical-stretch: 1;
-                                border-radius: 6px;
-                                background: import-skin-ta.pressed ? #ffffff26 : (import-skin-ta.has-hover ? #ffffff18 : #ffffff0d);
+                                border-radius: root.card-radius * 1px;
+                                backdrop-blur: root.menu-card-blur * 1px;
+                                background: import-skin-ta.pressed ? #ffffff26 : (import-skin-ta.has-hover ? #ffffff18 : root.theme-card-bg);
                                 border-width: 1px;
                                 border-color: import-skin-ta.has-hover ? root.theme-color : #ffffff33;
                                 VerticalLayout {
