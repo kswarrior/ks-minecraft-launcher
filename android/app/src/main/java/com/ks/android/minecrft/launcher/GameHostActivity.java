@@ -364,6 +364,7 @@ public class GameHostActivity extends MainActivity {
     private float syntheticTouchAccumY;
     private float syntheticTouchLookRemainderX;
     private float syntheticTouchLookRemainderY;
+    private float syntheticTouchScrollRemainder;
     private boolean syntheticTouchMoved;
     private boolean syntheticTouchGameplay;
     private boolean syntheticTouchPrimaryDown;
@@ -7998,6 +7999,20 @@ public class GameHostActivity extends MainActivity {
         syntheticTouchAccumY = 0f;
         syntheticTouchLookRemainderX = 0f;
         syntheticTouchLookRemainderY = 0f;
+        syntheticTouchScrollRemainder = 0f;
+    }
+
+    private void queueTouchGuiScroll(float dy) {
+        if (dy == 0f) {
+            return;
+        }
+        syntheticTouchScrollRemainder += dy;
+        float step = Math.max(1f, dp(30));
+        while (Math.abs(syntheticTouchScrollRemainder) >= step) {
+            float vertical = syntheticTouchScrollRemainder > 0f ? 1f : -1f;
+            syntheticTouchScrollRemainder -= vertical * step;
+            sendControlMouseScroll(vertical);
+        }
     }
 
     private void queueSyntheticLookMove(float dx, float dy) {
@@ -8024,6 +8039,7 @@ public class GameHostActivity extends MainActivity {
         syntheticTouchLastY = y;
         syntheticTouchAccumX = 0f;
         syntheticTouchAccumY = 0f;
+        syntheticTouchScrollRemainder = 0f;
         syntheticTouchMoved = false;
         syntheticTouchHoldTriggered = false;
         syntheticTouchGameplay = isGameplayInputMode();
@@ -8209,6 +8225,7 @@ public class GameHostActivity extends MainActivity {
                     }
                 } else {
                     sendSyntheticMouseButtonMove(x, y, dx, dy);
+                    queueTouchGuiScroll(dy);
                 }
                 return true;
             }
