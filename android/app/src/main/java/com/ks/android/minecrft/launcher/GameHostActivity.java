@@ -11707,6 +11707,13 @@ public class GameHostActivity extends MainActivity {
 
     private void applyDefaultGameOptions() {
         try {
+            LinkedHashMap<String, String> defaults = new LinkedHashMap<>();
+            defaults.put("gfx_ui_profile", "0"); // Classic UI profile
+            defaults.put("gfx_gamma", "1"); // Brightness 100%
+            defaults.put("gfx_hidepaperdoll", "0"); // Paper doll visible
+            defaults.put("camera_shake", "0"); // Camera shake off
+            defaults.put("gfx_classic_box_selection", "1"); // Block outline on
+
             ArrayList<File> candidates = new ArrayList<>();
             for (File base : new File[] { gameExternalDir, gameFilesDir }) {
                 if (base == null) {
@@ -11736,12 +11743,13 @@ public class GameHostActivity extends MainActivity {
                     : "";
             String newline = content.contains("\r\n") ? "\r\n" : "\n";
             ArrayList<String> lines = new ArrayList<>();
-            boolean sawUiProfile = false;
+            HashSet<String> applied = new HashSet<>();
             for (String line : content.split("\r?\n", -1)) {
-                if (line.startsWith("gfx_ui_profile:")) {
-                    if (!sawUiProfile) {
-                        lines.add("gfx_ui_profile:0");
-                        sawUiProfile = true;
+                int colon = line.indexOf(':');
+                String key = colon > 0 ? line.substring(0, colon).trim() : "";
+                if (defaults.containsKey(key)) {
+                    if (applied.add(key)) {
+                        lines.add(key + ":" + defaults.get(key));
                     }
                     continue;
                 }
@@ -11750,8 +11758,10 @@ public class GameHostActivity extends MainActivity {
             while (!lines.isEmpty() && lines.get(lines.size() - 1).isEmpty()) {
                 lines.remove(lines.size() - 1);
             }
-            if (!sawUiProfile) {
-                lines.add("gfx_ui_profile:0");
+            for (Map.Entry<String, String> entry : defaults.entrySet()) {
+                if (!applied.contains(entry.getKey())) {
+                    lines.add(entry.getKey() + ":" + entry.getValue());
+                }
             }
             StringBuilder out = new StringBuilder();
             for (String line : lines) {
@@ -11772,7 +11782,7 @@ public class GameHostActivity extends MainActivity {
             try (FileOutputStream stream = new FileOutputStream(target)) {
                 stream.write(updated.getBytes(StandardCharsets.UTF_8));
             }
-            Log.i(TAG, "Applied default Minecraft options (Classic UI profile) to "
+            Log.i(TAG, "Applied default Minecraft options to "
                     + target.getAbsolutePath());
         } catch (Throwable error) {
             Log.w(TAG, "Unable to apply default Minecraft options", error);
