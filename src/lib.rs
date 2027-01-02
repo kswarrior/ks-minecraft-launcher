@@ -1666,7 +1666,7 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
     }
     {
         let weak = ui.as_weak();
-        ui.on_add_server_requested(move |name, address| {
+        ui.on_add_server_requested(move |name, address, port| {
             let Some(ui) = weak.upgrade() else { return };
             let version_id = state()
                 .and_then(|st| match st.lock() {
@@ -1682,16 +1682,55 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
                 &version_id,
                 name.as_str(),
                 address.as_str(),
+                port.as_str(),
             ) {
                 Ok(()) => {
                     ui.set_server_form_open(false);
                     ui.set_server_name_input(SharedString::default());
                     ui.set_server_address_input(SharedString::default());
+                    ui.set_server_port_input(SharedString::from("19132"));
+                    ui.set_server_edit_key(SharedString::default());
                     ui.set_pack_status(SharedString::from("Server added"));
                     refresh_packs(&ui);
                 }
                 Err(error) => {
                     ui.set_pack_status(SharedString::from(format!("Could not add server: {error}").as_str()));
+                }
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_update_server_requested(move |key, name, address, port| {
+            let Some(ui) = weak.upgrade() else { return };
+            let version_id = state()
+                .and_then(|st| match st.lock() {
+                    Ok(guard) => Some(guard.selected_id.clone()),
+                    Err(_) => None,
+                })
+                .unwrap_or_default();
+            if version_id.is_empty() {
+                ui.set_pack_status(SharedString::from("Select a Minecraft version first"));
+                return;
+            }
+            match platform::host_update_server(
+                &version_id,
+                key.as_str(),
+                name.as_str(),
+                address.as_str(),
+                port.as_str(),
+            ) {
+                Ok(()) => {
+                    ui.set_server_form_open(false);
+                    ui.set_server_name_input(SharedString::default());
+                    ui.set_server_address_input(SharedString::default());
+                    ui.set_server_port_input(SharedString::from("19132"));
+                    ui.set_server_edit_key(SharedString::default());
+                    ui.set_pack_status(SharedString::from("Server updated"));
+                    refresh_packs(&ui);
+                }
+                Err(error) => {
+                    ui.set_pack_status(SharedString::from(format!("Could not update server: {error}").as_str()));
                 }
             }
         });

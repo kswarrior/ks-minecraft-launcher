@@ -458,7 +458,12 @@ pub fn host_list_servers_json(version_id: &str) -> Result<String, String> {
     }
 }
 
-pub fn host_add_server(version_id: &str, name: &str, address: &str) -> Result<(), String> {
+pub fn host_add_server(
+    version_id: &str,
+    name: &str,
+    address: &str,
+    port: &str,
+) -> Result<(), String> {
     let vm = vm()?;
     let (mut guard, activity) = activity_and_env(vm)?;
     let env: &mut JNIEnv = &mut guard;
@@ -472,21 +477,84 @@ pub fn host_add_server(version_id: &str, name: &str, address: &str) -> Result<()
     let address_value = env
         .new_string(address)
         .map_err(|e| format!("new_string failed: {e}"))?;
+    let port_value = env
+        .new_string(port)
+        .map_err(|e| format!("new_string failed: {e}"))?;
     let res = env.call_static_method(
         host_class,
         "addServer",
-        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
         &[
             JValue::Object(activity.as_obj()),
             JValue::Object(&version),
             JValue::Object(&name_value),
             JValue::Object(&address_value),
+            JValue::Object(&port_value),
         ],
     );
     if res.is_err() || env.exception_check().unwrap_or(false) {
         return Err(java_exception_text(env));
     }
     match res.map_err(|e| format!("addServer failed: {e}"))? {
+        JValueOwned::Object(o) if !o.is_null() => {
+            let s = JString::from(o);
+            let text = env
+                .get_string(&s)
+                .map(|v| v.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if text.is_empty() {
+                Ok(())
+            } else {
+                Err(text)
+            }
+        }
+        _ => Ok(()),
+    }
+}
+
+pub fn host_update_server(
+    version_id: &str,
+    key: &str,
+    name: &str,
+    address: &str,
+    port: &str,
+) -> Result<(), String> {
+    let vm = vm()?;
+    let (mut guard, activity) = activity_and_env(vm)?;
+    let env: &mut JNIEnv = &mut guard;
+    let host_class = host_class()?;
+    let version = env
+        .new_string(version_id)
+        .map_err(|e| format!("new_string failed: {e}"))?;
+    let key_value = env
+        .new_string(key)
+        .map_err(|e| format!("new_string failed: {e}"))?;
+    let name_value = env
+        .new_string(name)
+        .map_err(|e| format!("new_string failed: {e}"))?;
+    let address_value = env
+        .new_string(address)
+        .map_err(|e| format!("new_string failed: {e}"))?;
+    let port_value = env
+        .new_string(port)
+        .map_err(|e| format!("new_string failed: {e}"))?;
+    let res = env.call_static_method(
+        host_class,
+        "updateServer",
+        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+        &[
+            JValue::Object(activity.as_obj()),
+            JValue::Object(&version),
+            JValue::Object(&key_value),
+            JValue::Object(&name_value),
+            JValue::Object(&address_value),
+            JValue::Object(&port_value),
+        ],
+    );
+    if res.is_err() || env.exception_check().unwrap_or(false) {
+        return Err(java_exception_text(env));
+    }
+    match res.map_err(|e| format!("updateServer failed: {e}"))? {
         JValueOwned::Object(o) if !o.is_null() => {
             let s = JString::from(o);
             let text = env

@@ -686,6 +686,8 @@ export component AppWindow inherits Window {
     in-out property <bool> server-form-open: false;
     in-out property <string> server-name-input: "";
     in-out property <string> server-address-input: "";
+    in-out property <string> server-port-input: "19132";
+    in-out property <string> server-edit-key: "";
     in-out property <bool> pack-importing: false;
     in-out property <float> pack-progress: 0.0;
     in-out property <string> pack-status: "";
@@ -808,7 +810,8 @@ export component AppWindow inherits Window {
     callback import-cancel-requested();
     callback import-background-toggle();
     callback import-pack-requested(int);
-    callback add-server-requested(string, string);
+    callback add-server-requested(string, string, string);
+    callback update-server-requested(string, string, string, string);
     callback delete-server-requested(string);
     callback delete-pack-requested(int, string);
     callback refresh-options-requested();
@@ -2910,6 +2913,8 @@ outline-color: root.theme-border-color;
                                     root.pack-status = "";
                                     root.server-name-input = "";
                                     root.server-address-input = "";
+                                    root.server-port-input = "19132";
+                                    root.server-edit-key = "";
                                     root.server-form-open = true;
                                 }
                             }
@@ -3191,7 +3196,7 @@ outline-color: root.theme-border-color;
                                                 Text {
                                                     x: 76px;
                                                     y: 9px;
-                                                    width: parent.width - 114px;
+                                                    width: parent.width - 114px - (root.library-tab == 4 ? 28px : 0px);
                                                     text: item.name;
                                                     color: root.body-color;
                                                     font-size: root.body-size;
@@ -3201,9 +3206,9 @@ outline-color: root.theme-border-color;
                                                 Text {
                                                     x: 76px;
                                                     y: 31px;
-                                                    width: parent.width - 114px;
+                                                    width: parent.width - 114px - (root.library-tab == 4 ? 28px : 0px);
                                                     text: root.library-tab == 4
-                                                        ? item.version
+                                                        ? (item.version == "" ? "IP -" : "IP " + item.version)
                                                         : (item.version == "" ? "Version -" : "Version " + item.version);
                                                     color: root.theme-color;
                                                     font-size: 12px;
@@ -3213,11 +3218,39 @@ outline-color: root.theme-border-color;
                                                 Text {
                                                     x: 76px;
                                                     y: 50px;
-                                                    width: parent.width - 114px;
-                                                    text: item.description;
+                                                    width: parent.width - 114px - (root.library-tab == 4 ? 28px : 0px);
+                                                    text: root.library-tab == 4
+                                                        ? (item.description == "" ? "Port -" : "Port " + item.description)
+                                                        : item.description;
                                                     color: root.caption-color;
                                                     font-size: root.caption-size;
                                                     overflow: elide;
+                                                }
+                                                if root.library-tab == 4 : Rectangle {
+                                                    x: parent.width - 62px;
+                                                    y: 8px;
+                                                    width: 26px;
+                                                    height: 26px;
+                                                    border-radius: root.button-radius * 1px;
+                                                    background: server-edit-ta.pressed ? #ffffff26 : (server-edit-ta.has-hover ? #ffffff1f : transparent);
+                                                    Image {
+                                                        x: (parent.width - self.width) / 2;
+                                                        y: (parent.height - self.height) / 2;
+                                                        width: 16px;
+                                                        height: 16px;
+                                                        source: @image-url("edit.svg");
+                                                        colorize: #bbbbbb;
+                                                    }
+                                                    server-edit-ta := TouchArea {
+                                                        clicked => {
+                                                            root.server-edit-key = item.id;
+                                                            root.server-name-input = item.name;
+                                                            root.server-address-input = item.version;
+                                                            root.server-port-input = item.description;
+                                                            root.pack-status = "";
+                                                            root.server-form-open = true;
+                                                        }
+                                                    }
                                                 }
                                                 Rectangle {
                                                     x: parent.width - 34px;
@@ -3381,7 +3414,7 @@ outline-color: root.theme-border-color;
                 Text {
                     width: 100%;
                     height: 28px;
-                    text: "Add Server";
+                    text: root.server-edit-key == "" ? "Add Server" : "Edit Server";
                     color: root.heading2-color;
                     font-size: root.heading2-size;
                     font-weight: 700;
@@ -3422,39 +3455,86 @@ outline-color: root.theme-border-color;
                         single-line: true;
                     }
                 }
-                Text {
+                HorizontalLayout {
                     width: 100%;
-                    text: "Server Address (host or host:port)";
-                    color: root.caption-color;
-                    font-size: root.caption-size;
-                    font-weight: 600;
-                }
-                Rectangle {
-                    width: 100%;
-                    height: 42px;
-                    border-radius: root.input-radius * 1px;
-                    background: root.theme-dropdown-bg;
-                    backdrop-blur: root.menu-blur * 1px;
-                    border-width: 1px;
-                    border-color: root.theme-border-color;
-                    Rectangle {
-                        x: 0;
-                        y: parent.height - 1px;
-                        width: parent.width;
-                        height: 1px;
-                        background: root.theme-color;
+                    spacing: 10px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 8px;
+                        Text {
+                            width: 100%;
+                            text: "Server IP";
+                            color: root.caption-color;
+                            font-size: root.caption-size;
+                            font-weight: 600;
+                        }
+                        Rectangle {
+                            width: 100%;
+                            height: 42px;
+                            border-radius: root.input-radius * 1px;
+                            background: root.theme-dropdown-bg;
+                            backdrop-blur: root.menu-blur * 1px;
+                            border-width: 1px;
+                            border-color: root.theme-border-color;
+                            Rectangle {
+                                x: 0;
+                                y: parent.height - 1px;
+                                width: parent.width;
+                                height: 1px;
+                                background: root.theme-color;
+                            }
+                            TextInput {
+                                x: 12px;
+                                y: 0;
+                                width: parent.width - 24px;
+                                height: parent.height;
+                                text <=> root.server-address-input;
+                                color: root.body-color;
+                                font-size: root.body-size;
+                                vertical-alignment: center;
+                                horizontal-alignment: left;
+                                single-line: true;
+                            }
+                        }
                     }
-                    TextInput {
-                        x: 12px;
-                        y: 0;
-                        width: parent.width - 24px;
-                        height: parent.height;
-                        text <=> root.server-address-input;
-                        color: root.body-color;
-                        font-size: root.body-size;
-                        vertical-alignment: center;
-                        horizontal-alignment: left;
-                        single-line: true;
+                    VerticalLayout {
+                        width: 110px;
+                        spacing: 8px;
+                        Text {
+                            width: 100%;
+                            text: "Port";
+                            color: root.caption-color;
+                            font-size: root.caption-size;
+                            font-weight: 600;
+                        }
+                        Rectangle {
+                            width: 100%;
+                            height: 42px;
+                            border-radius: root.input-radius * 1px;
+                            background: root.theme-dropdown-bg;
+                            backdrop-blur: root.menu-blur * 1px;
+                            border-width: 1px;
+                            border-color: root.theme-border-color;
+                            Rectangle {
+                                x: 0;
+                                y: parent.height - 1px;
+                                width: parent.width;
+                                height: 1px;
+                                background: root.theme-color;
+                            }
+                            TextInput {
+                                x: 12px;
+                                y: 0;
+                                width: parent.width - 24px;
+                                height: parent.height;
+                                text <=> root.server-port-input;
+                                color: root.body-color;
+                                font-size: root.body-size;
+                                vertical-alignment: center;
+                                horizontal-alignment: left;
+                                single-line: true;
+                            }
+                        }
                     }
                 }
                 Rectangle {
@@ -3476,6 +3556,7 @@ outline-color: root.theme-border-color;
                         accent-color: #555555;
                         clicked => {
                             root.server-form-open = false;
+                            root.server-edit-key = "";
                             root.pack-status = "";
                         }
                     }
@@ -3484,12 +3565,16 @@ style: root.menu-button-style;
 outline-color: root.theme-border-color;
                         horizontal-stretch: 1;
                         height: 40px;
-                        label: "Add Server";
+                        label: root.server-edit-key == "" ? "Add Server" : "Save Changes";
                         label-size: 14px;
                         radius: root.button-radius * 1px;
                         accent-color: root.theme-color;
                         clicked => {
-                            root.add-server-requested(root.server-name-input, root.server-address-input);
+                            if root.server-edit-key == "" {
+                                root.add-server-requested(root.server-name-input, root.server-address-input, root.server-port-input);
+                            } else {
+                                root.update-server-requested(root.server-edit-key, root.server-name-input, root.server-address-input, root.server-port-input);
+                            }
                         }
                     }
                 }
