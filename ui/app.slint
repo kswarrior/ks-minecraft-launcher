@@ -663,33 +663,6 @@ export component AppWindow inherits Window {
                 image-fit: contain;
             }
         }
-        Rectangle {
-            x: 0;
-            y: parent.height - 64px;
-            width: parent.width;
-            height: 64px;
-            background: #F4EFE6B8;
-            backdrop-blur: 14px;
-            Rectangle {
-                x: 0;
-                y: 0;
-                width: 100%;
-                height: 1px;
-                background: #11111112;
-            }
-            Text {
-                x: 0;
-                y: 0;
-                width: parent.width;
-                height: parent.height;
-                text: "TESSEL";
-                color: #11111166;
-                font-size: 11px;
-                font-weight: 600;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-        }
     }
 
     if root.screen == "home" : Rectangle {
