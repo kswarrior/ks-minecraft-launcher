@@ -17,6 +17,7 @@ export struct AccountItem {
 
 export struct PackItem {
     id: string,
+    path: string,
     name: string,
     version: string,
     description: string,
@@ -809,6 +810,7 @@ export component AppWindow inherits Window {
     callback import-pack-requested(int);
     callback add-server-requested(string, string);
     callback delete-server-requested(string);
+    callback delete-pack-requested(int, string);
     callback refresh-options-requested();
     callback option-changed(string, string);
     callback option-reset-requested(string);
@@ -3189,7 +3191,7 @@ outline-color: root.theme-border-color;
                                                 Text {
                                                     x: 76px;
                                                     y: 9px;
-                                                    width: parent.width - 86px - (root.library-tab == 4 ? 28px : 0px);
+                                                    width: parent.width - 114px;
                                                     text: item.name;
                                                     color: root.body-color;
                                                     font-size: root.body-size;
@@ -3199,7 +3201,7 @@ outline-color: root.theme-border-color;
                                                 Text {
                                                     x: 76px;
                                                     y: 31px;
-                                                    width: parent.width - 86px - (root.library-tab == 4 ? 28px : 0px);
+                                                    width: parent.width - 114px;
                                                     text: root.library-tab == 4
                                                         ? item.version
                                                         : (item.version == "" ? "Version -" : "Version " + item.version);
@@ -3211,19 +3213,19 @@ outline-color: root.theme-border-color;
                                                 Text {
                                                     x: 76px;
                                                     y: 50px;
-                                                    width: parent.width - 86px - (root.library-tab == 4 ? 28px : 0px);
+                                                    width: parent.width - 114px;
                                                     text: item.description;
                                                     color: root.caption-color;
                                                     font-size: root.caption-size;
                                                     overflow: elide;
                                                 }
-                                                if root.library-tab == 4 : Rectangle {
+                                                Rectangle {
                                                     x: parent.width - 34px;
                                                     y: 8px;
                                                     width: 26px;
                                                     height: 26px;
                                                     border-radius: root.button-radius * 1px;
-                                                    background: server-del-ta.pressed ? #ffffff26 : (server-del-ta.has-hover ? #ffffff1f : transparent);
+                                                    background: library-del-ta.pressed ? #ffffff26 : (library-del-ta.has-hover ? #ffffff1f : transparent);
                                                     Image {
                                                         x: (parent.width - self.width) / 2;
                                                         y: (parent.height - self.height) / 2;
@@ -3232,8 +3234,14 @@ outline-color: root.theme-border-color;
                                                         source: @image-url("delete.svg");
                                                         colorize: #bbbbbb;
                                                     }
-                                                    server-del-ta := TouchArea {
-                                                        clicked => { root.delete-server-requested(item.id); }
+                                                    library-del-ta := TouchArea {
+                                                        clicked => {
+                                                            if root.library-tab == 4 {
+                                                                root.delete-server-requested(item.id);
+                                                            } else {
+                                                                root.delete-pack-requested(root.library-tab, item.path);
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }

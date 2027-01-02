@@ -272,6 +272,11 @@ fn parse_pack_items_with_sort(json: &str, sort: bool) -> Vec<PackItem> {
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
+            let path = value
+                .get("path")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             let name = value
                 .get("name")
                 .and_then(|v| v.as_str())
@@ -308,6 +313,7 @@ fn parse_pack_items_with_sort(json: &str, sort: bool) -> Vec<PackItem> {
                 .unwrap_or(false);
             PackItem {
                 id: SharedString::from(id.as_str()),
+                path: SharedString::from(path.as_str()),
                 name: SharedString::from(name.as_str()),
                 version: SharedString::from(version.as_str()),
                 description: SharedString::from(description.as_str()),
@@ -1711,6 +1717,43 @@ fn configure_ui(ui: &AppWindow, files_root: PathBuf) {
                 }
                 Err(error) => {
                     ui.set_pack_status(SharedString::from(format!("Could not remove server: {error}").as_str()));
+                }
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_delete_pack_requested(move |kind, path| {
+            let Some(ui) = weak.upgrade() else { return };
+            let version_id = state()
+                .and_then(|st| match st.lock() {
+                    Ok(guard) => Some(guard.selected_id.clone()),
+                    Err(_) => None,
+                })
+                .unwrap_or_default();
+            if version_id.is_empty() {
+                ui.set_pack_status(SharedString::from("Select a Minecraft version first"));
+                return;
+            }
+            let kind_name = match kind {
+                1 => "behavior",
+                2 => "world",
+                3 => "skin",
+                _ => "resource",
+            };
+            let label = match kind {
+                1 => "Behavior pack",
+                2 => "World",
+                3 => "Skin pack",
+                _ => "Resource pack",
+            };
+            match platform::host_delete_library_item(&version_id, kind_name, path.as_str()) {
+                Ok(()) => {
+                    ui.set_pack_status(SharedString::from(format!("{label} removed").as_str()));
+                    refresh_packs(&ui);
+                }
+                Err(error) => {
+                    ui.set_pack_status(SharedString::from(format!("Could not remove {label}: {error}").as_str()));
                 }
             }
         });

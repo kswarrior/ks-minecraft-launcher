@@ -2080,6 +2080,65 @@ public final class KsHost {
         }
     }
 
+    public static String deleteLibraryItem(
+            Context context, String versionId, String kind, String path) {
+        try {
+            if (versionId == null || versionId.trim().isEmpty()) {
+                return "Select a Minecraft version first";
+            }
+            if (path == null || path.trim().isEmpty()) {
+                return "Item was not found";
+            }
+            boolean isWorld = "world".equals(kind);
+            List<File> roots;
+            if (isWorld) {
+                roots = candidateWorldRoots(context, versionId);
+            } else if ("resource".equals(kind) || "behavior".equals(kind)
+                    || "skin".equals(kind)) {
+                roots = candidatePackRoots(context, versionId, kind);
+            } else {
+                return "Invalid item type";
+            }
+            File target = new File(path);
+            if (!target.exists() || !target.isDirectory()) {
+                return "Item was not found";
+            }
+            File canonicalTarget = target.getCanonicalFile();
+            File parent = canonicalTarget.getParentFile();
+            if (parent == null || canonicalTarget.getName().startsWith(".")) {
+                return "Invalid item path";
+            }
+            boolean allowed = false;
+            String parentPath = parent.getCanonicalPath();
+            for (File root : roots) {
+                if (root == null || !root.isDirectory()) {
+                    continue;
+                }
+                if (root.getCanonicalPath().equals(parentPath)) {
+                    allowed = true;
+                    break;
+                }
+            }
+            if (!allowed) {
+                return "Invalid item path";
+            }
+            if (isWorld) {
+                if (!new File(canonicalTarget, "level.dat").isFile()) {
+                    return "World was not found";
+                }
+            } else if (readPackManifest(canonicalTarget) == null) {
+                return "Pack was not found";
+            }
+            deleteRecursively(canonicalTarget);
+            if (canonicalTarget.exists()) {
+                return "Could not remove item";
+            }
+            return "";
+        } catch (Throwable error) {
+            return "Could not remove item: " + describe(error);
+        }
+    }
+
     private static void writeAtomicText(File file, String content) throws IOException {
         File parent = file.getParentFile();
         if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {

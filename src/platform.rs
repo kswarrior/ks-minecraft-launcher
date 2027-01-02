@@ -544,6 +544,55 @@ pub fn host_delete_server(version_id: &str, key: &str) -> Result<(), String> {
     }
 }
 
+pub fn host_delete_library_item(
+    version_id: &str,
+    kind: &str,
+    path: &str,
+) -> Result<(), String> {
+    let vm = vm()?;
+    let (mut guard, activity) = activity_and_env(vm)?;
+    let env: &mut JNIEnv = &mut guard;
+    let host_class = host_class()?;
+    let version = env
+        .new_string(version_id)
+        .map_err(|e| format!("new_string failed: {e}"))?;
+    let kind_value = env
+        .new_string(kind)
+        .map_err(|e| format!("new_string failed: {e}"))?;
+    let path_value = env
+        .new_string(path)
+        .map_err(|e| format!("new_string failed: {e}"))?;
+    let res = env.call_static_method(
+        host_class,
+        "deleteLibraryItem",
+        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+        &[
+            JValue::Object(activity.as_obj()),
+            JValue::Object(&version),
+            JValue::Object(&kind_value),
+            JValue::Object(&path_value),
+        ],
+    );
+    if res.is_err() || env.exception_check().unwrap_or(false) {
+        return Err(java_exception_text(env));
+    }
+    match res.map_err(|e| format!("deleteLibraryItem failed: {e}"))? {
+        JValueOwned::Object(o) if !o.is_null() => {
+            let s = JString::from(o);
+            let text = env
+                .get_string(&s)
+                .map(|v| v.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if text.is_empty() {
+                Ok(())
+            } else {
+                Err(text)
+            }
+        }
+        _ => Ok(()),
+    }
+}
+
 pub fn host_open_skin_picker() -> Result<(), String> {
     let vm = vm()?;
     let (mut guard, activity) = activity_and_env(vm)?;
